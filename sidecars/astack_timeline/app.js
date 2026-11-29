@@ -3,6 +3,7 @@
   const POLL_TIMEOUT_MS = 8000;
   const LOADING_GRACE_MS = 180;
   const INITIAL_WS_WAIT_MS = 80;
+  const COMPLETE_HALO_MS = 4500;
   const DOCS_URL_PREFIX = "https://github.com/jmxt3/astack/";
   const PASTE_SHORTCUT = /mac/i.test(navigator.platform || navigator.userAgent || "") ? "Cmd+V" : "Ctrl+V";
   const params = new URLSearchParams(location.search);
@@ -49,7 +50,20 @@
     solo: null,
     artifact: null,
     artifactReturnEl: null,
-    userToggled: false,
+    expansion: {
+      initialized: false,
+      lastFocusId: null,
+      lastCompleted: false,
+      lastRailStates: new Map(),
+    },
+    completion: {
+      initialized: false,
+      lastCompleted: false,
+      fading: false,
+      fadeTimer: null,
+      lastNotifiedKey: "",
+      checkIconUrl: null,
+    },
     toastTimer: null,
     popoverHideTimer: null,
     popoverAnchor: null,
@@ -63,7 +77,7 @@
       igniting: false,
       igniteTimer: null,
       toastTimer: null,
-      mounted: false,
+      haloMode: "none",
     },
   };
 
@@ -2069,12 +2083,10 @@
         .reverse()
         .find((s) => subagents.some((a) => (a.stageId || "build") === s.id));
       const targetStageId = runningStage?.id || latestStage?.id || subagents[0]?.stageId || "build";
-      state.userToggled = true;
       state.expanded.add(targetStageId);
       state.subExpanded[`subagents:${targetStageId}`] = true;
       targetTestId = `stage-subagents-${targetStageId}`;
     } else {
-      state.userToggled = true;
       state.expanded.add("build");
       state.subExpanded.swarm = true;
       targetTestId = "accordion-swarm";
@@ -2524,8 +2536,233 @@
     };
   }
 
-  function buildBeastGlowFrame(igniting) {
-    const frame = el("div", igniting ? "beast-glow-frame is-igniting" : "beast-glow-frame");
+  function resetExpansionState() {
+    state.expansion = {
+      initialized: false,
+      lastFocusId: null,
+      lastCompleted: false,
+      lastRailStates: new Map(),
+    };
+  }
+
+  function clearCompletionFadeTimer() {
+    if (state.completion.fadeTimer) {
+      clearTimeout(state.completion.fadeTimer);
+      state.completion.fadeTimer = null;
+    }
+    state.completion.fading = false;
+  }
+
+  function isWorkflowCompleted(snap) {
+    if (!snap || !snap.hasConversation) return false;
+    if (hasRunningWork(snap)) return false;
+    if (snap.nextAction) return false;
+    const stages = Array.isArray(snap.stages) ? snap.stages : [];
+    if (stages.length === 0) return false;
+    if (
+      stages.some(
+        (s) =>
+          s.status === "error" ||
+          s.status === "stale" ||
+          s.status === "waiting_gate" ||
+          s.status === "active",
+      )
+    ) {
+      return false;
+    }
+    const byId = new Map(stages.map((s) => [s.id, s]));
+    const plan = byId.get("plan");
+    const build = byId.get("build");
+    const review = byId.get("review");
+    const ship = byId.get("ship");
+    const fullWorkflowDone =
+      ship?.status === "done" ||
+      stages.every((s) => s.status === "done" || s.status === "skipped");
+    const readOnlyDone = Boolean(
+      plan?.readOnlyComplete &&
+        build?.status === "pending" &&
+        review?.status === "pending" &&
+        ship?.status === "pending",
+    );
+    return fullWorkflowDone || readOnlyDone;
+  }
+
+  function computeAutoFocusStageId(snap) {
+    const stages = Array.isArray(snap?.stages) ? snap.stages : [];
+    if (stages.length === 0 || isWorkflowCompleted(snap)) return null;
+    const focus =
+      stages.find((s) => s.railState === "error") ||
+      stages.find((s) => s.railState === "running") ||
+      stages.find((s) => s.railState === "stale") ||
+      stages.find((s) => s.railState === "yourturn") ||
+      stages.find(
+        (s) =>
+          s.id === snap.nextAction?.stageId &&
+          s.status !== "pending" &&
+          s.status !== "done" &&
+          s.status !== "skipped",
+      ) ||
+      stages.find((s) => s.railState === "suggested" && s.status !== "pending");
+    return focus ? focus.id : null;
+  }
+
+  function syncStageExpansion(snap) {
+    const stages = Array.isArray(snap?.stages) ? snap.stages : [];
+    const exp = state.expansion;
+    const completed = isWorkflowCompleted(snap);
+    const focusId = completed ? null : computeAutoFocusStageId(snap);
+    const isTerminal = (rs) => rs === "done" || rs === "skipped";
+
+    if (!exp.initialized) {
+      state.expanded.clear();
+      if (focusId) state.expanded.add(focusId);
+      exp.initialized = true;
+    } else if (completed && !exp.lastCompleted) {
+      state.expanded.clear();
+    } else if (!completed) {
+      for (const s of stages) {
+        const prevRs = exp.lastRailStates.get(s.id);
+        const curRs = s.railState || "pending";
+        if (prevRs && !isTerminal(prevRs) && isTerminal(curRs)) {
+          state.expanded.delete(s.id);
+        }
+      }
+      if (focusId !== exp.lastFocusId) {
+        for (const s of stages) {
+          if (isTerminal(s.railState || "pending")) {
+            state.expanded.delete(s.id);
+          }
+        }
+        if (exp.lastFocusId) {
+          state.expanded.delete(exp.lastFocusId);
+        }
+        if (focusId) {
+          state.expanded.add(focusId);
+        }
+      }
+    }
+
+    exp.lastFocusId = focusId;
+    exp.lastCompleted = completed;
+    exp.lastRailStates = new Map(stages.map((s) => [s.id, s.railState || "pending"]));
+  }
+
+  function buildGreenCheckIconDataUrl() {
+    if (state.completion.checkIconUrl) return state.completion.checkIconUrl;
+    let url = "/logo.png";
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext?.("2d");
+      if (ctx && typeof canvas.toDataURL === "function") {
+        ctx.fillStyle = "#22c55e";
+        ctx.beginPath();
+        ctx.arc(32, 32, 30, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 7;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(19, 33);
+        ctx.lineTo(28, 42);
+        ctx.lineTo(46, 23);
+        ctx.stroke();
+        url = canvas.toDataURL("image/png") || url;
+      }
+    } catch {
+    }
+    state.completion.checkIconUrl = url;
+    return url;
+  }
+
+  function playCompletionAlert() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      if (ctx.state === "suspended") {
+        ctx.resume?.().catch?.(() => {});
+      }
+      const now = Number(ctx.currentTime) || 0;
+      const notes = [
+        { freq: 1046.5, start: 0, dur: 0.16 },
+        { freq: 1318.5, start: 0.11, dur: 0.28 },
+      ];
+      for (const note of notes) {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(note.freq, now + note.start);
+        gain.gain.setValueAtTime(0.0001, now + note.start);
+        gain.gain.exponentialRampToValueAtTime(0.08, now + note.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + note.start);
+        osc.stop(now + note.start + note.dur);
+      }
+      setTimeout(() => {
+        try {
+          ctx.close?.();
+        } catch {
+        }
+      }, 550);
+    } catch {
+    }
+  }
+
+  function sendCompletionNotification(snap) {
+    if (typeof Notification === "undefined") return;
+    const stages = Array.isArray(snap?.stages) ? snap.stages : [];
+    const ship = stages.find((s) => s.id === "ship");
+    const plan = stages.find((s) => s.id === "plan");
+    const summary = ship?.collapsedSummary || plan?.collapsedSummary || "All workflow stages complete.";
+    const body = [snap?.workspaceName, summary].filter(Boolean).join(" · ");
+    const icon = buildGreenCheckIconDataUrl();
+    const tag = `astack-complete-${snap?.conversationId || "session"}`;
+    const dispatch = () => {
+      try {
+        const note = new Notification("✅ AStack · Task completed", {
+          body,
+          icon,
+          tag,
+          silent: false,
+        });
+        note.onclick = () => {
+          try {
+            window.focus?.();
+          } catch {
+          }
+          focusActiveChat();
+          try {
+            note.close?.();
+          } catch {
+          }
+        };
+      } catch {
+      }
+    };
+    if (Notification.permission === "granted") {
+      dispatch();
+    } else if (Notification.permission === "default" && typeof Notification.requestPermission === "function") {
+      Promise.resolve(Notification.requestPermission())
+        .then((perm) => {
+          if (perm === "granted") dispatch();
+        })
+        .catch(() => {});
+    }
+  }
+
+  function buildBeastGlowFrame({ mode = "running", igniting = false } = {}) {
+    const cls =
+      mode === "done"
+        ? "beast-glow-frame is-complete is-fading"
+        : igniting
+          ? "beast-glow-frame is-igniting"
+          : "beast-glow-frame";
+    const frame = el("div", cls);
     frame.dataset.testid = "beast-glow-frame";
     frame.setAttribute("aria-hidden", "true");
 
@@ -2535,12 +2772,14 @@
       ["beast-bloom beast-bloom-lg is-bl", "bottom:-240px;left:-240px"],
       ["beast-bloom beast-bloom-lg is-br", "bottom:-240px;right:-240px"],
     ];
-    for (const [cls, css] of corners) {
-      const b = el("div", cls);
+    for (const [bloomCls, css] of corners) {
+      const b = el("div", bloomCls);
       b.style.cssText = css;
       frame.appendChild(b);
     }
     frame.appendChild(el("div", "beast-ring"));
+    if (mode === "done") return frame;
+
     const halo = el("div", "beast-sweep beast-sweep-halo");
     const haloMask = el("div", "beast-sweep-mask");
     haloMask.appendChild(el("div", "beast-sweep-rotor"));
@@ -2603,33 +2842,76 @@
 
   function syncBeastChrome(snap, isNonRepo) {
     const beastOn = isBeastActive(snap, isNonRepo);
-    const beastLive = isBeastRunning(snap, isNonRepo);
+    const activePanel = !isNonRepo && state.panelMode !== "review_pr";
+    const beastLive = activePanel && isBeastRunning(snap, isNonRepo);
+    const completed = activePanel && isWorkflowCompleted(snap);
     const viewEl = document.getElementById("timeline-view");
     const glowSlot = document.getElementById("beast-glow-slot");
     const toastSlot = document.getElementById("beast-toast-slot");
     const btwInput = document.getElementById("astk-btw");
 
+    if (state.completion.initialized && !state.completion.lastCompleted && completed) {
+      clearCompletionFadeTimer();
+      state.completion.fading = true;
+      state.completion.fadeTimer = setTimeout(() => {
+        state.completion.fadeTimer = null;
+        state.completion.fading = false;
+        if (state.snap) syncBeastChrome(state.snap, isNonRepo);
+      }, COMPLETE_HALO_MS);
+      const stages = Array.isArray(snap?.stages) ? snap.stages : [];
+      const ship = stages.find((s) => s.id === "ship");
+      const plan = stages.find((s) => s.id === "plan");
+      const completionKey = `${snap?.conversationId || ""}:${snap?.cycles?.currentNumber || 1}:${snap?.doneCount || 0}/${snap?.totalCount || 0}:${ship?.collapsedSummary || plan?.collapsedSummary || ""}`;
+      if (completionKey !== state.completion.lastNotifiedKey) {
+        state.completion.lastNotifiedKey = completionKey;
+        playCompletionAlert();
+        sendCompletionNotification(snap);
+      }
+    } else if (!completed) {
+      clearCompletionFadeTimer();
+      if (hasRunningWork(snap)) {
+        state.completion.lastNotifiedKey = "";
+      }
+    }
+    state.completion.initialized = true;
+    state.completion.lastCompleted = completed;
+
+    const haloMode = beastLive ? "running" : state.completion.fading && completed ? "done" : "none";
+
     if (viewEl) {
-      viewEl.classList.toggle("is-beast", beastLive);
-      viewEl.dataset.beast = beastLive ? "on" : beastOn ? "idle" : "off";
+      viewEl.classList.toggle("is-beast", haloMode === "running");
+      viewEl.classList.toggle("is-beast-done", haloMode === "done");
+      viewEl.dataset.beast = haloMode === "running" ? "on" : beastOn ? "idle" : "off";
+      viewEl.dataset.halo = haloMode;
     }
     if (btwInput) {
-      btwInput.placeholder = beastLive
+      btwInput.placeholder = haloMode === "running"
         ? "Nudge the agents without stopping them"
         : "Ask a side question without interrupting the agents";
     }
-    rail?.setBeastMode?.(beastLive);
+    rail?.setBeastMode?.(haloMode === "running");
 
     const turnedOn = state.beast.initialized && !state.beast.prevOn && beastOn;
     state.beast.initialized = true;
     state.beast.prevOn = beastOn;
 
-    if (!beastLive) {
+    if (haloMode === "none") {
       clearBeastTimers();
       state.beast.igniting = false;
-      state.beast.mounted = false;
+      state.beast.haloMode = "none";
       glowSlot?.replaceChildren();
       toastSlot?.replaceChildren();
+      return;
+    }
+
+    if (haloMode === "done") {
+      clearBeastTimers();
+      state.beast.igniting = false;
+      toastSlot?.replaceChildren();
+      if (state.beast.haloMode !== "done") {
+        glowSlot?.replaceChildren(buildBeastGlowFrame({ mode: "done" }));
+        state.beast.haloMode = "done";
+      }
       return;
     }
 
@@ -2652,9 +2934,9 @@
       }
     }
 
-    if (!state.beast.mounted) {
-      glowSlot?.replaceChildren(buildBeastGlowFrame(state.beast.igniting));
-      state.beast.mounted = true;
+    if (state.beast.haloMode !== "running") {
+      glowSlot?.replaceChildren(buildBeastGlowFrame({ mode: "running", igniting: state.beast.igniting }));
+      state.beast.haloMode = "running";
     } else if (turnedOn) {
       const gf = glowSlot?.children?.[0];
       gf?.classList?.add("is-igniting");
@@ -4286,7 +4568,6 @@
       chip.addEventListener("click", (ev) => {
         ev.stopPropagation();
         hideCommandPopover();
-        state.userToggled = true;
         if (state.expanded.has(stage.id)) state.expanded.delete(stage.id);
         else {
           state.expanded.add(stage.id);
@@ -4308,6 +4589,11 @@
       state.panelModeUserToggled = false;
       state.reviewPrExpandedIntent = null;
       state.reviewPrMoreOpen = false;
+      resetExpansionState();
+      clearCompletionFadeTimer();
+      state.completion.initialized = false;
+      state.completion.lastCompleted = false;
+      state.completion.lastNotifiedKey = "";
     }
     if (!state.panelModeUserToggled) {
       state.panelMode = snap?.panelDefaultMode === "review_pr" ? "review_pr" : "build";
@@ -4930,20 +5216,13 @@
 
     const cycleNum = snap.cycles?.currentNumber || 1;
     if (cycleNum > state.lastCycleNumber) {
-      state.userToggled = false;
+      resetExpansionState();
+      clearCompletionFadeTimer();
+      state.completion.lastCompleted = false;
     }
     state.lastCycleNumber = cycleNum;
 
-    if (!state.userToggled) {
-      state.expanded.clear();
-      const focus =
-        snap.stages.find((s) => s.railState === "error") ||
-        snap.stages.find((s) => s.railState === "running") ||
-        snap.stages.find((s) => s.railState === "stale") ||
-        snap.stages.find((s) => s.railState === "yourturn") ||
-        snap.stages.find((s) => s.id === snap.nextAction?.stageId && s.status !== "pending");
-      if (focus) state.expanded.add(focus.id);
-    }
+    syncStageExpansion(snap);
 
     const list = document.getElementById("timeline");
     const tlWrapEl = document.getElementById("timeline-wrap") || railWrap;
@@ -5000,7 +5279,6 @@
         stepBtn.type = "button";
         stepBtn.setAttribute("aria-expanded", String(isExpanded));
         stepBtn.addEventListener("click", () => {
-          state.userToggled = true;
           if (state.expanded.has(stage.id)) state.expanded.delete(stage.id);
           else state.expanded.add(stage.id);
           render(state.snap);
