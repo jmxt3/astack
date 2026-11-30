@@ -111,6 +111,7 @@ const FILE_READ_TOOLS = new Set(["read_file", "view_file"]);
 const VERIFY_CATEGORIES = new Set(["test", "verify", "lint", "build"]);
 const DOC_EXT_RE = /\.(?:md|txt)$/i;
 const MAIN_TURN_STALE_MS = 5 * 60 * 1000;
+const FAILED_STEP_STATUSES = new Set(["ERROR", "FAILED", "CANCELLED", "CANCELED", "ABORTED"]);
 const POLICY_REL_PATHS = [
   [".agents/risk-policy.json", "risk-policy.json"],
   [".agents/boundaries.json", "boundaries.json"],
@@ -1093,6 +1094,24 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
   let lastToolNames = new Set();
   let turnHasPrCapableTool = false;
 
+  const reconcilePendingSpawns = (marker) => {
+    while (pendingSubagentIndices.length > 0) {
+      const idx = pendingSubagentIndices.shift();
+      const sa = sig.subagents[idx];
+      if (sa && !sa.childConvId && sa.status === "running") {
+        sa.status = "failed";
+        sa.completedAt = marker.ts;
+      }
+    }
+    while (pendingScheduleIndices.length > 0) {
+      const idx = pendingScheduleIndices.shift();
+      const sch = sig.schedules[idx];
+      if (sch && !sch.taskId && sch.active) {
+        sch.active = false;
+      }
+    }
+  };
+
   const hasDownstreamWorkInCycle = () =>
     Boolean(sig.latestWorkspaceWriteAt || sig.walkthroughWrittenAt || sig.reviewPrAt || sig.pushOrPrAt);
 
@@ -1407,6 +1426,13 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
             job.completedAt = marker.ts;
           }
         }
+        pendingSubagentIndices.length = 0;
+        pendingScheduleIndices.length = 0;
+        for (const sch of sig.schedules) {
+          if (sch.active && !sch.isDaemon) sch.active = false;
+        }
+        sig.workflow.active = false;
+        pendingWorkflowRun = false;
       }
       const senderMatch = step.content.match(/\bsender=([^\s\]]+)/i);
       if (senderMatch) {
@@ -1483,6 +1509,7 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
     }
 
     if (step.type === "ERROR_MESSAGE" || step.type === "CHECKPOINT") {
+      if (step.type === "ERROR_MESSAGE") reconcilePendingSpawns(marker);
       sig.mainTurn.active = false;
       sig.mainTurn.waitingOnUser = false;
       continue;
@@ -1495,7 +1522,7 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
       continue;
     }
 
-    if (step.type === "GENERIC" && typeof step.content === "string") {
+    if ((step.type === "GENERIC" || step.type === "INVOKE_SUBAGENT") && typeof step.content === "string") {
       sig.mainTurn.active = true;
       sig.mainTurn.waitingOnUser = false;
       if (marker.tsMs) sig.mainTurn.lastActivityMs = Math.max(sig.mainTurn.lastActivityMs, marker.tsMs);
@@ -1634,7 +1661,7 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
             prNumbers: toolMeta?.prNumbers || matchedSchedule?.prNumbers || extractPrReferences(cmdText).map((r) => r.number),
           });
         }
-      } else if (isStepError && shiftedTool?.kind === "schedule" && Number.isInteger(shiftedTool.scheduleIndex)) {
+      } else if ((isStepError || /Wait cancell?ed/i.test(step.content)) && shiftedTool?.kind === "schedule" && Number.isInteger(shiftedTool.scheduleIndex)) {
         const pos = pendingScheduleIndices.indexOf(shiftedTool.scheduleIndex);
         if (pos !== -1) pendingScheduleIndices.splice(pos, 1);
         if (sig.schedules[shiftedTool.scheduleIndex]) {
@@ -1680,6 +1707,18 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
     }
 
     if (step.type !== "PLANNER_RESPONSE") continue;
+
+    reconcilePendingSpawns(marker);
+
+    const stepStatus = String(step.status ?? "").toUpperCase();
+    if (FAILED_STEP_STATUSES.has(stepStatus)) {
+      sig.mainTurn.active = false;
+      sig.mainTurn.waitingOnUser = false;
+      lastToolNames = new Set();
+      turnHasPrCapableTool = false;
+      pendingToolQueue = [];
+      continue;
+    }
 
     const toolCalls = Array.isArray(step.tool_calls) ? step.tool_calls : [];
     const hasTools = toolCalls.length > 0;
@@ -3250,7 +3289,15 @@ function buildStageCollapsedSummary(stage, pr, prs, shipped, { railState = null,
   };
   if (stage.id === "plan") {
     if (railState === "running") {
-      return withLiveAgents(stage.readOnlyActive ? "Investigating read-only." : "Drafting implementation plan.");
+      return withLiveAgents(
+        stage.status === "done"
+          ? stage.readOnlyComplete
+            ? "Investigation complete."
+            : "Plan completed."
+          : stage.readOnlyActive
+            ? "Investigating read-only."
+            : "Drafting implementation plan.",
+      );
     }
     if (stage.status === "done") {
       return stage.readOnlyComplete ? "Investigation complete (read-only)." : "Plan completed.";
