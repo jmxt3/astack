@@ -2503,7 +2503,8 @@
       };
     }
     const idx = Array.isArray(stages) ? stages.findIndex((s) => s.id === stage.id) : -1;
-    const runningIdx = Array.isArray(stages) ? stages.findIndex((s) => s.railState === "running") : -1;
+    const primaryRunning = selectPrimaryRunningStage(stages);
+    const runningIdx = primaryRunning && Array.isArray(stages) ? stages.findIndex((s) => s.id === primaryRunning.id) : -1;
     const isNext =
       rs === "queued" ||
       rs === "suggested" ||
@@ -2695,7 +2696,7 @@
     const liveIds = snap.activity?.liveStageIds || [];
 
     if (beastOn && liveIds.length > 0 && state.panelMode !== "review_pr") {
-      const liveStage = stages.find((s) => liveIds.includes(s.id));
+      const liveStage = selectPrimaryRunningStage(stages, liveIds);
       const liveText = liveStage
         ? `${liveStage.label} · ${liveStage.collapsedSummary || liveStage.detail}`
         : "Agents running.";
@@ -2711,7 +2712,8 @@
       lead.appendChild(el("span", "status-banner-copy", liveText));
       banner.appendChild(lead);
 
-      const runningPos = Math.max(1, stages.findIndex((s) => s.railState === "running") + 1);
+      const primaryRunning = liveStage || selectPrimaryRunningStage(stages);
+      const runningPos = Math.max(1, primaryRunning ? stages.findIndex((s) => s.id === primaryRunning.id) + 1 : 0);
       const progBar = el("div", "beast-prog-bar");
       progBar.setAttribute("role", "img");
       progBar.setAttribute("aria-label", `Step ${runningPos} of ${stages.length || 4} running, the rest will start automatically`);
@@ -3151,7 +3153,7 @@
     const stages = snap?.stages || [];
     const liveIds = snap?.activity?.liveStageIds || [];
     const focalStage =
-      stages.find((s) => liveIds.includes(s.id)) ||
+      selectPrimaryRunningStage(stages, liveIds) ||
       stages.find((s) => s.railState === "error" || s.railState === "stale" || s.railState === "yourturn") ||
       stages.find((s) => s.id === snap?.activity?.suggestedStageId) ||
       stages.find((s) => s.railState === "done");

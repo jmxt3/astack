@@ -1104,6 +1104,11 @@ function createAppJsTestHarness({
     }
     focus() {}
     remove() {}
+    contains(target) {
+      if (!target) return false;
+      if (target === this) return true;
+      return this.children.some((ch) => typeof ch.contains === "function" && ch.contains(target));
+    }
     getBoundingClientRect() {
       return { top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
     }
@@ -3353,6 +3358,7 @@ test("app.js prioritizes furthest active running stage for banner and auto-expan
   const srv = await createTimelineServer({ brainDir, port: 0 });
   try {
     const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    const catalogJs = await (await fetch(`${srv.url}catalog.js`)).text();
     let currentSnap = makeFakeSnapshot("etag-focus-1");
     currentSnap.stages = [
       {
@@ -3391,6 +3397,7 @@ test("app.js prioritizes furthest active running stage for banner and auto-expan
 
     const harness = createAppJsTestHarness({
       appJs,
+      catalogJs,
       fetchImpl: async () => ({
         ok: true,
         status: 200,
@@ -3460,6 +3467,52 @@ test("app.js prioritizes furthest active running stage for banner and auto-expan
     const buildStep2 = harness.byId.get("timeline").findByTestId("timeline-step-build");
     const buildBadge = findFirstByClass(buildStep2, "status-text");
     assert.equal(buildBadge?.textContent, "Verify left");
+
+    currentSnap = {
+      ...makeFakeSnapshot("etag-focus-3"),
+      trust: { scopeKind: "enrolled_repo", enrolled: true, beastOn: true, categories: [] },
+      stages: [
+        {
+          ...currentSnap.stages[0],
+          status: "done",
+          railState: "running",
+        },
+        {
+          id: "build",
+          number: 2,
+          label: "Build & Prove",
+          status: "active",
+          railState: "running",
+          summary: "Implement, clean the diff, and prove it works.",
+          collapsedSummary: "Running build, cleanup, and verification.",
+          detail: "Edits recorded. Run verification on HEAD.",
+          artifacts: [],
+          commands: [],
+          autoSubCommands: [],
+          moreCommands: [],
+        },
+        currentSnap.stages[2],
+        currentSnap.stages[3],
+      ],
+      activity: {
+        ...currentSnap.activity,
+        liveStageIds: ["plan", "build"],
+        liveAgentsByStage: { plan: 1, build: 1 },
+      },
+    };
+    await harness.advanceBy(2000);
+
+    const autopilotBanner = harness.byId.get("status-banner");
+    assert.equal(autopilotBanner.dataset.testid, "beast-autopilot-card");
+    assert.match(autopilotBanner.textContent, /Build & Prove/);
+    assert.doesNotMatch(autopilotBanner.textContent, /Investigate & Plan/);
+    const progBar = findFirstByClass(autopilotBanner, "beast-prog-bar");
+    assert.match(progBar?.getAttribute("aria-label") || "", /^Step 2 of 4 running/);
+    const reviewStep3 = harness.byId.get("timeline").findByTestId("timeline-step-review");
+    assert.match(findFirstByClass(reviewStep3, "beast-stage-pill")?.textContent || "", /Auto · next/);
+    harness.byId.get("focus-strip").findByTestId("open-delegate-guide").click();
+    const guidePill = findFirstByClass(harness.byId.get("delegate-view"), "delegate-status-pill");
+    assert.equal(guidePill?.textContent, "Build & Prove running");
   } finally {
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });
