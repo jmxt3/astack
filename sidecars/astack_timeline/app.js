@@ -1368,6 +1368,16 @@
     document.getElementById("live-label").textContent = snap.liveLabel;
   }
 
+  function selectPrimaryRunningStage(stages, liveIds = null) {
+    if (!Array.isArray(stages) || stages.length === 0) return null;
+    const liveSet = Array.isArray(liveIds) ? new Set(liveIds) : null;
+    const matching = stages.filter((s) => (liveSet ? liveSet.has(s.id) : s.railState === "running"));
+    if (matching.length === 0) return null;
+    const unfinished = matching.filter((s) => s.status !== "done");
+    const pool = unfinished.length > 0 ? unfinished : matching;
+    return pool[pool.length - 1];
+  }
+
   function stageStatusLabel(stage, stages) {
     const rs = stage?.railState;
     if (rs === "running") return { text: "Running", cls: "running" };
@@ -1379,7 +1389,11 @@
     if (rs === "error") return { text: "Escalated", cls: "error" };
     if (rs === "queued") {
       const idx = Array.isArray(stages) ? stages.findIndex((s) => s.id === stage.id) : -1;
-      const earlierBusy = idx > 0 && stages.slice(0, idx).some((s) => s.railState === "running" || s.railState === "yourturn");
+      const earlierBusy =
+        idx > 0 &&
+        stages
+          .slice(0, idx)
+          .some((s) => s.status !== "done" && (s.railState === "running" || s.railState === "yourturn"));
       if (earlierBusy) return { text: "Queued", cls: "queued" };
       if (stage?.id === "build" && stage.status === "active") {
         const editsDone = stage.subChecks?.some((c) => c.id === "edits" && c.status === "done");
@@ -2746,7 +2760,7 @@
       wrap.classList.add("hidden");
       return;
     } else if (liveIds.length > 0) {
-      const liveStage = stages.find((s) => liveIds.includes(s.id));
+      const liveStage = selectPrimaryRunningStage(stages, liveIds);
       tone = "is-running";
       iconKind = "dot";
       badge = "Working";
@@ -4938,7 +4952,7 @@
       state.expanded.clear();
       const focus =
         snap.stages.find((s) => s.railState === "error") ||
-        snap.stages.find((s) => s.railState === "running") ||
+        selectPrimaryRunningStage(snap.stages) ||
         snap.stages.find((s) => s.railState === "stale") ||
         snap.stages.find((s) => s.railState === "yourturn") ||
         snap.stages.find((s) => s.id === snap.nextAction?.stageId && s.status !== "pending");
