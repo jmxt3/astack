@@ -4542,8 +4542,13 @@ h4.md-heading { font-size: 13px; }
 
 .dossier-axis-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+@media (max-width: 340px) {
+  .dossier-axis-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .dossier-axis-card {
@@ -4554,6 +4559,7 @@ h4.md-heading { font-size: 13px; }
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
   transition: border-color 0.12s ease, background-color 0.12s ease;
 }
@@ -4564,9 +4570,10 @@ h4.md-heading { font-size: 13px; }
 
 .dossier-axis-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px 6px;
 }
 
 .dossier-axis-label {
@@ -4575,6 +4582,7 @@ h4.md-heading { font-size: 13px; }
   color: var(--tl-fg-muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .dossier-axis-sub {

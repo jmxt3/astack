@@ -541,7 +541,7 @@ export function assessChange({
   for (let i = receipts.length - 1; i >= 0; i--) {
     const r = receipts[i];
     if (r?.kind !== "prove_test") continue;
-    if (headSha && r.headSha && r.headSha !== headSha) continue;
+    if (headSha && r.headSha !== headSha) continue;
     if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) continue;
     latestProveTest = r;
     break;
@@ -557,7 +557,7 @@ export function assessChange({
   if (
     critique &&
     critique.position === "oppose" &&
-    (!headSha || !critique.headSha || critique.headSha === headSha)
+    (!headSha || critique.headSha === headSha)
   ) {
     pushSignal(
       "critic_opposed",

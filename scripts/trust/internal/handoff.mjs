@@ -872,7 +872,99 @@ export function isProtectedTrustShellCommand(command, options = {}, _depth = 0) 
 }
 
 const LOAD_BEARING_TEST_PATH_RE =
-  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$/i;
+  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$|_test\.py$/i;
+
+const PURE_VERIFY_NAV_VERBS = new Set(["cd", "set-location", "sl", "pushd", "true"]);
+
+function isPureVerificationCommand(command) {
+  const leaves = collectLeafSegments(String(command ?? ""));
+  if (leaves.length === 0) return false;
+  let hasVerifyLeaf = false;
+  for (const leaf of leaves) {
+    const cat = classifyCommandCategory(leaf);
+    if (cat === "test" || cat === "verify" || cat === "lint") {
+      hasVerifyLeaf = true;
+      continue;
+    }
+    if (classifyActionClass({ kind: "tool-command", command: leaf }) === "read") {
+      continue;
+    }
+    const leadVerb = getLeadingVerb(tokenizeSimpleWords(leaf));
+    if (PURE_VERIFY_NAV_VERBS.has(leadVerb) && !SHELL_WRITE_OPERATOR_RE.test(leaf)) {
+      continue;
+    }
+    return false;
+  }
+  return hasVerifyLeaf;
+}
+
+function findLatestFreshProveTestReceipt(receipts = [], headSha = null, priorEvidence = null) {
+  for (let i = receipts.length - 1; i >= 0; i--) {
+    const r = receipts[i];
+    if (r?.kind !== "prove_test") continue;
+    if (headSha) {
+      const exact = r.headSha === headSha;
+      const rebase =
+        priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+        Boolean(priorEvidence?.headSha) &&
+        r.headSha === priorEvidence.headSha;
+      if (!exact && !rebase) continue;
+    }
+    if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) {
+      continue;
+    }
+    return r;
+  }
+  return null;
+}
+
+function readAxisDocs(trustDir, evidence) {
+  let critique = evidence?.critic?.attached ? evidence.critic : null;
+  let securityFindings = evidence?.security?.attached ? evidence.security : null;
+  if (trustDir) {
+    if (!critique) {
+      const critPath = path.join(trustDir, "critique.json");
+      if (fs.existsSync(critPath)) {
+        try {
+          critique = JSON.parse(fs.readFileSync(critPath, "utf8"));
+        } catch {
+          critique = {
+            attached: true,
+            stale: true,
+            position: "oppose",
+            strongestObjection: "Malformed critique.json in trustDir",
+            headSha: null,
+          };
+        }
+      }
+    }
+    if (!securityFindings) {
+      const secPath = path.join(trustDir, "security-findings.json");
+      if (fs.existsSync(secPath)) {
+        try {
+          securityFindings = JSON.parse(fs.readFileSync(secPath, "utf8"));
+        } catch {
+          securityFindings = {
+            attached: true,
+            stale: true,
+            verdict: "FAIL",
+            importantCount: 1,
+            headSha: null,
+          };
+        }
+      }
+    }
+  }
+  return { critique, securityFindings };
+}
+
+function countSecurityImportant(doc) {
+  if (!doc) return 0;
+  if (Array.isArray(doc.findings)) {
+    return doc.findings.filter((f) => f?.severity === "important").length;
+  }
+  return Number(doc.importantCount ?? 0);
+}
 
 function buildPendingWriteAssessment({
   event,
@@ -929,6 +1021,8 @@ function synthesizeSessionAssessment({
   changedFiles,
   unattended = false,
   pendingHumanReviews = null,
+  critique = null,
+  securityFindings = null,
 }) {
   const statusText = changedFiles.map((f) => ` M ${f}`).join("\n");
   const raw = assessChange({
@@ -938,6 +1032,7 @@ function synthesizeSessionAssessment({
     policy,
     receipts,
     intent,
+    critique,
     unattended,
     pendingHumanReviews,
     action,
@@ -950,6 +1045,8 @@ function synthesizeSessionAssessment({
     headSha,
     priorEvidence: evidence,
     intent,
+    critique,
+    securityFindings,
     policy,
   });
 }
@@ -988,7 +1085,9 @@ function resolveEvidenceOrSessionAssessment({
   requireChanges = false,
   unattended = false,
   pendingHumanReviews = null,
+  trustDir = null,
 }) {
+  const { critique, securityFindings } = readAxisDocs(trustDir, evidence);
   if (hasFreshEvidenceRisk(evidence, headSha, receipts)) {
     const base = structuredClone(evidence.riskAssessment);
     base.action = action;
@@ -1001,6 +1100,29 @@ function resolveEvidenceOrSessionAssessment({
           severity: 3,
           weight: policy?.risk?.weights?.test_regression ?? 0.65,
           evidence: `regressed test(s): ${reg.commands.slice(0, 2).join(", ")}`,
+        },
+      ];
+    }
+    const latestProve = findLatestFreshProveTestReceipt(receipts, headSha, evidence);
+    if (latestProve?.status === "FAILED" && !(base.signals ?? []).some((s) => s.id === "prove_test_failed")) {
+      base.signals = [
+        ...(base.signals ?? []),
+        {
+          id: "prove_test_failed",
+          severity: 3,
+          weight: policy?.risk?.weights?.prove_test_failed ?? 0.7,
+          evidence: latestProve.reason || latestProve.summary || "prove-test FAILED",
+        },
+      ];
+    }
+    if (critique?.position === "oppose" && !(base.signals ?? []).some((s) => s.id === "critic_opposed")) {
+      base.signals = [
+        ...(base.signals ?? []),
+        {
+          id: "critic_opposed",
+          severity: 3,
+          weight: policy?.risk?.weights?.critic_opposed ?? 0.65,
+          evidence: `design-critic oppose: ${String(critique.strongestObjection ?? "structural objection").slice(0, 140)}`,
         },
       ];
     }
@@ -1038,6 +1160,8 @@ function resolveEvidenceOrSessionAssessment({
       headSha,
       priorEvidence: evidence,
       intent,
+      critique,
+      securityFindings,
       policy,
     });
   }
@@ -1054,6 +1178,8 @@ function resolveEvidenceOrSessionAssessment({
     changedFiles,
     unattended,
     pendingHumanReviews,
+    critique,
+    securityFindings,
   });
 }
 
@@ -1068,6 +1194,7 @@ function buildActionAssessment({
   headSha,
   unattended = false,
   pendingHumanReviews = null,
+  trustDir = null,
 }) {
   if (event.kind === "tool-write" && event.filePath) {
     return buildPendingWriteAssessment({
@@ -1094,6 +1221,7 @@ function buildActionAssessment({
     requireChanges: false,
     unattended,
     pendingHumanReviews,
+    trustDir,
   });
 }
 
@@ -1218,30 +1346,6 @@ export function evaluateTrustGate(event, options = {}) {
       }
     }
 
-const PURE_VERIFY_NAV_VERBS = new Set(["cd", "set-location", "sl", "pushd", "true"]);
-
-function isPureVerificationCommand(command) {
-  const leaves = collectLeafSegments(String(command ?? ""));
-  if (leaves.length === 0) return false;
-  let hasVerifyLeaf = false;
-  for (const leaf of leaves) {
-    const cat = classifyCommandCategory(leaf);
-    if (cat === "test" || cat === "verify" || cat === "lint") {
-      hasVerifyLeaf = true;
-      continue;
-    }
-    if (classifyActionClass({ kind: "tool-command", command: leaf }) === "read") {
-      continue;
-    }
-    const leadVerb = getLeadingVerb(tokenizeSimpleWords(leaf));
-    if (PURE_VERIFY_NAV_VERBS.has(leadVerb) && !SHELL_WRITE_OPERATOR_RE.test(leaf)) {
-      continue;
-    }
-    return false;
-  }
-  return hasVerifyLeaf;
-}
-
     const assessment =
       options.assessment ??
       buildActionAssessment({
@@ -1255,6 +1359,7 @@ function isPureVerificationCommand(command) {
         headSha,
         unattended,
         pendingHumanReviews,
+        trustDir,
       });
 
     if (
@@ -1454,6 +1559,23 @@ export function evaluateStageHandoff(event, options = {}) {
     if (escalated) return { decision: "allow" };
     if (evidence?.assertionDelta?.flagged) return { decision: "allow" };
     if (detectSessionTestRegression(receipts).regressed) return { decision: "allow" };
+    const latestProve = findLatestFreshProveTestReceipt(receipts, headSha, evidence);
+    if (latestProve?.status === "FAILED") return { decision: "allow" };
+    if (evidence?.proveTest?.attached && (evidence.proveTest.status === "FAILED" || evidence.proveTest.stale)) {
+      return { decision: "allow" };
+    }
+    const axisDocs = readAxisDocs(trustDir, evidence);
+    if (axisDocs.critique && (axisDocs.critique.position === "oppose" || axisDocs.critique.stale)) {
+      return { decision: "allow" };
+    }
+    if (
+      axisDocs.securityFindings &&
+      (axisDocs.securityFindings.verdict === "FAIL" ||
+        countSecurityImportant(axisDocs.securityFindings) > 0 ||
+        axisDocs.securityFindings.stale)
+    ) {
+      return { decision: "allow" };
+    }
 
     const changedFiles = collectReceiptPaths(receipts);
     if (intent && changedFiles.length > 0 && !evaluateIntentScope(intent, changedFiles).inScope) {
@@ -1473,6 +1595,7 @@ export function evaluateStageHandoff(event, options = {}) {
       headSha,
       changedFiles,
       requireChanges: true,
+      trustDir,
     });
     if (riskAssessment?.residual === "blocked") {
       return { decision: "allow" };

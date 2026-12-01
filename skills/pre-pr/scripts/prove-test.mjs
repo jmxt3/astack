@@ -18,8 +18,9 @@ Options:
   --head <ref>          Head git ref (defaults to HEAD)
   --cwd <dir>           Repository working directory (defaults to cwd)
   --test-path <path>    Additional test file/dir path (repeatable or comma-separated)
-  --artifact-dir <dir>  Conversation artifact directory for recording receipts
-  --record              Append a prove_test receipt to trustDir
+  --artifact-dir <dir>     Conversation artifact directory for recording receipts
+  --conversation-id <id>   Conversation identifier for recorded receipt file (default: prove-test)
+  --record                 Append a prove_test receipt to trustDir
   --timeout <ms>        Test execution timeout in milliseconds (default: 60000)
   --json                Emit machine-readable JSON output
   -h, --help            Show this help text and exit 0
@@ -44,6 +45,7 @@ function main() {
       cwd: { type: "string" },
       "test-path": { type: "string", multiple: true },
       "artifact-dir": { type: "string" },
+      "conversation-id": { type: "string" },
       record: { type: "boolean", default: false },
       timeout: { type: "string" },
       json: { type: "boolean", default: false },
@@ -77,7 +79,11 @@ function main() {
   if (values.record) {
     const trustDir = resolveTrustDir({ workspaceDir: cwd, artifactDir: values["artifact-dir"] ?? null });
     if (trustDir) {
-      receipt = recordProveTestReceipt({ trustDir, result });
+      receipt = recordProveTestReceipt({
+        trustDir,
+        conversationId: values["conversation-id"] || "prove-test",
+        result,
+      });
     }
   }
 

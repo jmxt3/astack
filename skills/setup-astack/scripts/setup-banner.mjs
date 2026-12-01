@@ -189,6 +189,16 @@ Options:
 
 const COMPETING_PLUGIN_NAMES = new Set(["agent-skills"]);
 
+function isPluginDirEntry(dir, entry) {
+  if (entry.isDirectory()) return true;
+  if (!entry.isSymbolicLink()) return false;
+  try {
+    return fs.statSync(path.join(dir, entry.name)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function findCompetingPlugins(cwd, homeDir) {
   const roots = [
     { dir: path.join(homeDir, ".gemini", "config", "plugins"), prefix: "~/.gemini/config/plugins" },
@@ -204,7 +214,7 @@ function findCompetingPlugins(cwd, homeDir) {
       continue;
     }
     for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
+      if (!isPluginDirEntry(dir, entry)) continue;
       let pluginName = entry.name.toLowerCase();
       const manifestPath = path.join(dir, entry.name, "plugin.json");
       if (fs.existsSync(manifestPath)) {
@@ -268,7 +278,14 @@ function checkFactoryReadiness(status) {
   const disabled = status.hookBreakdown?.disabledBlockingHooks ?? [];
   const totalBlocking = status.hookBreakdown?.blockingTotal ?? 0;
   const enabledBlocking = status.hookBreakdown?.blockingEnabled ?? 0;
-  if (totalBlocking > 0 && disabled.length > 0) {
+  if (totalBlocking === 0) {
+    return {
+      id: "factory-readiness",
+      status: "warn",
+      detail: "Repo enables factory.enabled: true, but no global blocking hooks were found in plugin hooks.json.",
+    };
+  }
+  if (disabled.length > 0) {
     return {
       id: "factory-readiness",
       status: "warn",

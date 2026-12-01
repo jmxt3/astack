@@ -241,3 +241,117 @@ test("runProveTest classifies FAILED, INCONCLUSIVE on newly added module, and MI
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("runProveTest rejects tests already failing on HEAD, supports ESM node_modules & subdirectories, and classifies missing npm script as INCONCLUSIVE", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-prove-edge-"));
+  try {
+    const repo = path.join(tmp, "repo");
+    fs.mkdirSync(repo, { recursive: true });
+    git(repo, ["init", "-b", "main"]);
+    git(repo, ["config", "user.email", "t@t.com"]);
+    git(repo, ["config", "user.name", "Tester"]);
+    writeFile(path.join(repo, ".gitignore"), "node_modules/\n");
+    writeFile(path.join(repo, "package.json"), JSON.stringify({ name: "edge-repo", type: "module" }));
+    writeFile(
+      path.join(repo, "node_modules", "fake-esm-dep", "package.json"),
+      JSON.stringify({ name: "fake-esm-dep", type: "module", main: "index.mjs" }),
+    );
+    writeFile(
+      path.join(repo, "node_modules", "fake-esm-dep", "index.mjs"),
+      "export const mul2 = (x) => x * 2;\n",
+    );
+    writeFile(
+      path.join(repo, "packages", "sub", "src", "calc.mjs"),
+      "import { mul2 } from 'fake-esm-dep';\nexport const calc = (x) => mul2(x) + 1;\n",
+    );
+    writeFile(
+      path.join(repo, "packages", "sub", "tests", "calc.test.mjs"),
+      "import assert from 'node:assert/strict';\nimport { calc } from '../src/calc.mjs';\nassert.equal(calc(2), 5);\n",
+    );
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "base"]);
+
+    git(repo, ["checkout", "-b", "feat/broken-head-test"]);
+    writeFile(
+      path.join(repo, "packages", "sub", "src", "calc.mjs"),
+      "import { mul2 } from 'fake-esm-dep';\nexport const calc = (x) => mul2(x) + 10;\n",
+    );
+    writeFile(
+      path.join(repo, "packages", "sub", "tests", "calc.test.mjs"),
+      "import assert from 'node:assert/strict';\nimport { calc } from '../src/calc.mjs';\nassert.equal(calc(2), 999);\n",
+    );
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "test broken even on HEAD"]);
+
+    const brokenOnHead = runProveTest({
+      cwd: path.join(repo, "packages", "sub"),
+      baseRef: "main",
+      command: [process.execPath, "tests/calc.test.mjs"],
+    });
+    assert.equal(brokenOnHead.status, "MISCONFIGURED", JSON.stringify(brokenOnHead));
+    assert.equal(brokenOnHead.exitCode, 2);
+    assert.match(brokenOnHead.reason, /did not pass on unmodified HEAD/);
+
+    const missingPath = runProveTest({
+      cwd: repo,
+      baseRef: "main",
+      command: [process.execPath, "--test", "tests/does-not-exist.test.mjs"],
+    });
+    assert.equal(missingPath.status, "MISCONFIGURED", JSON.stringify(missingPath));
+
+    writeFile(
+      path.join(repo, "packages", "sub", "tests", "calc.test.mjs"),
+      "import assert from 'node:assert/strict';\nimport { calc } from '../src/calc.mjs';\nassert.equal(calc(2), 14);\n",
+    );
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "fix test assertion"]);
+
+    const provenSub = runProveTest({
+      cwd: path.join(repo, "packages", "sub"),
+      baseRef: "main",
+      command: [process.execPath, "tests/calc.test.mjs"],
+    });
+    assert.equal(provenSub.status, "PROVEN", JSON.stringify(provenSub));
+    assert.equal(
+      fs.existsSync(path.join(repo, "node_modules", "fake-esm-dep", "index.mjs")),
+      true,
+      "repo node_modules must remain intact after junction cleanup",
+    );
+
+    const missingScript = classifyRevertFailure({
+      exitCode: 1,
+      stderr: 'npm error Missing script: "test"\n',
+      revertedNewFiles: ["package.json"],
+    });
+    assert.equal(missingScript.status, "INCONCLUSIVE");
+
+    const trustDir = path.join(tmp, "trust");
+    fs.mkdirSync(trustDir, { recursive: true });
+    const customCli = spawnSync(
+      process.execPath,
+      [
+        cliPath,
+        "--cwd",
+        path.join(repo, "packages", "sub"),
+        "--base",
+        "main",
+        "--record",
+        "--artifact-dir",
+        trustDir,
+        "--conversation-id",
+        "custom-conv",
+        "--json",
+        "--",
+        process.execPath,
+        "tests/calc.test.mjs",
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(customCli.status, 0, customCli.stderr);
+    const parsed = JSON.parse(customCli.stdout);
+    assert.equal(parsed.receipt.conversationId, "custom-conv");
+    assert.equal(fs.existsSync(path.join(trustDir, "astack-trust", "receipts.custom-conv.jsonl")), true);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

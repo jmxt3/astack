@@ -1380,6 +1380,75 @@ test("validateCritiqueDocument and multi-axis compilePrDossier / buildDossierVie
     assert.equal(cliOut.evidence.autoMergeEligible, false);
     assert.equal(cliOut.evidence.proveTest.status, "FAILED");
     assert.match(cliOut.evidence.autoMerge.reason, /prove-test FAILED/);
+
+    fs.writeFileSync(path.join(repo, "README.md"), "# Updated docs v2\n", "utf8");
+    execFileSync("git", ["add", "README.md"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "new commit without re-running orthogonal axes"], { cwd: repo, stdio: "ignore" });
+    const headSha2 = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+    fs.writeFileSync(
+      findingsPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: headSha2,
+        baseSha,
+        round: 1,
+        verdict: "PASS",
+        summary: "Fresh verifier on headSha2",
+        findings: [],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    recordReceipt(
+      { kind: "tool-command", workspaceDir: repo, command: "node --test", error: null },
+      { trustDir, headSha: headSha2, now: new Date(Date.now() + 2000).toISOString() },
+    );
+
+    const staleFailedAxes = compilePrDossier({
+      cwd: repo,
+      baseRef: "main",
+      artifactDir,
+      findingsPath,
+      critiquePath,
+      securityFindingsPath: securityPath,
+    });
+    assert.equal(staleFailedAxes.evidence.autoMergeEligible, false);
+    assert.equal(staleFailedAxes.evidence.proveTest.stale, true);
+    assert.equal(staleFailedAxes.evidence.critic.stale, true);
+    assert.equal(staleFailedAxes.evidence.security.stale, true);
+    const staleFailedVm = buildDossierViewModel({
+      evidence: staleFailedAxes.evidence,
+      findingsDoc: staleFailedAxes.findingsDoc,
+      critiqueDoc: staleFailedAxes.critiqueDoc,
+      securityFindingsDoc: staleFailedAxes.securityFindingsDoc,
+    });
+    assert.equal(staleFailedVm.decision.mode, "defect_blocked");
+    assert.equal(staleFailedVm.critic.tone, "warn");
+    assert.equal(staleFailedVm.security.tone, "warn");
+
+    recordProveTestReceipt({
+      trustDir,
+      result: { status: "PROVEN", headSha: headSha2, baseSha, reason: "fresh proven", implPaths: ["src/a.js"], testPaths: ["tests/a.test.js"] },
+      now: new Date(Date.now() + 4000).toISOString(),
+    });
+    const staleCleanAxes = compilePrDossier({
+      cwd: repo,
+      baseRef: "main",
+      artifactDir,
+      findingsPath,
+      critiquePath,
+      securityFindingsPath: securityPath,
+    });
+    assert.equal(staleCleanAxes.evidence.autoMergeEligible, false);
+    assert.match(staleCleanAxes.evidence.autoMerge.reason, /behind current HEAD/);
+    const staleCleanVm = buildDossierViewModel({
+      evidence: staleCleanAxes.evidence,
+      findingsDoc: staleCleanAxes.findingsDoc,
+      critiqueDoc: staleCleanAxes.critiqueDoc,
+      securityFindingsDoc: staleCleanAxes.securityFindingsDoc,
+    });
+    assert.equal(staleCleanVm.decision.mode, "stale_evidence");
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(artifactDir, { recursive: true, force: true });

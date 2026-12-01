@@ -384,37 +384,60 @@ function checkMitigationSatisfied(
     return null;
   }
   if (id === "prove_test_proven") {
-    const r = findFreshReceipt(
-      receipts,
-      headSha,
-      priorEvidence,
-      (x) => x.kind === "prove_test" && x.status === "PROVEN",
-    );
-    return r ? { id, receiptSummary: r.summary, headSha: r.headSha ?? headSha } : null;
+    for (let i = receipts.length - 1; i >= 0; i--) {
+      const r = receipts[i];
+      if (r?.kind !== "prove_test") continue;
+      if (headSha) {
+        const matchesExact = r.headSha === headSha;
+        const matchesRebase =
+          priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+          Boolean(priorEvidence?.headSha) &&
+          r.headSha === priorEvidence.headSha;
+        if (!matchesExact && !matchesRebase) continue;
+      }
+      if (hasNewerCodeWrite(receipts, r.ts)) continue;
+      if (r.ok && r.status === "PROVEN") {
+        return { id, receiptSummary: r.summary, headSha: r.headSha ?? headSha };
+      }
+      return null;
+    }
+    return null;
   }
   if (id === "critic_cleared") {
-    const c = critique ?? priorEvidence?.critic ?? null;
+    const c = critique ?? (priorEvidence?.critic?.attached ? priorEvidence.critic : null);
+    const matchesHead =
+      !headSha ||
+      (Boolean(c?.headSha) &&
+        (c.headSha === headSha ||
+          (priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+            priorEvidence?.headSha === c.headSha)));
     if (
       c &&
       !c.stale &&
       (c.position === "no-objection" || c.position === "concerns") &&
-      (!headSha || !c.headSha || c.headSha === headSha)
+      matchesHead
     ) {
       return { id, receiptSummary: `design-critic ${c.position}`, headSha: c.headSha ?? headSha };
     }
     return null;
   }
   if (id === "security_cleared") {
-    const s = securityFindings ?? priorEvidence?.security ?? null;
+    const s = securityFindings ?? (priorEvidence?.security?.attached ? priorEvidence.security : null);
     const importantCount = Array.isArray(s?.findings)
       ? s.findings.filter((f) => f?.severity === "important").length
       : Number(s?.importantCount ?? 0);
+    const matchesHead =
+      !headSha ||
+      (Boolean(s?.headSha) &&
+        (s.headSha === headSha ||
+          (priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+            priorEvidence?.headSha === s.headSha)));
     if (
       s &&
       !s.stale &&
       (s.verdict === "PASS" || s.verdict === "PASS_WITH_NOTES") &&
       importantCount === 0 &&
-      (!headSha || !s.headSha || s.headSha === headSha)
+      matchesHead
     ) {
       return { id, receiptSummary: `security-auditor ${s.verdict}`, headSha: s.headSha ?? headSha };
     }
@@ -471,10 +494,12 @@ export function resolveResidual(assessment, receipts = [], options = {}) {
     else if (sig.id === "prove_test_failed") requiredSet.add("prove_test_proven");
     else if (sig.id === "critic_opposed") requiredSet.add("critic_cleared");
   }
-  if (critique && !requiredSet.has("critic_cleared")) {
+  const effectiveCritique = critique ?? (priorEvidence?.critic?.attached ? priorEvidence.critic : null);
+  const effectiveSecurity = securityFindings ?? (priorEvidence?.security?.attached ? priorEvidence.security : null);
+  if (effectiveCritique && !requiredSet.has("critic_cleared")) {
     requiredSet.add("critic_cleared");
   }
-  if (securityFindings) {
+  if (effectiveSecurity) {
     requiredSet.add("security_cleared");
   }
   if (assessment.action === "merge") {
@@ -516,7 +541,11 @@ export function resolveResidual(assessment, receipts = [], options = {}) {
   if (
     assessment.action === "merge" &&
     !hardBlocked &&
-    (missingMitigations.includes("verifier_pass") || missingMitigations.includes("rollback_receipt"))
+    (missingMitigations.includes("verifier_pass") ||
+      missingMitigations.includes("rollback_receipt") ||
+      missingMitigations.includes("prove_test_proven") ||
+      missingMitigations.includes("critic_cleared") ||
+      missingMitigations.includes("security_cleared"))
   ) {
     if (residual === "low" || residual === "medium") residual = "high";
   }

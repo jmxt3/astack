@@ -385,6 +385,10 @@ test("validateAStack enforces maxSubagents, maxSubagentDescriptionBytes, and com
       path.join(tmp, "skills", "leaky-skill", "SKILL.md"),
       "---\nname: leaky-skill\ndescription: Calls planning-and-task-breakdown and agent-skills.\n---\n\nRun spec-driven-development and using-agent-skills.\n",
     );
+    writeFile(
+      path.join(tmp, "skills", "url-leak-skill", "SKILL.md"),
+      "---\nname: url-leak-skill\ndescription: Links to competing workflow pack.\n---\n\nSee https://github.com/addyosmani/agent-skills/tree/main/skills/planning-and-task-breakdown\n",
+    );
 
     const broken = validateAStack(tmp, { withAgy: false });
     assert.equal(broken.ok, false);
@@ -395,6 +399,8 @@ test("validateAStack enforces maxSubagents, maxSubagentDescriptionBytes, and com
     assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-spec-driven-development/);
     assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-using-agent-skills/);
     assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-agent-skills/);
+    assert.match(msgs, /skills\/url-leak-skill\/SKILL\.md:.*competing-planning-and-task-breakdown/);
+    assert.match(msgs, /skills\/url-leak-skill\/SKILL\.md:.*competing-agent-skills/);
     assert.doesNotMatch(msgs, /CREDITS\.md:/);
     assert.doesNotMatch(msgs, /docs\/guide\/01-setup\.md:/);
   } finally {

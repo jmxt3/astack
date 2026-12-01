@@ -4387,6 +4387,15 @@
         cHead.appendChild(el("h2", "dossier-section-title", "Adversarial Design Critic"));
         cHead.appendChild(el("span", `dossier-badge ${dossierToneClass(critAx.tone)}`.trim(), critAx.position || "concerns"));
         cSec.appendChild(cHead);
+        if (critAx.stale) {
+          cSec.appendChild(
+            el(
+              "div",
+              "dossier-stale-alert",
+              `Stale critique: audited ${critAx.headSha || "an older commit"}, current HEAD is ${hdr.shortHead}. Re-run design-critic.`,
+            ),
+          );
+        }
         if (critAx.strongestObjection) {
           const objLine = el("p", "dossier-banner-line");
           objLine.append(el("strong", "", "Strongest objection: "), document.createTextNode(critAx.strongestObjection));
@@ -4401,6 +4410,16 @@
           const aLine = el("p", "dossier-section-sub", `Assumptions: ${critAx.assumptionsIntroduced.join("; ")}`);
           cSec.appendChild(aLine);
         }
+        if (Array.isArray(critAx.smells) && critAx.smells.length > 0) {
+          for (const sm of critAx.smells) {
+            const card = el("div", "dossier-finding-card");
+            const fh = el("div", "dossier-finding-head");
+            fh.appendChild(el("span", "dossier-finding-meta", sm.kind));
+            fh.appendChild(el("span", "dossier-section-sub", sm.line ? `${sm.file}:${sm.line}` : sm.file));
+            card.append(fh, el("div", "audit-detail", sm.detail));
+            cSec.appendChild(card);
+          }
+        }
         body.appendChild(cSec);
       }
 
@@ -4410,6 +4429,15 @@
         sHead.appendChild(el("h2", "dossier-section-title", "Security Auditor"));
         sHead.appendChild(el("span", `dossier-badge ${dossierToneClass(secAx.tone)}`.trim(), secAx.verdict || "PASS"));
         sSec.appendChild(sHead);
+        if (secAx.stale) {
+          sSec.appendChild(
+            el(
+              "div",
+              "dossier-stale-alert",
+              `Stale security report: audited ${secAx.headSha || "an older commit"}, current HEAD is ${hdr.shortHead}. Re-run security-auditor.`,
+            ),
+          );
+        }
         if (secAx.summary) {
           sSec.appendChild(el("p", "dossier-banner-line", secAx.summary));
         }

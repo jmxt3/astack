@@ -13,7 +13,7 @@ export const PROVE_TEST_EXIT_CODES = {
 };
 
 const DEFAULT_TEST_PATH_RE =
-  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$/i;
+  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$|_test\.py$/i;
 
 const REVERT_LOAD_ERROR_PATTERNS = [
   /ERR_MODULE_NOT_FOUND/i,
@@ -27,6 +27,9 @@ const REVERT_LOAD_ERROR_PATTERNS = [
   /Failed to resolve import/i,
   /ERR_UNSUPPORTED_DIR_IMPORT/i,
   /error\[E043[23]\]/i,
+  /Missing script:\s*["']?/i,
+  /Could not find ['"][^'"]+['"]/i,
+  /\bENOENT\b/i,
 ];
 
 function normalizePosix(p) {
@@ -126,6 +129,63 @@ function buildResult(fields) {
   };
 }
 
+function quoteWinCmdArg(arg) {
+  const s = String(arg ?? "");
+  if (!/[\s"&|<>^()]/.test(s)) return s;
+  return `"${s.replace(/(["\\])/g, "\\$1")}"`;
+}
+
+function executeWorktreeCommand(cmdArray, { useShell, cwd, timeoutMs, env }) {
+  const isWinPkgRunner =
+    !useShell && process.platform === "win32" && /^(?:npm|npx|pnpm|yarn)$/i.test(cmdArray[0]);
+  if (isWinPkgRunner) {
+    const cmdLine = cmdArray.map(quoteWinCmdArg).join(" ");
+    return spawnSync(cmdLine, [], {
+      cwd,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      shell: true,
+      env,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  }
+  return spawnSync(cmdArray[0], cmdArray.slice(1), {
+    cwd,
+    encoding: "utf8",
+    timeout: timeoutMs,
+    shell: useShell,
+    env,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+}
+
+function prepareWorktreeEnv(repoRoot) {
+  const env = { ...process.env };
+  const mainNodeModules = path.join(repoRoot, "node_modules");
+  if (fs.existsSync(mainNodeModules)) {
+    env.NODE_PATH = env.NODE_PATH
+      ? `${mainNodeModules}${path.delimiter}${env.NODE_PATH}`
+      : mainNodeModules;
+    const binDir = path.join(mainNodeModules, ".bin");
+    if (fs.existsSync(binDir)) {
+      const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+      env[pathKey] = env[pathKey] ? `${binDir}${path.delimiter}${env[pathKey]}` : binDir;
+    }
+  }
+  return env;
+}
+
+function assertNotSymlink(filePath) {
+  try {
+    if (fs.lstatSync(filePath).isSymbolicLink()) {
+      throw new Error(`Refusing symlink target inside trustDir: ${path.basename(filePath)}`);
+    }
+  } catch (err) {
+    if (err?.code === "ENOENT") return;
+    throw err;
+  }
+}
+
 /**
  * Proves a targeted test fails when non-test changes from `<baseRef>...<headRef>` are reverted,
  * executing strictly inside a disposable temp git worktree so the main working tree is never mutated.
@@ -165,6 +225,9 @@ export function runProveTest({
     });
   }
   const repoRoot = repoRootRaw.trim();
+  const relCwdRaw = path.relative(repoRoot, workspaceDir);
+  const relCwd =
+    relCwdRaw && !relCwdRaw.startsWith("..") && !path.isAbsolute(relCwdRaw) ? relCwdRaw : "";
 
   const resolvedBase = resolveBaseRef(repoRoot, baseRef, { allowHeadFallback: true });
   const headSha = tryGit(repoRoot, ["rev-parse", "--verify", "--end-of-options", `${headRef}^{commit}`])?.trim() || null;
@@ -259,7 +322,9 @@ export function runProveTest({
 
   const tmpParent = fs.mkdtempSync(path.join(os.tmpdir(), "astack-prove-test-"));
   const wtDir = path.join(tmpParent, "wt");
+  const wtNodeModules = path.join(wtDir, "node_modules");
   let worktreeAdded = false;
+  let linkedNodeModules = false;
 
   try {
     const addRes = spawnSync("git", ["worktree", "add", "--detach", wtDir, headSha], {
@@ -283,6 +348,83 @@ export function runProveTest({
     }
     worktreeAdded = true;
 
+    const mainNodeModules = path.join(repoRoot, "node_modules");
+    const diffTouchesNodeModules = classified.implPaths.some(
+      (p) => p === "node_modules" || p.startsWith("node_modules/"),
+    );
+    if (!diffTouchesNodeModules && fs.existsSync(mainNodeModules) && !fs.existsSync(wtNodeModules)) {
+      try {
+        fs.symlinkSync(mainNodeModules, wtNodeModules, process.platform === "win32" ? "junction" : "dir");
+        linkedNodeModules = true;
+      } catch {
+        linkedNodeModules = false;
+      }
+    }
+
+    const env = prepareWorktreeEnv(repoRoot);
+    const baselineExecCwd = relCwd && fs.existsSync(path.join(wtDir, relCwd)) ? path.join(wtDir, relCwd) : wtDir;
+
+    const baseRes = executeWorktreeCommand(cmdArray, {
+      useShell,
+      cwd: baselineExecCwd,
+      timeoutMs,
+      env,
+    });
+    if (baseRes.error) {
+      const timedOut = baseRes.error.code === "ETIMEDOUT";
+      return buildResult({
+        status: timedOut ? "INCONCLUSIVE" : "MISCONFIGURED",
+        baseRef: resolvedBase,
+        baseSha,
+        headSha,
+        implPaths: classified.implPaths,
+        testPaths: classified.testPaths,
+        revertedNewFiles,
+        command: cmdArray,
+        testExitCode: baseRes.status ?? null,
+        reason: timedOut
+          ? `Baseline test command timed out after ${timeoutMs}ms on HEAD inside disposable worktree.`
+          : `Failed to run test command on HEAD: ${baseRes.error.message}`,
+        stdout: (baseRes.stdout ?? "").slice(0, 4000),
+        stderr: (baseRes.stderr ?? "").slice(0, 4000),
+        durationMs: Date.now() - startedAt,
+      });
+    }
+    if (baseRes.signal || baseRes.status === null) {
+      return buildResult({
+        status: "INCONCLUSIVE",
+        baseRef: resolvedBase,
+        baseSha,
+        headSha,
+        implPaths: classified.implPaths,
+        testPaths: classified.testPaths,
+        revertedNewFiles,
+        command: cmdArray,
+        testExitCode: null,
+        reason: `Baseline test command on HEAD terminated by signal ${baseRes.signal ?? "unknown"}.`,
+        stdout: (baseRes.stdout ?? "").slice(0, 4000),
+        stderr: (baseRes.stderr ?? "").slice(0, 4000),
+        durationMs: Date.now() - startedAt,
+      });
+    }
+    if (baseRes.status !== 0) {
+      return buildResult({
+        status: "MISCONFIGURED",
+        baseRef: resolvedBase,
+        baseSha,
+        headSha,
+        implPaths: classified.implPaths,
+        testPaths: classified.testPaths,
+        revertedNewFiles,
+        command: cmdArray,
+        testExitCode: baseRes.status,
+        reason: `Targeted test did not pass on unmodified HEAD before reverting implementation changes (exit ${baseRes.status}).`,
+        stdout: (baseRes.stdout ?? "").slice(0, 4000),
+        stderr: (baseRes.stderr ?? "").slice(0, 4000),
+        durationMs: Date.now() - startedAt,
+      });
+    }
+
     const applyRes = spawnSync("git", ["apply", "--reverse", "--whitespace=nowarn", "-"], {
       cwd: wtDir,
       input: implDiff,
@@ -304,28 +446,27 @@ export function runProveTest({
       });
     }
 
-    const env = { ...process.env };
-    const mainNodeModules = path.join(repoRoot, "node_modules");
-    if (fs.existsSync(mainNodeModules)) {
-      env.NODE_PATH = env.NODE_PATH
-        ? `${mainNodeModules}${path.delimiter}${env.NODE_PATH}`
-        : mainNodeModules;
+    const postRevertExecCwd = relCwd ? path.join(wtDir, relCwd) : wtDir;
+    if (!fs.existsSync(postRevertExecCwd)) {
+      return buildResult({
+        status: "INCONCLUSIVE",
+        baseRef: resolvedBase,
+        baseSha,
+        headSha,
+        implPaths: classified.implPaths,
+        testPaths: classified.testPaths,
+        revertedNewFiles,
+        command: cmdArray,
+        reason: `Working subdirectory "${relCwd}" was removed when reverting newly added implementation files.`,
+        durationMs: Date.now() - startedAt,
+      });
     }
 
-    let execBin = cmdArray[0];
-    let execArgs = cmdArray.slice(1);
-    let execShell = useShell;
-    if (!execShell && process.platform === "win32" && /^(?:npm|npx|pnpm|yarn)$/i.test(execBin)) {
-      execShell = true;
-    }
-
-    const testRes = spawnSync(execBin, execArgs, {
-      cwd: wtDir,
-      encoding: "utf8",
-      timeout: timeoutMs,
-      shell: execShell,
+    const testRes = executeWorktreeCommand(cmdArray, {
+      useShell,
+      cwd: postRevertExecCwd,
+      timeoutMs,
       env,
-      maxBuffer: 16 * 1024 * 1024,
     });
 
     if (testRes.error) {
@@ -349,7 +490,25 @@ export function runProveTest({
       });
     }
 
-    const testExitCode = testRes.status ?? 1;
+    if (testRes.signal || testRes.status === null) {
+      return buildResult({
+        status: "INCONCLUSIVE",
+        baseRef: resolvedBase,
+        baseSha,
+        headSha,
+        implPaths: classified.implPaths,
+        testPaths: classified.testPaths,
+        revertedNewFiles,
+        command: cmdArray,
+        testExitCode: null,
+        reason: `Test command terminated by signal ${testRes.signal ?? "unknown"} after reverting non-test changes.`,
+        stdout: (testRes.stdout ?? "").slice(0, 4000),
+        stderr: (testRes.stderr ?? "").slice(0, 4000),
+        durationMs: Date.now() - startedAt,
+      });
+    }
+
+    const testExitCode = testRes.status;
     const verdict = classifyRevertFailure({
       exitCode: testExitCode,
       stdout: testRes.stdout ?? "",
@@ -373,6 +532,14 @@ export function runProveTest({
       durationMs: Date.now() - startedAt,
     });
   } finally {
+    if (linkedNodeModules) {
+      try {
+        if (fs.lstatSync(wtNodeModules).isSymbolicLink()) {
+          fs.unlinkSync(wtNodeModules);
+        }
+      } catch {
+      }
+    }
     if (worktreeAdded) {
       spawnSync("git", ["worktree", "remove", "--force", wtDir], {
         cwd: repoRoot,
@@ -399,8 +566,12 @@ export function recordProveTestReceipt({
   if (!trustDir || !result || typeof result !== "object") return null;
   const safeId = sanitizeConversationId(conversationId || "prove-test");
   const resolvedRoot = path.resolve(trustDir);
+  const targetFile = path.resolve(resolvedRoot, `receipts.${safeId}.jsonl`);
+  if (path.dirname(targetFile) !== resolvedRoot) {
+    throw new Error(`Invalid conversationId escaped trustDir: ${safeId}`);
+  }
   fs.mkdirSync(resolvedRoot, { recursive: true });
-  const targetFile = path.join(resolvedRoot, `receipts.${safeId}.jsonl`);
+  assertNotSymlink(targetFile);
   const entry = {
     schemaVersion: 1,
     ts: now,

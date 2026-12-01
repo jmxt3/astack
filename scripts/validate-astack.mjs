@@ -119,10 +119,9 @@ function checkInspirationLeaks(rel, content, errors) {
 
 function checkCompetingWorkflowLeaks(rel, content, errors) {
   if (rel === "CREDITS.md") return;
-  const sanitized = stripUrls(content);
   for (const { id, regex } of COMPETING_WORKFLOW_LEAK_PATTERNS) {
     regex.lastIndex = 0;
-    if (regex.test(sanitized)) {
+    if (regex.test(content)) {
       errors.push({
         file: rel,
         message: `Competing workflow skill leak matched (${id}); use AStack's native skills and keep attribution in CREDITS.md`,
@@ -130,7 +129,7 @@ function checkCompetingWorkflowLeaks(rel, content, errors) {
     }
   }
   if (!COMPETING_PLUGIN_PACK_EXEMPT.has(rel)) {
-    const withoutUsingSlug = sanitized.replace(/\busing-agent-skills\b/gi, "");
+    const withoutUsingSlug = content.replace(/\busing-agent-skills\b/gi, "");
     COMPETING_PLUGIN_PACK_REGEX.lastIndex = 0;
     if (COMPETING_PLUGIN_PACK_REGEX.test(withoutUsingSlug)) {
       errors.push({

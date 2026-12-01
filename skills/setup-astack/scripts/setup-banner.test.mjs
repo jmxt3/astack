@@ -340,6 +340,18 @@ test("runWorkspaceDoctor detects competing agent-skills in global and workspace 
     assert.match(check?.detail ?? "", /~\/\.gemini\/config\/plugins\/agent-skills/);
     assert.match(check?.detail ?? "", /\.agents\/plugins\/custom-copy/);
     assert.match(check?.detail ?? "", /Antigravity Settings -> Plugins/);
+
+    fs.rmSync(path.join(homeDir, ".gemini", "config", "plugins", "agent-skills"), { recursive: true, force: true });
+    fs.rmSync(path.join(workspaceDir, ".agents", "plugins", "custom-copy"), { recursive: true, force: true });
+    const linkedSrc = path.join(tmp, "linked-agent-skills");
+    writeFile(path.join(linkedSrc, "plugin.json"), JSON.stringify({ name: "agent-skills" }));
+    fs.symlinkSync(
+      linkedSrc,
+      path.join(homeDir, ".gemini", "config", "plugins", "agent-skills"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const withLinked = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(withLinked.checks.find((c) => c.id === "competing-plugins")?.status, "warn");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -409,6 +421,14 @@ test("scaffoldRepoPolicies --preset factory scaffolds .out-of-scope/README.md an
     const ready = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
     assert.equal(ready.ok, true);
     assert.equal(ready.checks.find((c) => c.id === "factory-readiness")?.status, "pass");
+
+    const missingHooks = runWorkspaceDoctor({
+      cwd: workspaceDir,
+      homeDir,
+      pluginRoot: path.join(tmp, "no-hooks-plugin"),
+    });
+    assert.equal(missingHooks.ok, false);
+    assert.equal(missingHooks.checks.find((c) => c.id === "factory-readiness")?.status, "warn");
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

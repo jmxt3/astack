@@ -557,18 +557,26 @@ export function renderDossierMarkdown({
     lines.push("");
   }
 
-  if (securityFindingsDoc) {
+  const effectiveSecurity = securityFindingsDoc ?? (evidence.security?.attached ? evidence.security : null);
+  if (effectiveSecurity) {
     lines.push("## Independent Security Auditor Report", "");
     if (evidence.security?.stale) {
       lines.push(
-        `> **Warning.** Attached \`security-findings.json\` is stale (\`${securityFindingsDoc.headSha}\` vs HEAD \`${evidence.headSha}\`).`,
+        `> **Warning.** Attached \`security-findings.json\` is stale (\`${effectiveSecurity.headSha}\` vs HEAD \`${evidence.headSha}\`).`,
         "",
       );
     }
-    lines.push(`**Verdict.** \`${securityFindingsDoc.verdict}\` (${securityFindingsDoc.summary})`, "");
-    const secImportant = securityFindingsDoc.findings.filter((f) => f.severity === "important");
-    if (secImportant.length === 0) {
+    lines.push(
+      `**Verdict.** \`${effectiveSecurity.verdict}\`${effectiveSecurity.summary ? ` (${effectiveSecurity.summary})` : ""}`,
+      "",
+    );
+    const secFindings = Array.isArray(securityFindingsDoc?.findings) ? securityFindingsDoc.findings : [];
+    const secImportant = secFindings.filter((f) => f.severity === "important");
+    const secImportantCount = securityFindingsDoc ? secImportant.length : Number(evidence.security?.importantCount ?? 0);
+    if (secImportantCount === 0) {
       lines.push("Important security findings: 0.", "");
+    } else if (secImportant.length === 0) {
+      lines.push(`Important security findings: ${secImportantCount}.`, "");
     } else {
       lines.push(`### Security Important (${secImportant.length})`, "");
       for (const item of secImportant) {
@@ -607,10 +615,19 @@ function evaluateAutoMergeEligibility({
   scope,
   repoTrust,
 }) {
-  const criticOpposed = Boolean(critic?.attached && !critic.stale && critic.position === "oppose");
-  const proveTestFailed = Boolean(proveTest?.attached && !proveTest.stale && proveTest.status === "FAILED");
+  const criticOpposed = Boolean(critic?.attached && critic.position === "oppose");
+  const proveTestFailed = Boolean(proveTest?.attached && proveTest.status === "FAILED");
   const securityBlocked = Boolean(
-    security?.attached && !security.stale && (security.importantCount > 0 || security.verdict === "FAIL"),
+    security?.attached && (security.importantCount > 0 || security.verdict === "FAIL"),
+  );
+  const criticStale = Boolean(critic?.attached && critic.stale);
+  const proveTestStale = Boolean(proveTest?.attached && proveTest.stale);
+  const securityStale = Boolean(security?.attached && security.stale);
+  const proveTestRequiredMissing = Boolean(
+    policy?.factory?.enabled &&
+      policy?.factory?.requireProveTest &&
+      mergeAssessment.category !== "docs" &&
+      !(proveTest?.attached && !proveTest.stale && proveTest.status === "PROVEN"),
   );
   const queueFull = Boolean(backPressure?.queueFull);
 
@@ -623,6 +640,10 @@ function evaluateAutoMergeEligibility({
       !criticOpposed &&
       !proveTestFailed &&
       !securityBlocked &&
+      !criticStale &&
+      !proveTestStale &&
+      !securityStale &&
+      !proveTestRequiredMissing &&
       !queueFull,
   );
 
@@ -694,11 +715,25 @@ function evaluateAutoMergeEligibility({
     } else if (assertionDelta.flagged) {
       reason = "test assertion weakening was flagged";
     } else if (proveTestFailed) {
-      reason = "prove-test FAILED: targeted test still passed after reverting implementation changes";
+      reason = proveTestStale
+        ? "prove-test FAILED on an earlier commit and has not been re-proven on HEAD"
+        : "prove-test FAILED: targeted test still passed after reverting implementation changes";
     } else if (criticOpposed) {
-      reason = `design-critic opposed this PR (${critic.strongestObjection || "structural objection"})`;
+      reason = criticStale
+        ? `design-critic opposed an earlier commit and has not been re-run on HEAD (${critic.strongestObjection || "structural objection"})`
+        : `design-critic opposed this PR (${critic.strongestObjection || "structural objection"})`;
     } else if (securityBlocked) {
-      reason = `security-auditor reported ${security.importantCount} important finding(s) (${security.verdict ?? "FAIL"})`;
+      reason = securityStale
+        ? `security-auditor reported ${security.importantCount} important finding(s) on an earlier commit and has not been re-run on HEAD (${security.verdict ?? "FAIL"})`
+        : `security-auditor reported ${security.importantCount} important finding(s) (${security.verdict ?? "FAIL"})`;
+    } else if (proveTestStale) {
+      reason = "latest prove-test receipt is behind current HEAD (re-run prove-test.mjs)";
+    } else if (criticStale) {
+      reason = "attached critique.json is behind current HEAD (re-run design-critic)";
+    } else if (securityStale) {
+      reason = "attached security-findings.json is behind current HEAD (re-run security-auditor)";
+    } else if (proveTestRequiredMissing) {
+      reason = "factory.requireProveTest requires a fresh HEAD prove-test PROVEN receipt";
     } else if (queueFull) {
       reason = `STOP_IF review queue full (${backPressure.pendingHumanReviews}/${backPressure.maxPendingHumanReviews} pending human reviews)`;
     } else if (!isFresh) {
@@ -1668,11 +1703,13 @@ export function buildDossierViewModel({
   const proveTone =
     !proveAttached
       ? "neutral"
-      : proveStatus === "PROVEN"
-        ? "ok"
-        : proveStatus === "FAILED"
-          ? "err"
-          : "warn";
+      : proveStatus === "FAILED"
+        ? "err"
+        : proveStale
+          ? "warn"
+          : proveStatus === "PROVEN"
+            ? "ok"
+            : "warn";
 
   const evCritic = critiqueDoc ?? (evidence.critic?.attached ? evidence.critic : null);
   const criticAttached = Boolean(evCritic);
@@ -1681,11 +1718,13 @@ export function buildDossierViewModel({
   const criticTone =
     !criticAttached
       ? "neutral"
-      : criticPosition === "no-objection"
-        ? "ok"
-        : criticPosition === "oppose"
-          ? "err"
-          : "warn";
+      : criticPosition === "oppose"
+        ? "err"
+        : criticStale
+          ? "warn"
+          : criticPosition === "no-objection"
+            ? "ok"
+            : "warn";
 
   const evSec = securityFindingsDoc ?? (evidence.security?.attached ? evidence.security : null);
   const securityAttached = Boolean(evSec);
@@ -1703,9 +1742,11 @@ export function buildDossierViewModel({
       ? "neutral"
       : securityVerdict === "FAIL" || securityImportantCount > 0
         ? "err"
-        : securityVerdict === "PASS" || securityVerdict === "PASS_WITH_NOTES"
-          ? "ok"
-          : "warn";
+        : securityStale
+          ? "warn"
+          : securityVerdict === "PASS" || securityVerdict === "PASS_WITH_NOTES"
+            ? "ok"
+            : "warn";
 
   const backPressure = {
     factoryEnabled: Boolean(evidence.backPressure?.factoryEnabled),
@@ -1714,6 +1755,14 @@ export function buildDossierViewModel({
     queueFull: Boolean(evidence.backPressure?.queueFull),
   };
 
+  const anyAxisStale = Boolean(verifierStale || proveStale || criticStale || securityStale);
+  const proveBlocked = Boolean(proveAttached && proveStatus === "FAILED");
+  const criticBlocked = Boolean(criticAttached && criticPosition === "oppose");
+  const securityBlocked = Boolean(securityAttached && (securityImportantCount > 0 || securityVerdict === "FAIL"));
+  const missingRequiredProveTest = Boolean(
+    Array.isArray(ra?.missingMitigations) && ra.missingMitigations.includes("prove_test_proven"),
+  );
+
   const hasDefect = Boolean(
     importantCount > 0 ||
       findingsDoc?.verdict === "FAIL" ||
@@ -1721,14 +1770,16 @@ export function buildDossierViewModel({
       basePolicy.modifiedInPr ||
       basePolicy.riskPolicyModifiedInPr ||
       delta.flagged ||
-      (proveAttached && !proveStale && proveStatus === "FAILED") ||
-      (criticAttached && !criticStale && criticPosition === "oppose") ||
-      (securityAttached && !securityStale && (securityImportantCount > 0 || securityVerdict === "FAIL")) ||
+      proveBlocked ||
+      criticBlocked ||
+      securityBlocked ||
       rawSignals.some((s) => DEFECT_SIGNAL_IDS.has(s.id)),
   );
   const readyToShip = Boolean(
     !hasDefect &&
-      !verifierStale &&
+      !anyAxisStale &&
+      !missingRequiredProveTest &&
+      !backPressure.queueFull &&
       isFresh &&
       (evidence.autoMergeEligible === true ||
         (riskTier === 0 &&
@@ -1739,7 +1790,7 @@ export function buildDossierViewModel({
 
   const decBase = resolveDecisionMode({
     hasDefect,
-    verifierStale,
+    verifierStale: anyAxisStale,
     isFresh,
     readyToShip,
   });
@@ -1862,18 +1913,30 @@ export function buildDossierViewModel({
     headline =
       importantCount > 0
         ? `Action needed: ${importantCount} important finding${importantCount === 1 ? "" : "s"}`
-        : "Action needed: red-flag guardrail tripped";
+        : securityBlocked
+          ? `Action needed: security auditor blocked (${securityImportantCount} important)`
+          : criticBlocked
+            ? "Action needed: design-critic opposed this PR"
+            : proveBlocked
+              ? "Action needed: prove-test FAILED"
+              : "Action needed: red-flag guardrail tripped";
     why =
       findingsDoc?.summary && importantCount > 0
         ? findingsDoc.summary
-        : defectSignal?.evidence ||
-          (basePolicy.modifiedInPr
-            ? "Base REVIEW.md was modified inside this PR."
-            : basePolicy.riskPolicyModifiedInPr
-              ? ".agents/risk-policy.json was modified inside this PR."
-              : "A blocking risk signal fired on this diff.");
+        : securityBlocked
+          ? evSec?.summary || `Security auditor reported ${securityImportantCount} important finding(s).`
+          : criticBlocked
+            ? evCritic?.strongestObjection || "Adversarial design-critic opposed this PR."
+            : proveBlocked
+              ? evProve?.reason || "Targeted test still passed after reverting non-test implementation changes."
+              : defectSignal?.evidence ||
+                (basePolicy.modifiedInPr
+                  ? "Base REVIEW.md was modified inside this PR."
+                  : basePolicy.riskPolicyModifiedInPr
+                    ? ".agents/risk-policy.json was modified inside this PR."
+                    : "A blocking risk signal fired on this diff.");
     next =
-      importantCount > 0
+      importantCount > 0 || securityBlocked
         ? "Fix the verified important findings and re-run /pre-pr on HEAD."
         : "Resolve the failing guardrail above and re-run verification on HEAD.";
     primaryAction =
@@ -1883,13 +1946,21 @@ export function buildDossierViewModel({
           ? { id: "open_pr_review", label: "Open pr-review.md" }
           : { id: "rerun_pre_pr", label: "Re-run /pre-pr" };
   } else if (decBase.mode === "stale_evidence") {
-    headline = verifierStale
-      ? "Proof behind HEAD: re-run pr-verifier"
-      : "Verification needed on current HEAD";
-    why = verifierStale
-      ? `Attached findings.json verified ${String(evidence.verifier?.headSha ?? "an older commit").slice(0, 7)}, not HEAD ${shortHead}.`
-      : `Freshness is ${freshness}; no passing HEAD verification receipt is recorded yet.`;
-    next = "Run /pre-pr to refresh receipts and pr-verifier on HEAD.";
+    const staleAxes = [
+      verifierStale ? "pr-verifier" : null,
+      proveStale ? "prove-test" : null,
+      criticStale ? "design-critic" : null,
+      securityStale ? "security-auditor" : null,
+    ].filter(Boolean);
+    headline =
+      staleAxes.length > 0
+        ? `Proof behind HEAD: re-run ${staleAxes.join(", ")}`
+        : "Verification needed on current HEAD";
+    why =
+      staleAxes.length > 0
+        ? `Attached ${staleAxes.join(", ")} output verified an earlier commit, not HEAD ${shortHead}.`
+        : `Freshness is ${freshness}; no passing HEAD verification receipt is recorded yet.`;
+    next = "Run /pre-pr to refresh receipts and review axes on HEAD.";
     primaryAction = { id: "rerun_pre_pr", label: "Re-run /pre-pr" };
   } else if (decBase.mode === "ready_to_ship") {
     headline = evidence.autoMergeEligible
@@ -2061,7 +2132,7 @@ export function buildDossierViewModel({
       canOpenPrReview: Boolean(prReviewUri),
       prReviewUri: prReviewUri ?? null,
       canFixImportant: importantCount > 0,
-      needsRerun: verifierStale || !isFresh,
+      needsRerun: anyAxisStale || !isFresh,
       rollbackCommand: rollbackPlan,
     },
   };

@@ -401,6 +401,123 @@ test("factory policy preserves backward compatibility when disabled and enforces
       },
     );
     assert.equal(nonRepoAllowed.decision, "allow");
+
+    const supersededProveReceipts = [
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "prove-test PROVEN" },
+      { kind: "prove_test", status: "FAILED", ok: false, headSha: head, ts: "2026-12-01T10:01:00Z", summary: "prove-test FAILED" },
+    ];
+    const supersededRes = resolveResidual(
+      assessChange({
+        diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1 @@\n-a\n+b\n",
+        receipts: supersededProveReceipts,
+        headSha: head,
+      }),
+      supersededProveReceipts,
+      { headSha: head, policy: factoryPolicy },
+    );
+    assert.equal(supersededRes.satisfied.some((s) => s.id === "prove_test_proven"), false);
+    assert.equal(supersededRes.missingMitigations.includes("prove_test_proven"), true);
+
+    const headlessAxisRes = resolveResidual(
+      assessChange({
+        diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1 @@\n-a\n+b\n",
+        action: "merge",
+        headSha: head,
+        policy: factoryPolicy,
+      }),
+      [{ kind: "verifier", verdict: "PASS", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "pr-verifier PASS" }],
+      {
+        headSha: head,
+        policy: factoryPolicy,
+        critique: { position: "no-objection" },
+        securityFindings: { verdict: "PASS", findings: [] },
+      },
+    );
+    assert.equal(headlessAxisRes.satisfied.some((s) => s.id === "critic_cleared"), false);
+    assert.equal(headlessAxisRes.satisfied.some((s) => s.id === "security_cleared"), false);
+    assert.equal(headlessAxisRes.residual, "high");
+
+    const l3Trust = {
+      chainValid: true,
+      frozen: false,
+      beastOn: true,
+      promotionMode: "auto",
+      categories: { skills: { level: 3, score: 0.96 } },
+    };
+    const trustDir = path.join(tmpRepo, ".trust-axis");
+    fs.mkdirSync(trustDir, { recursive: true });
+    const baseEvidence = {
+      headSha: head,
+      generatedAt: "2026-12-01T10:00:00Z",
+      freshness: "fresh",
+      verifier: { verdict: "PASS", headSha: head, stale: false, importantCount: 0, reviewViolationCount: 0 },
+      riskAssessment: {
+        action: "merge",
+        category: "skills",
+        tier: 1,
+        signals: [],
+        inherentScore: 0,
+        score: 0,
+        inherent: "low",
+        residual: "low",
+        rollback: { kind: "revert", plan: "git revert abc1234" },
+        headSha: head,
+      },
+    };
+    const okReceipts = [
+      { kind: "command", category: "test", ok: true, headSha: head, ts: "2026-12-01T09:59:00Z", summary: "npm test" },
+      { kind: "verifier", verdict: "PASS", ok: true, headSha: head, ts: "2026-12-01T09:59:30Z", summary: "pr-verifier PASS" },
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T09:59:40Z", summary: "prove-test PROVEN" },
+    ];
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 1,
+        verdict: "FAIL",
+        summary: "Important security issue",
+        findings: [{ id: "SEC-1", severity: "important", category: "security", file: "skills/x/SKILL.md", line: 1, claim: "c", evidence: "e", suggestedFix: "f" }],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    const secGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: baseEvidence,
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.notEqual(secGate.decision, "auto_approve");
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+
+    const postEvidenceFailReceipts = [
+      ...okReceipts,
+      { kind: "prove_test", status: "FAILED", ok: false, headSha: head, ts: "2026-12-01T10:02:00Z", summary: "prove-test FAILED", reason: "reverted test passed" },
+    ];
+    const proveGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: baseEvidence,
+        receipts: postEvidenceFailReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(proveGate.decision, "deny");
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
