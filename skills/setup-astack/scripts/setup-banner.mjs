@@ -214,7 +214,7 @@ function findCompetingPlugins(cwd, homeDir) {
             pluginName = parsed.name.trim().toLowerCase();
           }
         } catch {
-          // ignore malformed third-party manifest
+          pluginName = entry.name.toLowerCase();
         }
       }
       if (COMPETING_PLUGIN_NAMES.has(entry.name.toLowerCase()) || COMPETING_PLUGIN_NAMES.has(pluginName)) {

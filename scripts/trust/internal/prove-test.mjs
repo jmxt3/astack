@@ -26,7 +26,6 @@ const REVERT_LOAD_ERROR_PATTERNS = [
   /does not provide an export named/i,
   /Failed to resolve import/i,
   /ERR_UNSUPPORTED_DIR_IMPORT/i,
-  /cannot find package\b/i,
   /error\[E043[23]\]/i,
 ];
 

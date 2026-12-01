@@ -872,7 +872,7 @@ export function isProtectedTrustShellCommand(command, options = {}, _depth = 0) 
 }
 
 const LOAD_BEARING_TEST_PATH_RE =
-  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$/i;
 
 function buildPendingWriteAssessment({
   event,
@@ -986,6 +986,8 @@ function resolveEvidenceOrSessionAssessment({
   headSha,
   changedFiles,
   requireChanges = false,
+  unattended = false,
+  pendingHumanReviews = null,
 }) {
   if (hasFreshEvidenceRisk(evidence, headSha, receipts)) {
     const base = structuredClone(evidence.riskAssessment);
@@ -1015,16 +1017,44 @@ function resolveEvidenceOrSessionAssessment({
         ];
       }
     }
+    if (
+      policy?.factory?.enabled &&
+      typeof pendingHumanReviews === "number" &&
+      Number.isFinite(pendingHumanReviews) &&
+      pendingHumanReviews >= Number(policy.factory.maxPendingHumanReviews ?? 3) &&
+      !(base.signals ?? []).some((s) => s.id === "review_queue_full")
+    ) {
+      base.signals = [
+        ...(base.signals ?? []),
+        {
+          id: "review_queue_full",
+          severity: 3,
+          weight: policy?.risk?.weights?.review_queue_full ?? 0.55,
+          evidence: `pending human reviews (${pendingHumanReviews}) reached factory cap (${Number(policy.factory.maxPendingHumanReviews ?? 3)})`,
+        },
+      ];
+    }
     return resolveResidual(base, receipts, {
       headSha,
       priorEvidence: evidence,
       intent,
+      policy,
     });
   }
   if (requireChanges && changedFiles.length === 0) {
     return null;
   }
-  return synthesizeSessionAssessment({ action, policy, receipts, evidence, intent, headSha, changedFiles });
+  return synthesizeSessionAssessment({
+    action,
+    policy,
+    receipts,
+    evidence,
+    intent,
+    headSha,
+    changedFiles,
+    unattended,
+    pendingHumanReviews,
+  });
 }
 
 function buildActionAssessment({
@@ -1053,7 +1083,7 @@ function buildActionAssessment({
     });
   }
   const changedFiles = collectReceiptPaths(receipts);
-  const res = resolveEvidenceOrSessionAssessment({
+  return resolveEvidenceOrSessionAssessment({
     action,
     policy,
     receipts,
@@ -1062,26 +1092,9 @@ function buildActionAssessment({
     headSha,
     changedFiles,
     requireChanges: false,
+    unattended,
+    pendingHumanReviews,
   });
-  if (
-    policy?.factory?.enabled &&
-    typeof pendingHumanReviews === "number" &&
-    Number.isFinite(pendingHumanReviews) &&
-    pendingHumanReviews >= Number(policy.factory.maxPendingHumanReviews ?? 3) &&
-    res &&
-    !(res.signals ?? []).some((s) => s.id === "review_queue_full")
-  ) {
-    res.signals = [
-      ...(res.signals ?? []),
-      {
-        id: "review_queue_full",
-        severity: 3,
-        weight: policy?.risk?.weights?.review_queue_full ?? 0.55,
-        evidence: `pending human reviews (${pendingHumanReviews}) reached factory cap (${Number(policy.factory.maxPendingHumanReviews ?? 3)})`,
-      },
-    ];
-  }
-  return res;
 }
 
 /**
