@@ -370,6 +370,26 @@ function extractRequestBody(rawContent) {
   return String(rawContent ?? "").match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i)?.[1] ?? String(rawContent ?? "");
 }
 
+function extractArtifactApproval(rawContent) {
+  const raw = String(rawContent ?? "");
+  const reqIdx = raw.search(/<USER_REQUEST>/i);
+  const header = reqIdx >= 0 ? raw.slice(0, reqIdx) : raw;
+  const uriMatch = header.match(/^\s*Comments on artifact URI:\s*([^\r\n]+)/im);
+  if (!uriMatch) return null;
+  if (!/^\s*The user has approved this document\.\s*$/im.test(header)) return null;
+  const rawUri = uriMatch[1].trim();
+  let fileName = "";
+  try {
+    fileName = decodeURIComponent(rawUri).replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+  } catch {
+    fileName = rawUri.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+  }
+  if (fileName === "diagnosis.md") return "diagnosis";
+  if (fileName === "pr-review.md") return "review";
+  if (fileName === "walkthrough.md") return "walkthrough";
+  return "plan";
+}
+
 function extractInvokedSlashCommands(rawContent) {
   const raw = String(rawContent ?? "");
   const found = new Set();
@@ -551,7 +571,7 @@ function isPrCapableCommand(cmd) {
 
 function isFileReadOutput(content) {
   const header = String(content ?? "").split(/\r?\nCommand output:\r?\n/)[0];
-  return /(?:^|\r?\n)Showing lines \d+-\d+ of \d+\b/.test(header);
+  return /(?:^|\r?\n)(?:Showing lines \d+-\d+ of \d+\b|Partial read \(lines \d+-\d+ of \d+\))/.test(header);
 }
 
 function isCommandOutput(content) {
@@ -570,6 +590,15 @@ function dequeueMatchingTool(pendingToolQueue, content) {
     if (idx >= 0) return pendingToolQueue.splice(idx, 1)[0];
   } else if (isCommandOutput(content)) {
     const idx = pendingToolQueue.findIndex((t) => t.kind === "command");
+    if (idx >= 0) return pendingToolQueue.splice(idx, 1)[0];
+  } else if (/\bYou have \d+ active subagent\(s\):/i.test(content)) {
+    const idx = pendingToolQueue.findIndex((t) => t.kind === "manage_subagents");
+    if (idx >= 0) return pendingToolQueue.splice(idx, 1)[0];
+  } else if (
+    /\b(?:Created|Started)\s+(?:the\s+following\s+)?subagents?\b/i.test(content) ||
+    /"conversationId"\s*:\s*"[0-9a-f-]{8,}"/i.test(content)
+  ) {
+    const idx = pendingToolQueue.findIndex((t) => t.kind === "subagent");
     if (idx >= 0) return pendingToolQueue.splice(idx, 1)[0];
   }
   return pendingToolQueue.shift();
@@ -986,6 +1015,7 @@ function makeEmptyTranscriptSignals() {
     planWrittenAt: null,
     planApprovedAt: null,
     approvalIntentAt: null,
+    intentDeclaredAt: null,
     walkthroughWrittenAt: null,
     astackModeAt: null,
     buildPlaybookAt: null,
@@ -1207,6 +1237,7 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
     sig.planWrittenAt = null;
     sig.planApprovedAt = null;
     sig.approvalIntentAt = null;
+    sig.intentDeclaredAt = null;
     sig.walkthroughWrittenAt = null;
     sig.astackModeAt = null;
     sig.buildPlaybookAt = null;
@@ -1372,7 +1403,22 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
         }
         if (/\bprune\s+worktrees?\b/i.test(body)) sig.detected.add("/astack-mode prune worktrees");
       }
-      if (/\bProceeded\s+with\b/i.test(body) || /^(?:approved|approve|proceed|do it|go ahead)\b/i.test(body)) {
+      const artifactApproval = extractArtifactApproval(rawContent);
+      const bodyWithoutLeadingCmds = body.replace(/^(?:\/[a-z0-9_-]+\s+)+/i, "").trim();
+      const isTextApproval =
+        /\bProceeded\s+with\b/i.test(body) ||
+        /^(?:approved|approve|proceed|do it|go ahead)\b/i.test(bodyWithoutLeadingCmds);
+      if (artifactApproval === "plan") {
+        if (sig.planWrittenAt && isMarkerAfter(marker, sig.planWrittenAt)) {
+          sig.planApprovedAt = latestMarker(sig.planApprovedAt, marker);
+        } else if (!sig.planWrittenAt) {
+          sig.approvalIntentAt = latestMarker(sig.approvalIntentAt, marker);
+        }
+      } else if (artifactApproval === "diagnosis") {
+        if (sig.diagnosisWrittenAt && isMarkerAfter(marker, sig.diagnosisWrittenAt)) {
+          sig.diagnosisApprovedAt = latestMarker(sig.diagnosisApprovedAt, marker);
+        }
+      } else if (artifactApproval === null && isTextApproval) {
         if (sig.planWrittenAt && isMarkerAfter(marker, sig.planWrittenAt)) {
           sig.planApprovedAt = latestMarker(sig.planApprovedAt, marker);
         } else if (sig.diagnosisWrittenAt && isMarkerAfter(marker, sig.diagnosisWrittenAt)) {
@@ -1515,7 +1561,25 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
       const isSubagentListOutput =
         (shiftedTool?.kind === "manage_subagents" && shiftedTool.action === "list") ||
         /\bYou have \d+ active subagent\(s\):/i.test(step.content);
-      const cids = [...step.content.matchAll(/"conversationId"\s*:\s*"([0-9a-f-]{8,})"/gi)].map((m) => m[1]);
+      const isExplicitSubagentSpawn =
+        /(?:^|\r?\n)\s*(?:Created|Started)\s+(?:the\s+following\s+)?subagents?\b/i.test(step.content);
+      const isNonSubagentTool =
+        shiftedTool?.kind === "command" ||
+        shiftedTool?.kind === "file_read" ||
+        shiftedTool?.kind === "file_write" ||
+        shiftedTool?.kind === "mcp";
+      const canExtractChildConvIds =
+        !isStepError &&
+        !isFileReadOutput(step.content) &&
+        !isCommandOutput(step.content) &&
+        (isExplicitSubagentSpawn ||
+          (!isNonSubagentTool &&
+            (shiftedTool?.kind === "subagent" ||
+              (isSubagentListOutput && (lastToolNames.has("manage_subagents") || lastToolNames.size === 0)) ||
+              lastToolNames.has("invoke_subagent"))));
+      const cids = canExtractChildConvIds
+        ? [...step.content.matchAll(/"conversationId"\s*:\s*"([0-9a-f-]{8,})"/gi)].map((m) => m[1])
+        : [];
 
       if (cids.length > 0) {
         for (const cid of cids) {
@@ -2076,6 +2140,8 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
         } else if (mcpTool === "compile_pr_dossier") {
           sig.reviewPrAt = latestMarker(sig.reviewPrAt, marker);
           sig.detected.add("pr-dossier.mjs");
+        } else if (mcpTool === "declare_intent") {
+          sig.intentDeclaredAt = latestMarker(sig.intentDeclaredAt, marker);
         }
       } else if (name.startsWith("mcp_")) {
         const prCapable = isPrCapableMcpTool(name);
@@ -2086,6 +2152,8 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
         } else if (name === "mcp_astack_trust_compile_pr_dossier") {
           sig.reviewPrAt = latestMarker(sig.reviewPrAt, marker);
           sig.detected.add("pr-dossier.mjs");
+        } else if (name === "mcp_astack_trust_declare_intent") {
+          sig.intentDeclaredAt = latestMarker(sig.intentDeclaredAt, marker);
         }
       }
       pendingToolQueue.push(queuedMeta);
@@ -2415,11 +2483,15 @@ function buildPlanStage({
   planLive,
 }) {
   const editsAfterPlan = Boolean(planWrittenMarker && latestAnyWrite && isMarkerAfter(latestAnyWrite, planWrittenMarker));
+  const intentAfterPlan = Boolean(
+    planWrittenMarker && sig.intentDeclaredAt && isMarkerAfter(sig.intentDeclaredAt, planWrittenMarker),
+  );
   const diskPlanApproved = Boolean(!sig.planWrittenAt && planArtifact && sig.approvalIntentAt);
   const explicitApproved = Boolean(
     (sig.planApprovedAt && (!planWrittenMarker || isMarkerAfter(sig.planApprovedAt, planWrittenMarker))) ||
       diskPlanApproved ||
-      editsAfterPlan,
+      editsAfterPlan ||
+      intentAfterPlan,
   );
   const planApproved = Boolean(explicitApproved || planClearedByDownstream);
   const grillMe = Boolean(sig.grillMeAt || (sig.planContractAt && sig.askQuestionAt));
@@ -2639,7 +2711,7 @@ function buildBuildStage({
   shipped,
 }) {
   const planStatus = planStage.status;
-  const planningActive = (planStatus === "active" || planStatus === "waiting_gate") && !hasEdits;
+  const planningActive = planStatus === "waiting_gate" || (planStatus === "active" && !hasEdits);
   const readOnlyInvestigationOnly = Boolean((planStage.readOnlyActive || planStage.readOnlyComplete) && !hasEdits && !sig.buildPlaybookAt);
   const astackModeActive = !planningActive && !readOnlyInvestigationOnly && Boolean(sig.astackModeAt || hasEdits);
   const walkthroughComplete = Boolean(walkthroughArtifact);
@@ -2650,7 +2722,7 @@ function buildBuildStage({
   if (!planningActive) {
     if (verifyFresh && hasBuildableWork && (!hasCodeEdits || cleanFresh || walkthroughComplete || (reviewStarted && reviewFresh))) status = "done";
     else if (shippedWalkthroughDone) status = "done";
-    else if (astackModeActive || Boolean(sig.interrogateAt) || cleanDone || (verifyDone && hasEdits)) status = "active";
+    else if (astackModeActive || Boolean(sig.interrogateAt) || Boolean(sig.intentDeclaredAt) || cleanDone || (verifyDone && hasEdits)) status = "active";
     else if (reviewStarted || shipped) {
       status = "skipped";
       skippedReason = "earlier";

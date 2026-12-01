@@ -4773,3 +4773,406 @@ test("scopes workspace PR URLs to GitHub remotes including linked worktrees, gua
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("detects native Antigravity artifact Proceed approvals while keeping plain inline comments and unrelated artifact approvals gated", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-native-proceed-");
+  try {
+    writeText(path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"), "# Verify\n");
+
+    const convBare = "conv-native-proceed-bare";
+    writeText(path.join(brainDir, convBare, "implementation_plan.md"), "# Plan\n");
+    const planStep = {
+      step_index: 0,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      created_at: "2026-11-30T19:43:47Z",
+      content: "<USER_REQUEST>/plan /astack-mode Build a solid plan</USER_REQUEST>",
+    };
+    const writePlanStep = {
+      step_index: 1,
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-11-30T19:46:38Z",
+      tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convBare, "implementation_plan.md") } }],
+    };
+    const writePlanResult = {
+      step_index: 2,
+      type: "GENERIC",
+      created_at: "2026-11-30T19:47:07Z",
+      content: "Created file.",
+    };
+    writeTranscript(brainDir, convBare, [planStep, writePlanStep, writePlanResult]);
+
+    const gateSnap = evaluateTimelineSnapshot({
+      conversationId: convBare,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T19:47:10Z"),
+    });
+    assert.equal(gateSnap.stages[0].status, "waiting_gate");
+    assert.equal(gateSnap.stages[0].railState, "yourturn");
+
+    const nativeProceedStep = {
+      step_index: 3,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      created_at: "2026-11-30T20:17:57Z",
+      content:
+        `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convBare}/implementation_plan.md\n\n` +
+        "The user has approved this document.\n\n\n<USER_REQUEST>\n\n</USER_REQUEST>",
+    };
+    const activeTurnStep = {
+      step_index: 4,
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-11-30T20:18:10Z",
+      tool_calls: [{ name: "read_file", args: { Path: "sidecars/astack_timeline/timeline-engine.mjs" } }],
+    };
+    writeTranscript(brainDir, convBare, [planStep, writePlanStep, writePlanResult, nativeProceedStep, activeTurnStep]);
+
+    const approvedSnap = evaluateTimelineSnapshot({
+      conversationId: convBare,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T20:18:20Z"),
+    });
+    assert.equal(approvedSnap.stages[0].status, "done");
+    assert.equal(approvedSnap.stages[0].railState, "done");
+    assert.equal(approvedSnap.stages[0].artifacts[0]?.badge, "approved");
+    assert.equal(approvedSnap.doneCount, 1);
+    assert.equal(approvedSnap.stages[1].status, "active");
+    assert.equal(approvedSnap.stages[1].railState, "running");
+
+    const convWithSelection = "conv-native-proceed-selection";
+    writeText(path.join(brainDir, convWithSelection, "implementation_plan.md"), "# Plan\n");
+    writeTranscript(brainDir, convWithSelection, [
+      planStep,
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:46:38Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convWithSelection, "implementation_plan.md") } }],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T20:17:57Z",
+        content:
+          `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convWithSelection}/implementation_plan.md\n\n` +
+          "The user has approved this document.\n\n\nSelection:\n>Green halo motion\n\n<USER_REQUEST>\n\n</USER_REQUEST>",
+      },
+    ]);
+    const selectionApprovedSnap = evaluateTimelineSnapshot({
+      conversationId: convWithSelection,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T20:18:05Z"),
+    });
+    assert.equal(selectionApprovedSnap.stages[0].status, "done");
+    assert.equal(selectionApprovedSnap.stages[0].railState, "done");
+
+    const convCommentsOnly = "conv-comments-without-approval";
+    writeText(path.join(brainDir, convCommentsOnly, "implementation_plan.md"), "# Plan\n");
+    writeTranscript(brainDir, convCommentsOnly, [
+      planStep,
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:46:38Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convCommentsOnly, "implementation_plan.md") } }],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T20:17:57Z",
+        content:
+          `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convCommentsOnly}/implementation_plan.md\n\n` +
+          'Selection:\n>foo\nComment: "change this"\n<USER_REQUEST>\nadjust the plan\n</USER_REQUEST>',
+      },
+    ]);
+    const commentsOnlySnap = evaluateTimelineSnapshot({ conversationId: convCommentsOnly, brainDir, workspaceDir });
+    assert.equal(commentsOnlySnap.stages[0].status, "waiting_gate");
+    assert.equal(commentsOnlySnap.stages[0].railState, "yourturn");
+
+    const convOtherArtifacts = "conv-other-artifact-approval";
+    writeText(path.join(brainDir, convOtherArtifacts, "implementation_plan.md"), "# Plan\n");
+    writeTranscript(brainDir, convOtherArtifacts, [
+      planStep,
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:46:38Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convOtherArtifacts, "implementation_plan.md") } }],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T20:17:57Z",
+        content:
+          `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convOtherArtifacts}/pr-review.md\n\n` +
+          "The user has approved this document.\n\n<USER_REQUEST>\nThe user has approved this document.\n</USER_REQUEST>",
+      },
+    ]);
+    const wrongArtifactSnap = evaluateTimelineSnapshot({ conversationId: convOtherArtifacts, brainDir, workspaceDir });
+    assert.equal(
+      wrongArtifactSnap.stages[0].status,
+      "waiting_gate",
+      "pr-review.md approval and quoted <USER_REQUEST> text must not approve implementation_plan.md",
+    );
+
+    const convDiag = "conv-native-diag-approval";
+    writeText(path.join(brainDir, convDiag, "diagnosis.md"), "# Diagnosis\n");
+    writeTranscript(brainDir, convDiag, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T19:40:00Z",
+        content: "<USER_REQUEST>/investigate why stage 1 stalled</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:41:00Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convDiag, "diagnosis.md") } }],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T19:42:00Z",
+        content:
+          `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convDiag}/diagnosis.md\n\n` +
+          "The user has approved this document.\n\n<USER_REQUEST>\n\n</USER_REQUEST>",
+      },
+    ]);
+    const diagApprovedSnap = evaluateTimelineSnapshot({ conversationId: convDiag, brainDir, workspaceDir });
+    assert.equal(diagApprovedSnap.stages[0].status, "active");
+    assert.equal(diagApprovedSnap.stages[0].waitingArtifact, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("treats post-plan declare_intent as execution start without letting pre-plan declare_intent auto-approve a later plan", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-intent-gate-");
+  try {
+    writeText(path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"), "# Verify\n");
+
+    const convId = "conv-intent-after-plan";
+    writeText(path.join(brainDir, convId, "implementation_plan.md"), "# Plan\n");
+    const prePlanIntent = {
+      step_index: 0,
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-11-30T19:40:00Z",
+      tool_calls: [{ name: "call_mcp_tool", args: { ServerName: "astack_trust", ToolName: "declare_intent" } }],
+    };
+    const planWrite = {
+      step_index: 1,
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-11-30T19:45:00Z",
+      tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convId, "implementation_plan.md") } }],
+    };
+    const userMsg = {
+      step_index: 2,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      created_at: "2026-11-30T19:46:00Z",
+      content: "<USER_REQUEST>looks solid, let's get started</USER_REQUEST>",
+    };
+    writeTranscript(brainDir, convId, [prePlanIntent, planWrite, userMsg]);
+
+    const preIntentGate = evaluateTimelineSnapshot({
+      conversationId: convId,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T19:46:05Z"),
+    });
+    assert.equal(
+      preIntentGate.stages[0].status,
+      "waiting_gate",
+      "Pre-plan declare_intent must not auto-approve a subsequent plan",
+    );
+
+    const postPlanIntent = {
+      step_index: 3,
+      type: "PLANNER_RESPONSE",
+      created_at: "2026-11-30T19:46:10Z",
+      tool_calls: [{ name: "call_mcp_tool", args: { ServerName: "astack_trust", ToolName: "declare_intent" } }],
+    };
+    writeTranscript(brainDir, convId, [prePlanIntent, planWrite, userMsg, postPlanIntent]);
+
+    const postIntentSnap = evaluateTimelineSnapshot({
+      conversationId: convId,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T19:46:20Z"),
+    });
+    assert.equal(postIntentSnap.stages[0].status, "done");
+    assert.equal(postIntentSnap.stages[0].railState, "done");
+    assert.equal(postIntentSnap.stages[1].status, "active");
+    assert.equal(postIntentSnap.stages[1].railState, "running");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("blocks foreign conversationId leakage from run_command and byte-truncated read_file outputs and keeps Stage 2 gated before Proceed", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-foreign-cid-");
+  const foreignConvId = "04c0fa9e-aa9a-4c06-812d-1cbaf1063d79";
+  const convId = "conv-69c713e2-repro";
+  try {
+    writeText(path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"), "# Verify\n");
+    writeText(path.join(workspaceDir, ".git", "HEAD"), "1111111111111111111111111111111111111111\n");
+
+    writeTranscript(brainDir, foreignConvId, [
+      {
+        step_index: 0,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T18:00:00Z",
+        tool_calls: [{ name: "edit_file", args: { Path: path.join(workspaceDir, "README.md") } }],
+      },
+      {
+        step_index: 1,
+        type: "GENERIC",
+        created_at: "2026-11-30T18:00:05Z",
+        content: "Edited file.",
+      },
+    ]);
+
+    writeText(
+      path.join(brainDir, convId, "implementation_plan.md"),
+      "# Implementation Plan\n\n## Root Cause\n\nProven.\n",
+    );
+    writeReceipt(brainDir, convId, [
+      {
+        schemaVersion: 1,
+        ts: "2026-11-30T19:19:06Z",
+        conversationId: convId,
+        kind: "command",
+        category: "test",
+        headSha: "1111111111111111111111111111111111111111",
+        ok: true,
+        summary: "node --test sidecars/astack_timeline/timeline.test.mjs",
+      },
+    ]);
+
+    const baseSteps = [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T19:16:27Z",
+        content: "<USER_REQUEST>Investigate stalling agents</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:17:04Z",
+        tool_calls: [
+          { name: "run_command", args: { CommandLine: "node inspect-transcript.mjs" } },
+          { name: "read_file", args: { Path: "logs/transcript.jsonl", StartLine: 1, EndLine: 400 } },
+        ],
+      },
+      {
+        step_index: 2,
+        type: "GENERIC",
+        created_at: "2026-11-30T19:17:14Z",
+        content: `Command exited with code 0.\n\nCommand output:\n{"conversationId": "${foreignConvId}"}\n`,
+      },
+      {
+        step_index: 3,
+        type: "GENERIC",
+        created_at: "2026-11-30T19:17:15Z",
+        content:
+          `Partial read (lines 1-166 of 166). Showing bytes 0-46080 of 90000.\n` +
+          `1: {"conversationId": "${foreignConvId}"}\n`,
+      },
+      {
+        step_index: 4,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:19:06Z",
+        tool_calls: [{ name: "run_command", args: { CommandLine: "node --test sidecars/astack_timeline/timeline.test.mjs" } }],
+      },
+      {
+        step_index: 5,
+        type: "GENERIC",
+        created_at: "2026-11-30T19:19:07Z",
+        content: "Command exited with code 0.\n\nCommand output:\nok 1\n",
+      },
+      {
+        step_index: 6,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T19:43:47Z",
+        content: "<USER_REQUEST>/plan /astack-mode Build a solid plan</USER_REQUEST>",
+      },
+      {
+        step_index: 7,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:46:38Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convId, "implementation_plan.md") } }],
+      },
+      {
+        step_index: 8,
+        type: "GENERIC",
+        created_at: "2026-11-30T19:47:09Z",
+        content: "Created file.",
+      },
+    ];
+    writeTranscript(brainDir, convId, baseSteps);
+
+    const waitingSnap = evaluateTimelineSnapshot({
+      conversationId: convId,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T19:47:20Z"),
+    });
+    assert.equal(waitingSnap.activity.changedFilesCount, 0);
+    assert.equal(waitingSnap.doneCount, 0);
+    assert.equal(waitingSnap.stages[0].status, "waiting_gate");
+    assert.equal(waitingSnap.stages[0].railState, "yourturn");
+    assert.equal(waitingSnap.stages[1].status, "pending");
+    assert.equal(waitingSnap.stages[1].railState, "queued");
+    assert.equal(waitingSnap.stages[2].status, "pending");
+    assert.equal(waitingSnap.stages[2].railState, "pending");
+
+    const afterProceedSteps = [
+      ...baseSteps,
+      {
+        step_index: 9,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T20:17:57Z",
+        content:
+          `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convId}/implementation_plan.md\n\n` +
+          "The user has approved this document.\n\n\n<USER_REQUEST>\n\n</USER_REQUEST>",
+      },
+      {
+        step_index: 10,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T20:18:17Z",
+        tool_calls: [{ name: "read_file", args: { Path: "declare_intent.json" } }],
+      },
+    ];
+    writeTranscript(brainDir, convId, afterProceedSteps);
+
+    const afterProceedSnap = evaluateTimelineSnapshot({
+      conversationId: convId,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T20:18:38Z"),
+    });
+    assert.equal(afterProceedSnap.activity.changedFilesCount, 0);
+    assert.equal(afterProceedSnap.doneCount, 1);
+    assert.equal(afterProceedSnap.stages[0].status, "done");
+    assert.equal(afterProceedSnap.stages[0].railState, "done");
+    assert.equal(afterProceedSnap.stages[1].status, "active");
+    assert.equal(afterProceedSnap.stages[1].railState, "running");
+    assert.equal(afterProceedSnap.stages[2].status, "pending");
+    assert.equal(afterProceedSnap.stages[2].railState, "suggested");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
