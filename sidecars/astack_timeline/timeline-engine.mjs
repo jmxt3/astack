@@ -3471,17 +3471,272 @@ const DEFECT_RISK_SIGNALS = new Set([
   "scope_drift",
 ]);
 
+const FILE_LIST_SIGNAL_PREFIXES = {
+  scope_drift: /^outside intent scope:\s*/i,
+  bundled_sidecar_permissions: /^permission keys added in\s+/i,
+};
+
+function parseSignalEvidenceFiles(id, evidence) {
+  const raw = String(evidence ?? "").trim();
+  if (!raw) return [];
+  if (id === "deletes_assertions") {
+    const idx = raw.lastIndexOf(" in ");
+    if (idx < 0) return [];
+    return raw
+      .slice(idx + 4)
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s && s !== "tests");
+  }
+  const directIds = new Set([
+    "scope_drift",
+    "bundled_sidecar_permissions",
+    "touches_governance",
+    "public_surface_changed",
+    "dependency_changed",
+    "new_path",
+  ]);
+  if (!directIds.has(id)) return [];
+  const prefix = FILE_LIST_SIGNAL_PREFIXES[id];
+  const body = prefix ? raw.replace(prefix, "") : raw;
+  return body
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function formatShortFileGroup(files) {
+  if (!Array.isArray(files) || files.length === 0) return "the flagged files";
+  if (files.length === 1) {
+    const parts = files[0].split("/").filter(Boolean);
+    return parts[parts.length - 1] || files[0];
+  }
+  const dirLists = files.map((f) => {
+    const parts = f.split("/").filter(Boolean);
+    return parts.slice(0, Math.max(0, parts.length - 1));
+  });
+  let common = dirLists[0] || [];
+  for (let i = 1; i < dirLists.length; i++) {
+    const cur = dirLists[i];
+    let len = 0;
+    while (len < common.length && len < cur.length && common[len] === cur[len]) len++;
+    common = common.slice(0, len);
+  }
+  const dirName = common[common.length - 1];
+  if (dirName && dirName !== ".") {
+    return `the ${files.length} ${dirName} files`;
+  }
+  return `these ${files.length} files`;
+}
+
+function describeRiskSignal(signal, { reviewStatus = null, hasDefect = false } = {}) {
+  const id = String(signal?.id ?? "unknown");
+  const weightPct = Math.round((signal?.weight ?? 0) * 100);
+  const evidence = String(signal?.evidence ?? "").trim();
+  const isDefect = DEFECT_RISK_SIGNALS.has(id);
+  const isHard = id === "touches_governance" || isDefect;
+  const files = parseSignalEvidenceFiles(id, evidence);
+  const shortGroup = formatShortFileGroup(files);
+  const fileListOrDefault = files.length > 0 ? files.join(", ") : "the flagged files";
+  const detailSuffix = evidence ? ` (${evidence})` : "";
+
+  let spec;
+  switch (id) {
+    case "test_regression":
+      spec = {
+        kind: "blocker",
+        priority: 100,
+        title: "Previously passing test now fails",
+        command: "/investigate",
+        summary: "Fix the failing test on HEAD, then re-run /pre-pr.",
+        prompt: `/investigate fix the regressed test${detailSuffix} on HEAD and re-run /pre-pr`,
+      };
+      break;
+    case "bundled_sidecar_permissions":
+      spec = {
+        kind: "blocker",
+        priority: 95,
+        title: "Sidecar manifest adds restricted permissions",
+        command: "/astack-mode",
+        summary: "Keep sidecar.json observe-only with zero permission keys, then re-run /pre-pr.",
+        prompt: `/astack-mode remove permission-gated keys from ${fileListOrDefault} so sidecar.json stays observe-only, then re-run /pre-pr`,
+      };
+      break;
+    case "deletes_assertions":
+      spec = {
+        kind: "blocker",
+        priority: 90,
+        title: "Test assertions were removed",
+        command: "/tdd",
+        summary: "Restore the weakened test assertions on HEAD, then re-run /pre-pr.",
+        prompt: `/tdd restore the removed test assertions${detailSuffix} on HEAD and re-run /pre-pr`,
+      };
+      break;
+    case "scope_drift":
+      spec = {
+        kind: "blocker",
+        priority: 85,
+        title:
+          files.length > 0
+            ? `${files.length} file${files.length === 1 ? "" : "s"} edited outside declared scope`
+            : "Edits outside declared scope",
+        command: "/astack-mode",
+        summary: `Amend the Intent Card to cover ${shortGroup}, or revert them, then re-run /pre-pr.`,
+        prompt: `/astack-mode amend the Intent Card to cover ${fileListOrDefault}, or revert the out-of-scope edits, then re-run /pre-pr`,
+      };
+      break;
+    case "cross_zone_import":
+      spec = {
+        kind: "blocker",
+        priority: 80,
+        title: "Cross-boundary import detected",
+        command: "/audit-architecture",
+        summary: "Route the import through the public facade, then re-run /pre-pr.",
+        prompt: `/audit-architecture fix the cross-zone import${detailSuffix} to use the public facade, then re-run /pre-pr`,
+      };
+      break;
+    case "touches_governance": {
+      const dossierReady = !hasDefect && (reviewStatus === "waiting_gate" || reviewStatus === "done");
+      spec = {
+        kind: "gate",
+        priority: 70,
+        title:
+          files.length > 0
+            ? `Governance files changed (${files.length} file${files.length === 1 ? "" : "s"})`
+            : "Governance files changed",
+        command: dossierReady ? "/astack-mode open the pr" : "/pre-pr",
+        summary: dossierReady
+          ? "PR dossier is ready. Inspect the governance changes, then open or merge the PR."
+          : "Compile the PR dossier and highlight the governance changes for human review.",
+        prompt: dossierReady
+          ? "/astack-mode open the pr"
+          : `/pre-pr compile the PR dossier and highlight the governance changes (${fileListOrDefault}) for human review`,
+      };
+      break;
+    }
+    case "untested_change":
+      spec = {
+        kind: "note",
+        priority: 60,
+        title: "Code changed without fresh test proof",
+        command: "/tdd",
+        summary: "Run targeted tests on HEAD to cover the changed code, then re-run /pre-pr.",
+        prompt: "/tdd add or run targeted tests for the changed code on HEAD, then re-run /pre-pr",
+      };
+      break;
+    case "public_surface_changed":
+      spec = {
+        kind: "note",
+        priority: 55,
+        title:
+          files.length > 0
+            ? `Public surface changed (${files.length} file${files.length === 1 ? "" : "s"})`
+            : "Public surface changed",
+        command: "/blast-radius",
+        summary: `Verify callers of ${shortGroup} stay safe before merging.`,
+        prompt: `/blast-radius verify callers of ${fileListOrDefault} before merging`,
+      };
+      break;
+    case "dependency_changed":
+      spec = {
+        kind: "note",
+        priority: 50,
+        title:
+          files.length > 0
+            ? `Dependencies changed (${files.length} file${files.length === 1 ? "" : "s"})`
+            : "Dependencies changed",
+        command: "/security-audit",
+        summary: `Audit dependency changes in ${shortGroup} and verify HEAD.`,
+        prompt: `/security-audit audit the dependency changes in ${fileListOrDefault} and verify tests on HEAD`,
+      };
+      break;
+    case "large_diff": {
+      const m = evidence.match(/(\d+)\s+changed lines exceeds threshold\s+(\d+)/i);
+      spec = {
+        kind: "note",
+        priority: 45,
+        title: m ? `Large diff (${m[1]} lines, limit ${m[2]})` : "Large diff",
+        command: "/deslop",
+        summary: "Trim or split this large diff, then re-run /pre-pr.",
+        prompt: `/deslop trim or split this large diff${detailSuffix}, then re-run /pre-pr`,
+      };
+      break;
+    }
+    case "wide_declared_scope":
+      spec = {
+        kind: "note",
+        priority: 40,
+        title: "Declared scope is broad",
+        command: "/astack-mode",
+        summary: "Narrow the Intent Card globs to the files actually touched.",
+        prompt: "/astack-mode narrow the Intent Card globs to the files actually touched, then re-run /pre-pr",
+      };
+      break;
+    case "new_path":
+      spec = {
+        kind: "note",
+        priority: 30,
+        title:
+          files.length > 0
+            ? `${files.length} new path${files.length === 1 ? "" : "s"} added`
+            : "New path added",
+        command: "/pre-pr",
+        summary: "Verify the newly added paths in /pre-pr.",
+        prompt: `/pre-pr verify the new paths (${fileListOrDefault}) and compile the PR dossier`,
+      };
+      break;
+    default: {
+      const plain = id.replace(/_/g, " ");
+      spec = {
+        kind: "note",
+        priority: 10,
+        title: plain ? plain.charAt(0).toUpperCase() + plain.slice(1) : "Risk finding",
+        command: "/pre-pr",
+        summary: "Inspect this finding and re-run /pre-pr on HEAD.",
+        prompt: `/pre-pr inspect ${id} and re-run verification on HEAD`,
+      };
+      break;
+    }
+  }
+
+  return {
+    id,
+    weightPct,
+    evidence,
+    isDefect,
+    isHard,
+    ...spec,
+    files,
+  };
+}
+
+function countRiskSignalKinds(items) {
+  let blockers = 0;
+  let gates = 0;
+  let notes = 0;
+  for (const item of items) {
+    if (item.kind === "blocker") blockers++;
+    else if (item.kind === "gate") gates++;
+    else notes++;
+  }
+  return { blockers, gates, notes };
+}
+
 function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = null } = {}) {
   if (!riskAssessment) return null;
   const scoreNum = Number(riskAssessment.score ?? 0);
   const scorePct = Math.round(scoreNum * 100);
-  const whyItems = (riskAssessment.signals || []).map((s) => ({
-    id: s.id,
-    weightPct: Math.round((s.weight ?? 0) * 100),
-    evidence: String(s.evidence ?? "").trim(),
-    isDefect: DEFECT_RISK_SIGNALS.has(s.id),
-    isHard: s.id === "touches_governance" || DEFECT_RISK_SIGNALS.has(s.id),
-  }));
+  const reviewStatus = reviewStage?.status ?? null;
+  const rawSignals = riskAssessment.signals || [];
+  const hasDefect =
+    rawSignals.some((s) => DEFECT_RISK_SIGNALS.has(s?.id)) || reviewStage?.status === "error";
+  const whyItems = rawSignals.map((s) =>
+    describeRiskSignal(s, { reviewStatus, hasDefect }),
+  );
+  const orderedItems = [...whyItems].sort(
+    (a, b) => b.priority - a.priority || b.weightPct - a.weightPct,
+  );
+  const counts = countRiskSignalKinds(orderedItems);
   const rollbackCommand =
     riskAssessment.rollback?.kind &&
     riskAssessment.rollback.kind !== "none" &&
@@ -3493,7 +3748,6 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
     prItems.length > 0 &&
     mergedPrs.length === prItems.length &&
     reviewStage?.status === "done";
-  const hasDefect = whyItems.some((s) => s.isDefect) || reviewStage?.status === "error";
 
   if (allMerged) {
     return {
@@ -3507,6 +3761,10 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
           : `Reviewed & merged (${mergedPrs.length} PRs)`,
       nextHint: "No action needed. Checks and human review finished before merge.",
       whyItems,
+      primaryFix: null,
+      secondaryItems: [],
+      counts,
+      secondaryCounts: { blockers: 0, gates: 0, notes: 0 },
       rollbackCommand,
     };
   }
@@ -3514,6 +3772,21 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
     hasDefect ||
     (riskAssessment.residual === "blocked" && !whyItems.some((s) => s.id === "touches_governance"))
   ) {
+    const primaryFix = orderedItems[0] || {
+      id: "verification_failed",
+      weightPct: 0,
+      evidence: "",
+      isDefect: true,
+      isHard: true,
+      kind: "blocker",
+      priority: 100,
+      title: "Pre-PR verification failed on HEAD",
+      files: [],
+      command: "/investigate",
+      summary: "Diagnose the failed verification step on HEAD, fix it, then re-run /pre-pr.",
+      prompt: "/investigate diagnose why Pre-PR verification failed on HEAD, fix the root cause, and re-run /pre-pr",
+    };
+    const secondaryItems = orderedItems.length > 0 ? orderedItems.slice(1) : [];
     return {
       mode: "defect_blocked",
       tone: "err",
@@ -3522,6 +3795,10 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
       headline: `Action needed · Risk ${scorePct}%`,
       nextHint: "Fix the flagged issue above and re-run verification on HEAD.",
       whyItems,
+      primaryFix,
+      secondaryItems,
+      counts,
+      secondaryCounts: countRiskSignalKinds(secondaryItems),
       rollbackCommand,
     };
   }
@@ -3530,13 +3807,36 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
     riskAssessment.residual === "high" ||
     riskAssessment.residual === "medium"
   ) {
-    const reviewStatus = reviewStage?.status ?? null;
     const nextHint =
       reviewStatus === "waiting_gate" || reviewStatus === "done"
         ? "PR dossier is ready. Inspect it, then open or merge the PR when satisfied."
         : reviewStatus === "stale"
           ? "New edits landed after the last dossier. Re-run /pre-pr before opening the PR."
           : "High-impact files changed. Run /pre-pr to compile the PR dossier and verify HEAD before opening a PR.";
+    const primaryFix = orderedItems[0] || {
+      id: "human_review",
+      weightPct: 0,
+      evidence: "",
+      isDefect: false,
+      isHard: false,
+      kind: "gate",
+      priority: 50,
+      title:
+        reviewStatus === "waiting_gate" || reviewStatus === "done"
+          ? "PR dossier ready for review"
+          : "High-impact files changed",
+      files: [],
+      command:
+        reviewStatus === "waiting_gate" || reviewStatus === "done"
+          ? "/astack-mode open the pr"
+          : "/pre-pr",
+      summary: nextHint,
+      prompt:
+        reviewStatus === "waiting_gate" || reviewStatus === "done"
+          ? "/astack-mode open the pr"
+          : "/pre-pr compile the PR dossier and verify HEAD before opening a PR",
+    };
+    const secondaryItems = orderedItems.length > 0 ? orderedItems.slice(1) : [];
     return {
       mode: "human_gate",
       tone: "warn",
@@ -3545,6 +3845,10 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
       headline: `Human review required · Risk ${scorePct}%`,
       nextHint,
       whyItems,
+      primaryFix,
+      secondaryItems,
+      counts,
+      secondaryCounts: countRiskSignalKinds(secondaryItems),
       rollbackCommand,
     };
   }
@@ -3556,6 +3860,10 @@ function buildRiskPresentation(riskAssessment, { prItems = [], reviewStage = nul
     headline: `Low risk · ${scorePct}%`,
     nextHint: null,
     whyItems,
+    primaryFix: null,
+    secondaryItems: orderedItems,
+    counts,
+    secondaryCounts: counts,
     rollbackCommand,
   };
 }

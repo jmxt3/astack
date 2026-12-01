@@ -3729,3 +3729,142 @@ test("app.js prioritizes furthest active running stage for banner and auto-expan
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("app.js renders Single Fix risk card with copyable prompt tray, progressive disclosures, and zero raw signal dump", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-single-fix-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  const copiedTexts = [];
+  try {
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    let currentSnap = {
+      ...makeFakeSnapshot("etag-sf-1"),
+      freshness: "fresh",
+      riskTier: 3,
+      fullHeadSha: "0123456789abcdef0123456789abcdef01234567",
+      trust: {
+        scopeKind: "enrolled_repo",
+        enrolled: true,
+        beastOn: true,
+        chainValid: true,
+        frozen: false,
+        activeCategory: "core",
+        activeCatState: { id: "core", level: 0, score: 0, ceiling: 2 },
+        categories: [],
+        riskAssessment: {
+          tier: 3,
+          score: 0.9,
+          residual: "blocked",
+          signals: [
+            { id: "touches_governance", weight: 0.55, evidence: ".agents/skills/verify-astack/features/lifecycle-hooks.md" },
+            { id: "public_surface_changed", weight: 0.3, evidence: "scripts/mcp/tools.mjs, skills/beast-mode/SKILL.md" },
+            { id: "large_diff", weight: 0.22, evidence: "797 changed lines exceeds threshold 400" },
+            { id: "new_path", weight: 0.12, evidence: "skills/auto-mode/SKILL.md" },
+            {
+              id: "scope_drift",
+              weight: 0.55,
+              evidence: "outside intent scope: .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/workflow-clis.md, .agents/skills/verify-astack/verify-earned-trust-formal/SKILL.md, .agents/skills/verify-astack/verify-earned-trust-formal/scripts/verify-trust.ts",
+            },
+          ],
+          satisfied: [],
+          rollback: { kind: "checkout", plan: "git checkout -- sidecars/astack_timeline/app.js" },
+        },
+        riskPresentation: {
+          mode: "defect_blocked",
+          tone: "err",
+          scorePct: 90,
+          headerBadge: null,
+          headline: "Action needed · Risk 90%",
+          nextHint: "Fix the flagged issue above and re-run verification on HEAD.",
+          counts: { blockers: 1, gates: 1, notes: 3 },
+          secondaryCounts: { blockers: 0, gates: 1, notes: 3 },
+          primaryFix: {
+            id: "scope_drift",
+            kind: "blocker",
+            title: "4 files edited outside declared scope",
+            files: [
+              ".agents/skills/verify-astack/features/lifecycle-hooks.md",
+              ".agents/skills/verify-astack/features/workflow-clis.md",
+              ".agents/skills/verify-astack/verify-earned-trust-formal/SKILL.md",
+              ".agents/skills/verify-astack/verify-earned-trust-formal/scripts/verify-trust.ts",
+            ],
+            command: "/astack-mode",
+            summary: "Amend the Intent Card to cover the 4 verify-astack files, or revert them, then re-run /pre-pr.",
+            prompt: "/astack-mode amend the Intent Card to cover .agents/skills/verify-astack/features/lifecycle-hooks.md, or revert, then re-run /pre-pr",
+          },
+          secondaryItems: [
+            { id: "touches_governance", kind: "gate", title: "Governance files changed (1 file)", command: "/pre-pr", prompt: "/pre-pr review governance" },
+            { id: "public_surface_changed", kind: "note", title: "Public surface changed (2 files)", command: "/blast-radius", prompt: "/blast-radius check callers" },
+            { id: "large_diff", kind: "note", title: "Large diff (797 lines, limit 400)", command: "/deslop", prompt: "/deslop trim diff" },
+            { id: "new_path", kind: "note", title: "1 new path added", command: "/pre-pr", prompt: "/pre-pr verify new path" },
+          ],
+          rollbackCommand: "git checkout -- sidecars/astack_timeline/app.js",
+        },
+      },
+      stages: [
+        { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Plan", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "build", number: 2, label: "Build & Prove", status: "done", railState: "done", summary: "Build", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "review", number: 3, label: "Pre-PR Check", status: "active", railState: "running", summary: "Review", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "ship", number: 4, label: "Ship", status: "pending", railState: "pending", summary: "Ship", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+      ],
+    };
+
+    const harness = createAppJsTestHarness({
+      appJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => currentSnap,
+      }),
+      extraGlobals: {
+        navigator: {
+          platform: "Win32",
+          userAgent: "node",
+          clipboard: {
+            writeText: async (text) => {
+              copiedTexts.push(text);
+            },
+          },
+        },
+      },
+    });
+
+    await harness.advanceBy(100);
+    const reviewStep = harness.byId.get("timeline").findByTestId("timeline-step-review");
+    const riskCard = reviewStep.findByTestId("timeline-risk-card");
+    assert.ok(riskCard);
+    assert.equal(riskCard.findByTestId("risk-card-issue-title")?.textContent, "4 files edited outside declared scope");
+    assert.equal(riskCard.findByTestId("risk-card-command")?.textContent, "/astack-mode");
+    assert.doesNotMatch(riskCard.textContent, /touches_governance:|scope_drift:|Record PR outcome|\(55%\)/);
+    assert.equal(riskCard.findByTestId("risk-card-files-list"), null);
+    assert.equal(riskCard.findByTestId("risk-card-secondary"), null);
+    assert.equal(riskCard.findByTestId("risk-card-rollback")?.open, undefined);
+
+    await riskCard.findByTestId("risk-card-copy-prompt").click();
+    assert.equal(
+      copiedTexts[0],
+      "/astack-mode amend the Intent Card to cover .agents/skills/verify-astack/features/lifecycle-hooks.md, or revert, then re-run /pre-pr",
+    );
+
+    riskCard.findByTestId("risk-card-files-toggle").click();
+    const filesAfterOpen = harness.byId.get("timeline").findByTestId("risk-card-files-list");
+    assert.ok(filesAfterOpen);
+    assert.match(filesAfterOpen.textContent, /verify-trust\.ts/);
+
+    currentSnap = { ...currentSnap, etag: "etag-sf-2" };
+    await harness.advanceBy(2000);
+    assert.ok(harness.byId.get("timeline").findByTestId("risk-card-files-list"), "Files disclosure should remain open across polls");
+
+    harness.byId.get("timeline").findByTestId("risk-card-more-toggle").click();
+    const secDrawer = harness.byId.get("timeline").findByTestId("risk-card-secondary");
+    assert.ok(secDrawer);
+    assert.match(secDrawer.textContent, /Governance files changed/);
+    assert.match(secDrawer.textContent, /\/pre-pr/);
+    assert.match(secDrawer.textContent, /\/blast-radius/);
+    assert.match(secDrawer.textContent, /\/deslop/);
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
