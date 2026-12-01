@@ -5,6 +5,7 @@ description: >-
   Antigravity automation or local agent webhook runner, when the user must
   configure a webhook sender key safely via env/credentials, or when exposing
   that UI on Tailscale.
+disable-model-invocation: true
 ---
 # How to make a bot UI
 

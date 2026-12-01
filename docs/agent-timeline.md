@@ -4,7 +4,7 @@ This guide shows an AI agent how to operate **AStack** (`astack`, sometimes call
 
 ## How AStack works for an AI agent
 
-AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0) backed by markdown skills, playbooks, custom agents, and Node 22+ scripts. It ships `67` skills (`29` auto-invocable workflow skills plus `38` manual-only skills made up of `24` `principle-*` skills and `14` explicit entrypoints listed in [`scripts/catalog.json`](../scripts/catalog.json)), `26` playbooks under `skills/astack-mode/playbooks/`, `4` custom agents ([`astack-engineer`](../agents/astack-engineer.md), [`astack-agent`](../agents/astack-agent.md), [`pr-verifier`](../agents/pr-verifier.md), and [`comment-sicko`](../agents/comment-sicko.md)), `1` conditional rule ([`rules/astack-orchestration.md`](../rules/astack-orchestration.md)), `10` lifecycle hooks (`3` passive observe-only plus `astack-verify-reminder --dirty-only` enabled by default and `6` opt-in blocking gates in [`hooks.json`](../hooks.json)), `1` local MCP server (`astack_trust`), `1` optional Timeline sidecar (`sidecars/astack_timeline/`), and `20` bundled CLI scripts.
+AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0) backed by markdown skills, playbooks, custom agents, and Node 22+ scripts. It ships `68` skills (`18` auto-invocable workflow skills plus `50` manual-only skills made up of `24` `principle-*` skills and `26` explicit entrypoints listed in [`scripts/catalog.json`](../scripts/catalog.json)), `26` playbooks under `skills/astack-mode/playbooks/`, `4` custom agents ([`astack-engineer`](../agents/astack-engineer.md), [`astack-agent`](../agents/astack-agent.md), [`pr-verifier`](../agents/pr-verifier.md), and [`comment-sicko`](../agents/comment-sicko.md)), `1` conditional rule ([`rules/astack-orchestration.md`](../rules/astack-orchestration.md)), `10` lifecycle hooks (`3` passive observe-only plus `astack-verify-reminder --dirty-only` enabled by default and `6` opt-in blocking gates in [`hooks.json`](../hooks.json)), `1` local MCP server (`astack_trust`), `1` optional Timeline sidecar (`sidecars/astack_timeline/`), and `20` bundled CLI scripts.
 
 Follow five core rules on every run:
 
@@ -56,7 +56,7 @@ Scan this chronological table to see every main AStack command, native Antigravi
 | 9 | Stage 1 | `/investigate` | Isolate unknown root causes read-only at `diagnosis.md` | [Investigate](#investigate) |
 | 10 | Stage 1 | `/sharpen` | Deepen an underspecified prompt without running it | [Sharpen](#sharpen) |
 | 10 | Stage 1 | `/astack-mode` and `new task.` | Route goal to a playbook, checklist, and execution tier | [AStack Mode](#astack-mode-and-new-task) |
-| 11 | Stage 1 | `/plan` (`plan-contract.md`) | Write `implementation_plan.md` and pause for **Proceed** | [Plan](#plan) |
+| 11 | Stage 1 | `/plan` (`plan-contract.md`) & `/slice-plan` | Write vertically sliced `implementation_plan.md` and pause for **Proceed** | [Plan](#plan) |
 | 12 | Stage 1 | `/grill-me` | Ask sequential `ask_question` decisions to clarify specs | [Grill Me](#grill-me) |
 | 13 | Stage 2 | `/how` | Explain current subsystem runtime flow and ownership | [How](#how) |
 | 14 | Stage 2 | `/why` | Trace git history, PRs, and MCPs for design rationale | [Why](#why) |
@@ -142,7 +142,7 @@ agy plugin list --json
 
 ### `node scripts/validate-astack.mjs` and `node --run test`
 
-- **Function.** Validates plugin integrity (`plugin.json`, `LICENSE`, frontmatter schema, `24,000`-byte `SKILL.md` limits, `38` manual-only vs `29` auto-invocable split in [`scripts/catalog.json`](../scripts/catalog.json), `RESERVED_SKILL_NAMES` non-collision, command-surface sync across `command-catalog.json` and docs, relative markdown links, `principle-*` references, and `agy plugin validate --strict --json`). Supports `--no-agy`, `--json`, `--write-native-commands` to regenerate [`native-commands.md`](../skills/astack-mode/references/native-commands.md), and `--apply-frontmatter-policy`. Running `node --run test` inside the AStack repository executes `validate` plus `test:plugin`, `test:sidecar`, `test:trust`, `test:helpers`, `test:watch-pr`, `test:statechart`, `test:security-audit`, `test:eval`, `test:mcp`, and `test:cli`.
+- **Function.** Validates plugin integrity (`plugin.json`, `LICENSE`, frontmatter schema, `24,000`-byte `SKILL.md` limits, `50` manual-only vs `18` auto-invocable split in [`scripts/catalog.json`](../scripts/catalog.json), `RESERVED_SKILL_NAMES` non-collision, command-surface sync across `command-catalog.json` and docs, relative markdown links, `principle-*` references, and `agy plugin validate --strict --json`). Supports `--no-agy`, `--json`, `--write-native-commands` to regenerate [`native-commands.md`](../skills/astack-mode/references/native-commands.md), and `--apply-frontmatter-policy`. Running `node --run test` inside the AStack repository executes `validate` plus `test:plugin`, `test:sidecar`, `test:trust`, `test:helpers`, `test:watch-pr`, `test:statechart`, `test:security-audit`, `test:eval`, `test:mcp`, and `test:cli`.
 - **Practical example.** Run validation after editing any skill, rule, or doc inside AStack:
 
 ```bash

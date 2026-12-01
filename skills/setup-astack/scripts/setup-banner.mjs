@@ -185,6 +185,60 @@ Options:
   --json       Emit machine-readable JSON output
   -h, --help   Show this help text and exit 0`;
 
+const COMPETING_PLUGIN_NAMES = new Set(["agent-skills"]);
+
+function findCompetingPlugins(cwd, homeDir) {
+  const roots = [
+    { dir: path.join(homeDir, ".gemini", "config", "plugins"), prefix: "~/.gemini/config/plugins" },
+    { dir: path.join(cwd, ".agents", "plugins"), prefix: ".agents/plugins" },
+  ];
+  const detected = [];
+  for (const { dir, prefix } of roots) {
+    if (!fs.existsSync(dir)) continue;
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      let pluginName = entry.name.toLowerCase();
+      const manifestPath = path.join(dir, entry.name, "plugin.json");
+      if (fs.existsSync(manifestPath)) {
+        try {
+          const parsed = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+          if (typeof parsed?.name === "string" && parsed.name.trim()) {
+            pluginName = parsed.name.trim().toLowerCase();
+          }
+        } catch {
+          // ignore malformed third-party manifest
+        }
+      }
+      if (COMPETING_PLUGIN_NAMES.has(entry.name.toLowerCase()) || COMPETING_PLUGIN_NAMES.has(pluginName)) {
+        detected.push(`${prefix}/${entry.name}`);
+      }
+    }
+  }
+  return detected.sort();
+}
+
+function checkCompetingPlugins(cwd, homeDir) {
+  const found = findCompetingPlugins(cwd, homeDir);
+  if (found.length === 0) {
+    return {
+      id: "competing-plugins",
+      status: "pass",
+      detail: "No competing engineering-workflow plugin packs detected (complementary plugins allowed).",
+    };
+  }
+  return {
+    id: "competing-plugins",
+    status: "warn",
+    detail: `Competing engineering-workflow plugin detected (${found.join(", ")}). Disable or uninstall agent-skills in Antigravity Settings -> Plugins so overlapping skills do not crowd AStack's context budget (complementary plugins like chrome-devtools-plugin and playwright remain welcome).`,
+  };
+}
+
 function checkNodeVersion(versionString = process.versions.node) {
   const [major = 0, minor = 0] = versionString.split(".").map((n) => Number.parseInt(n, 10));
   const ok = major > 22 || (major === 22 && minor >= 6);
@@ -271,6 +325,7 @@ export function runWorkspaceDoctor({
     .map(([key]) => key);
   const checks = [
     checkNodeVersion(),
+    checkCompetingPlugins(status.cwd, homeDir),
     checkVerifyFreshness(status.cwd, status.verifySkills),
     hooksCheck,
     {

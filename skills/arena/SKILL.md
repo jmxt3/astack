@@ -1,6 +1,7 @@
 ---
 name: arena
 description: "Competitive multi-approach / multi-model bakeoff: spin up independent candidate implementations or architectures in isolated workspaces, pit them against the same empirical proof and red-flag screen, pick one winner, graft concrete strengths, and land verified code."
+disable-model-invocation: true
 ---
 
 # Arena

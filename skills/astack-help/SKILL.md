@@ -1,6 +1,7 @@
 ---
 name: astack-help
 description: Guides users through AStack setup, /astack-mode, Antigravity Subagents, /boost, /swarm, /teamwork, and picking the right skill, playbook, or principle. Invoke with /astack-help and a question.
+disable-model-invocation: true
 ---
 
 # AStack Help
@@ -69,6 +70,7 @@ Default to `/astack-mode`, which invokes supporting skills automatically. Pick a
 | Prove what a diff can break externally | [`/blast-radius`](../blast-radius/SKILL.md) |
 | Security audit, threat modeling & PR-diff boundary checks | [`/security-audit`](../security-audit/SKILL.md) |
 | Explore parallel designs across boundaries | [`/architect`](../architect/SKILL.md) |
+| Break a spec into `<= 5`-file vertical tasks & Mermaid DAG | [`/slice-plan`](../slice-plan/SKILL.md) |
 | Audit module boundaries and shallow modules | [`/audit-architecture`](../audit-architecture/SKILL.md) |
 | Race K candidates & graft best design | [`/arena`](../arena/SKILL.md) |
 | Lightweight N-way subagent fan-out | [`/fanout`](../fanout/SKILL.md) |

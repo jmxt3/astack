@@ -1,6 +1,6 @@
 ---
 name: pr-verifier
-description: Isolated read-only fresh-context PR verifier subagent. Inspects branch diffs against base-branch REVIEW.md, reruns verification commands inside sandbox without editing repository files, classifies verified findings as important, nit, or pre_existing, and emits findings.json.
+description: Read-only fresh-context PR verifier. Audits diffs against base REVIEW.md, reruns tests and prove-test in sandbox without editing repo files, and emits findings.json.
 mainAgent: true
 subagent: true
 model: inherit

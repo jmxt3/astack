@@ -294,3 +294,53 @@ test("scaffoldRepoPolicies creates defaults idempotently and supports --dry-run 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("runWorkspaceDoctor detects competing agent-skills in global and workspace plugin dirs while allowing complementary plugins", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-doctor-plugins-"));
+  try {
+    const workspaceDir = path.join(tmp, "app");
+    const homeDir = path.join(tmp, "home");
+    const pluginRoot = path.join(tmp, "plugin");
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    writeFile(path.join(pluginRoot, "hooks.json"), JSON.stringify({}));
+    writeFile(
+      path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"),
+      "---\nname: verify-app\ndescription: app\n---\n",
+    );
+
+    writeFile(
+      path.join(homeDir, ".gemini", "config", "plugins", "chrome-devtools-plugin", "plugin.json"),
+      JSON.stringify({ name: "chrome-devtools-plugin" }),
+    );
+    writeFile(
+      path.join(workspaceDir, ".agents", "plugins", "playwright", "plugin.json"),
+      JSON.stringify({ name: "playwright" }),
+    );
+
+    const complementaryOnly = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(complementaryOnly.ok, true);
+    assert.equal(
+      complementaryOnly.checks.find((c) => c.id === "competing-plugins")?.status,
+      "pass",
+    );
+
+    writeFile(
+      path.join(homeDir, ".gemini", "config", "plugins", "agent-skills", "plugin.json"),
+      JSON.stringify({ name: "agent-skills" }),
+    );
+    writeFile(
+      path.join(workspaceDir, ".agents", "plugins", "custom-copy", "plugin.json"),
+      JSON.stringify({ name: "agent-skills" }),
+    );
+
+    const withCompeting = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(withCompeting.ok, false);
+    const check = withCompeting.checks.find((c) => c.id === "competing-plugins");
+    assert.equal(check?.status, "warn");
+    assert.match(check?.detail ?? "", /~\/\.gemini\/config\/plugins\/agent-skills/);
+    assert.match(check?.detail ?? "", /\.agents\/plugins\/custom-copy/);
+    assert.match(check?.detail ?? "", /Antigravity Settings -> Plugins/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -43,6 +43,12 @@
       "description": "Investigate read-only and write implementation_plan.md before editing files.",
       "docsPath": "skills/astack-mode/references/plan-contract.md"
     },
+    "/slice-plan": {
+      "kind": "skill",
+      "invocable": true,
+      "description": "Slice a spec into <=5-file vertical tasks with a Mermaid dependency DAG and checkpoints.",
+      "docsPath": "skills/slice-plan/SKILL.md"
+    },
     "/grill-me": {
       "kind": "native",
       "invocable": true,

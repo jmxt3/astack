@@ -1,6 +1,6 @@
 ---
 name: astack-agent
-description: Delegate role profile for code-writing and helper tasks spawned via `invoke_subagent` or `/swarm` during an `/astack-mode` run. Use for delegates, never as the orchestrator of `/astack-mode` itself. Spawn a fresh delegate for each distinct task (or continue an existing one via `send_message` only in the cases `astack-mode` names). Reads `skills/astack-mode/SKILL.md` in full, including its inline Principles index, before any work.
+description: Vertical-slice Builder subagent for /astack-mode and /swarm. Implements scoped tasks with co-located TDD and empirical proof. Never orchestrates or self-grades PRs.
 mainAgent: false
 subagent: true
 model: inherit

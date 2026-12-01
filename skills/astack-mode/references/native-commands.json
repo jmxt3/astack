@@ -224,10 +224,7 @@
       "category": "Planning",
       "mode": "contract",
       "backing": {
-        "contract": "skills/astack-mode/references/plan-contract.md",
-        "pairsWith": [
-          "planning-and-task-breakdown"
-        ]
+        "contract": "skills/astack-mode/references/plan-contract.md"
       },
       "triggers": [
         "plan",
@@ -237,6 +234,7 @@
         "before you change anything"
       ],
       "astackCompanion": [
+        "skills/slice-plan/SKILL.md",
         "skills/astack-mode/playbooks/multi-phase-plan.md",
         "skills/architect/SKILL.md"
       ],
