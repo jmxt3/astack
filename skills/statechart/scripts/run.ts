@@ -77,15 +77,6 @@ type ChildResult = {
   error: ExecFileException | undefined;
 };
 
-const activeChildren = new Set<ChildProcess>();
-process.on("exit", () => {
-  for (const child of activeChildren) {
-    try {
-      child.kill("SIGKILL");
-    } catch {}
-  }
-});
-
 function resolveSpawnTarget(file: string, args: string[]): { command: string; args: string[] } {
   if (process.platform === "win32") {
     if (/\.(?:[cm]?ts|[cm]?js)$/i.test(file)) {
@@ -94,16 +85,17 @@ function resolveSpawnTarget(file: string, args: string[]): { command: string; ar
     if (fs.existsSync(file)) {
       try {
         const fd = fs.openSync(file, "r");
-        const buf = Buffer.alloc(128);
-        const readBytes = fs.readSync(fd, buf, 0, buf.length, 0);
-        fs.closeSync(fd);
-        const head = buf.toString("utf8", 0, readBytes).split(/\r?\n/, 1)[0];
-        if (head.startsWith("#!") && /\bnode\b/.test(head)) {
-          return { command: process.execPath, args: [...process.execArgv, file, ...args] };
+        try {
+          const buf = Buffer.alloc(128);
+          const readBytes = fs.readSync(fd, buf, 0, buf.length, 0);
+          const head = buf.toString("utf8", 0, readBytes).split(/\r?\n/, 1)[0];
+          if (head.startsWith("#!") && /\bnode\b/.test(head)) {
+            return { command: process.execPath, args: [...process.execArgv, file, ...args] };
+          }
+        } finally {
+          fs.closeSync(fd);
         }
-      } catch {
-        // Leave target as-is so spawn surfaces the OS error cleanly.
-      }
+      } catch {}
     }
   }
   return { command: file, args };
@@ -112,12 +104,11 @@ function resolveSpawnTarget(file: string, args: string[]): { command: string; ar
 const runChild = (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) =>
   new Promise<ChildResult>((resolve) => {
     const target = resolveSpawnTarget(file, args);
-    const child = execFile(
+    execFile(
       target.command,
       target.args,
       { encoding: "utf8", maxBuffer: 1 << 30, windowsHide: true, ...options },
       (error, stdout, stderr) => {
-        activeChildren.delete(child);
         resolve({
           status: error ? (typeof error.code === "number" ? error.code : null) : 0,
           stdout,
@@ -126,7 +117,6 @@ const runChild = (file: string, args: string[], options: { cwd: string; env: Nod
         });
       },
     );
-    activeChildren.add(child);
   });
 
 export const messageOf = (error: unknown) =>
@@ -204,20 +194,17 @@ const runToFiles = (
         stdio: ["ignore", ...fds],
         windowsHide: true,
       });
-      activeChildren.add(child);
     } finally {
       for (const fd of fds) fs.closeSync(fd);
     }
     let error: Error | undefined;
-    const settle = (code: number | null) => {
-      activeChildren.delete(child);
+    const settle = (code: number | null) =>
       resolve({
         status: error ? null : code,
         stdout: files[0],
         output: joined(files),
         error,
       });
-    };
     child.on("error", (e) => {
       error = e;
       if (child.pid === undefined) settle(null);

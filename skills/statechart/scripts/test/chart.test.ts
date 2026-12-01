@@ -1253,8 +1253,6 @@ test("a graph of 10,000 states draws in seconds with no view", () => {
 });
 
 test("every non-compliance mark (breaks, mayBreak, repeats) emits a red classDef on a state while bugPath stays non-red", () => {
-  const redDef = /^ {2}classDef (breaks|mayBreak|repeats) .*stroke:#(?:e72e3b|c81e3a)\b/m;
-
   const definite = draw(
     graphOf(
       [
@@ -1265,7 +1263,7 @@ test("every non-compliance mark (breaks, mayBreak, repeats) emits a red classDef
     ),
     {},
   ).chart;
-  assert.match(definite, redDef);
+  assert.match(definite, /^ {2}classDef breaks fill:#ffecee,stroke:#e72e3b,/m);
   assert.match(definite, /^ {2}class s1 breaks$/m);
   assert.doesNotMatch(definite, /^ {2}classDef bugPath\b/m);
 
@@ -1296,13 +1294,12 @@ test("every non-compliance mark (breaks, mayBreak, repeats) emits a red classDef
       ["1", "1", "Spin"],
     ],
   );
-  const loopStep = livenessGraph.steps[1];
   const livenessBug: Bug = {
     rule: { kind: "property", name: "Finishes" },
     start: "0",
     path: [
       { action: "Start", state: "1", step: livenessGraph.steps[0] },
-      { action: "Spin", state: "1", step: loopStep },
+      { action: "Spin", state: "1", step: livenessGraph.steps[1] },
     ],
     loop: 1,
     stutters: false,
