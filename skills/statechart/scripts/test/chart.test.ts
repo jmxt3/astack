@@ -42,6 +42,7 @@ import { readTrace } from "../frontends/trace.ts";
 import { readVerdict } from "../frontends/verdict.ts";
 import { compile, project } from "../pipeline.ts";
 import { fileLines } from "../run.ts";
+import { drawn } from "./drawn.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const corpus = (name: string, file: string) => path.join(here, "corpus", name, file);
@@ -693,6 +694,48 @@ test("a step that leaves every child of a parent the same way is one arrow from 
   assert.deepEqual(quits, [[open, closed]]);
 });
 
+test("a parent's only way in ends at the parent, and its start marker goes on to each state with that step's label", () => {
+  const graph = graphOf(
+    [
+      ["ask", { at: "Asking" }, true],
+      ["flat", { at: "Layout.Flat" }],
+      ["parents", { at: "Layout.Parents" }],
+      ["drawn", { at: "Done.Drawn" }],
+    ],
+    [
+      ["ask", "flat", "String"],
+      ["ask", "parents", "Array"],
+      ["flat", "drawn", "Draw"],
+    ],
+  );
+  const { chart } = draw(graph, { state: (v) => String(v.at).split(".") });
+  assert.deepEqual(drawn(chart).arrows.sort(), [
+    "Asking --> Layout",
+    "Done start --> Drawn",
+    "Flat --> Done: Draw",
+    "Layout start --> Flat: String",
+    "Layout start --> Parents: Array",
+  ]);
+});
+
+test("a parent that two states lead into keeps an arrow from each, since one start marker cannot say where each came from", () => {
+  const graph = graphOf(
+    [
+      ["a", { at: "A" }, true],
+      ["b", { at: "B" }],
+      ["p", { at: "P.p" }],
+      ["q", { at: "P.q" }],
+    ],
+    [
+      ["a", "b", "Go"],
+      ["a", "p", "Left"],
+      ["b", "q", "Right"],
+    ],
+  );
+  const { chart } = draw(graph, { state: (v) => String(v.at).split(".") });
+  assert.deepEqual(drawn(chart).arrows.sort(), ["A --> B: Go", "A --> p: Left", "B --> q: Right"]);
+});
+
 test("a label codes only the characters that Mermaid reads as syntax, so TLA+ values stay as TLC prints them", () => {
   const graph = graphOf(
     [
@@ -1207,4 +1250,65 @@ test("a graph of 10,000 states draws in seconds with no view", () => {
   assert.match(text, /^The shortest path has 198 steps:$/m);
   assert.equal(chart.match(/^ {2}s\d+: /gm)?.length, n * n);
   assert.ok(seconds < 5, `drawing took ${seconds.toFixed(1)} s`);
+});
+
+test("every non-compliance mark (breaks, mayBreak, repeats) emits a red classDef on a state while bugPath stays non-red", () => {
+  const redDef = /^ {2}classDef (breaks|mayBreak|repeats) .*stroke:#(?:e72e3b|c81e3a)\b/m;
+
+  const definite = draw(
+    graphOf(
+      [
+        ["0", { x: 0 }, true],
+        ["1", { x: 1 }, false, ["Safe"]],
+      ],
+      [["0", "1", "Step"]],
+    ),
+    {},
+  ).chart;
+  assert.match(definite, redDef);
+  assert.match(definite, /^ {2}class s1 breaks$/m);
+  assert.doesNotMatch(definite, /^ {2}classDef bugPath\b/m);
+
+  const conditional = draw(
+    graphOf(
+      [
+        ["0", { x: 0, ok: true }, true],
+        ["1", { x: 1, ok: true }],
+        ["2", { x: 1, ok: false }, false, ["Safe"]],
+      ],
+      [
+        ["0", "1", "Step"],
+        ["0", "2", "Step"],
+      ],
+    ),
+    { state: (v) => String(v.x) },
+  ).chart;
+  assert.match(conditional, /^ {2}classDef mayBreak .*stroke:#e72e3b\b/m);
+  assert.match(conditional, /^ {2}class s1 mayBreak$/m);
+
+  const livenessGraph = graphOf(
+    [
+      ["0", { x: 0 }, true],
+      ["1", { x: 1 }],
+    ],
+    [
+      ["0", "1", "Start"],
+      ["1", "1", "Spin"],
+    ],
+  );
+  const loopStep = livenessGraph.steps[1];
+  const livenessBug: Bug = {
+    rule: { kind: "property", name: "Finishes" },
+    start: "0",
+    path: [
+      { action: "Start", state: "1", step: livenessGraph.steps[0] },
+      { action: "Spin", state: "1", step: loopStep },
+    ],
+    loop: 1,
+    stutters: false,
+  };
+  const liveness = draw(livenessGraph, {}, [livenessBug]).chart;
+  assert.match(liveness, /^ {2}classDef repeats fill:#ffecee,stroke:#c81e3a,/m);
+  assert.match(liveness, /^ {2}class s1 repeats$/m);
+  assert.doesNotMatch(liveness, /^ {2}classDef bugPath\b/m);
 });
