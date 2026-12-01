@@ -6,7 +6,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import { parseWorktreeList } from "../../astack-mode/scripts/worktree-audit.mjs";
-import { readOutcomeLedger, resolveWorkspaceScope } from "../../../scripts/trust/index.mjs";
+import { loadRiskPolicy, readOutcomeLedger, resolveWorkspaceScope } from "../../../scripts/trust/index.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_PLUGIN_ROOT = path.resolve(__dirname, "..", "..", "..");
@@ -88,12 +88,13 @@ export function inspectWorkspace({
   let passiveTotal = 0;
   let blockingEnabled = 0;
   let blockingTotal = 0;
+  const disabledBlockingHooks = [];
   let hooksError = null;
   const hooksPath = path.join(pluginRoot, "hooks.json");
   if (fs.existsSync(hooksPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
-      for (const value of Object.values(parsed)) {
+      for (const [hookName, value] of Object.entries(parsed)) {
         if (value && typeof value === "object" && !Array.isArray(value)) {
           totalHooks++;
           const isEnabled = value.enabled === true;
@@ -110,6 +111,7 @@ export function inspectWorkspace({
           } else {
             blockingTotal++;
             if (isEnabled) blockingEnabled++;
+            else disabledBlockingHooks.push(hookName);
           }
         }
       }
@@ -138,7 +140,7 @@ export function inspectWorkspace({
     formalSkills,
     tlaFiles,
     hooks: { enabled: enabledHooks, total: totalHooks },
-    hookBreakdown: { passiveEnabled, passiveTotal, blockingEnabled, blockingTotal },
+    hookBreakdown: { passiveEnabled, passiveTotal, blockingEnabled, blockingTotal, disabledBlockingHooks },
     policies,
     ...(hooksError ? { hooksError } : {}),
     modelRules,
@@ -239,6 +241,47 @@ function checkCompetingPlugins(cwd, homeDir) {
   };
 }
 
+function checkFactoryReadiness(status) {
+  const loaded = loadRiskPolicy(status.cwd);
+  if (loaded.error) {
+    return {
+      id: "factory-readiness",
+      status: "warn",
+      detail: `Could not parse .agents/risk-policy.json (${loaded.error}).`,
+    };
+  }
+  const factoryEnabled = Boolean(loaded.policy?.factory?.enabled);
+  if (!factoryEnabled) {
+    return {
+      id: "factory-readiness",
+      status: "info",
+      detail: "Factory preset off (interactive defaults active; opt in with init-repo-policy.mjs --preset factory).",
+    };
+  }
+  if (status.hooksError) {
+    return {
+      id: "factory-readiness",
+      status: "warn",
+      detail: `Repo enables factory.enabled: true, but plugin hooks.json is invalid (${status.hooksError}).`,
+    };
+  }
+  const disabled = status.hookBreakdown?.disabledBlockingHooks ?? [];
+  const totalBlocking = status.hookBreakdown?.blockingTotal ?? 0;
+  const enabledBlocking = status.hookBreakdown?.blockingEnabled ?? 0;
+  if (totalBlocking > 0 && disabled.length > 0) {
+    return {
+      id: "factory-readiness",
+      status: "warn",
+      detail: `Repo enables factory.enabled: true, but ${disabled.length}/${totalBlocking} global blocking hooks in plugin hooks.json are disabled (${disabled.join(", ")}). Enable them in hooks.json or /hooks so deterministic brakes fire.`,
+    };
+  }
+  return {
+    id: "factory-readiness",
+    status: "pass",
+    detail: `Factory mode enabled with ${enabledBlocking}/${totalBlocking} global blocking hooks active.`,
+  };
+}
+
 function checkNodeVersion(versionString = process.versions.node) {
   const [major = 0, minor = 0] = versionString.split(".").map((n) => Number.parseInt(n, 10));
   const ok = major > 22 || (major === 22 && minor >= 6);
@@ -328,6 +371,7 @@ export function runWorkspaceDoctor({
     checkCompetingPlugins(status.cwd, homeDir),
     checkVerifyFreshness(status.cwd, status.verifySkills),
     hooksCheck,
+    checkFactoryReadiness(status),
     {
       id: "repo-policies",
       status: activePolicies.length > 0 ? "pass" : "info",

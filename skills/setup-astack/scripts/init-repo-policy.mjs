@@ -9,7 +9,8 @@ const USAGE = `Usage: node skills/setup-astack/scripts/init-repo-policy.mjs [opt
 
 Options:
   --cwd <dir>         Target repository root (defaults to current working directory)
-  --targets <list>    Comma-separated targets: risk-policy,boundaries,review-md,glossary,pr-template (default: risk-policy,boundaries,review-md,glossary)
+  --preset <name>     Policy preset: default or factory (default: default)
+  --targets <list>    Comma-separated targets: risk-policy,boundaries,review-md,glossary,pr-template,out-of-scope
   --force             Overwrite existing files
   --dry-run           Report planned changes without writing files
   --json              Emit machine-readable JSON output
@@ -80,24 +81,56 @@ const DEFAULT_PR_TEMPLATE_MD = `## Why
 <!-- astack:pr-proof:end -->
 `;
 
+const DEFAULT_OUT_OF_SCOPE_MD = `# Out-of-Scope & Deferred Decisions
+
+Record rejected proposals, deferred scope, and non-goals here as short Markdown notes.
+\`/triage\` and \`/plan\` read \`.out-of-scope/*.md\` before scoping new work so closed decisions are never re-litigated.
+
+## Entry Template
+
+- **Topic:** Short name of the deferred or rejected idea
+- **Decision:** \`out-of-scope\` or \`deferred\`
+- **Rationale:** Concrete reason and link to issue/PR/ADR
+- **Revisit When:** Observable condition that would reopen this decision
+`;
+
 const ALL_TARGETS = ["risk-policy", "boundaries", "review-md", "glossary"];
+const FACTORY_TARGETS = [...ALL_TARGETS, "out-of-scope"];
+const VALID_PRESETS = new Set(["default", "factory"]);
+
+function buildRiskPolicyTemplate(preset) {
+  const base = structuredClone(DEFAULT_RISK_POLICY);
+  if (preset === "factory") {
+    base.factory = {
+      ...base.factory,
+      enabled: true,
+      requireProveTest: true,
+    };
+  }
+  return `${JSON.stringify(base, null, 2)}\n`;
+}
 
 /**
- * Idempotently scaffolds repo governance files (\`.agents/risk-policy.json\`, \`.agents/boundaries.json\`, \`REVIEW.md\`, \`GLOSSARY.md\`, optional \`.github/PULL_REQUEST_TEMPLATE.md\`).
+ * Idempotently scaffolds repo governance files (\`.agents/risk-policy.json\`, \`.agents/boundaries.json\`, \`REVIEW.md\`, \`GLOSSARY.md\`, optional \`.github/PULL_REQUEST_TEMPLATE.md\`, \`.out-of-scope/README.md\`).
  */
 export function scaffoldRepoPolicies({
   cwd = process.cwd(),
-  targets = ALL_TARGETS,
+  preset = "default",
+  targets = null,
   force = false,
   dryRun = false,
 } = {}) {
+  if (!VALID_PRESETS.has(preset)) {
+    throw new Error(`Invalid preset "${preset}": expected "default" or "factory"`);
+  }
   const rootDir = path.resolve(cwd);
-  const selected = new Set(targets.length > 0 ? targets : ALL_TARGETS);
+  const defaultList = preset === "factory" ? FACTORY_TARGETS : ALL_TARGETS;
+  const selected = new Set(Array.isArray(targets) && targets.length > 0 ? targets : defaultList);
   const templates = [
     {
       id: "risk-policy",
       rel: ".agents/risk-policy.json",
-      content: `${JSON.stringify(DEFAULT_RISK_POLICY, null, 2)}\n`,
+      content: buildRiskPolicyTemplate(preset),
     },
     {
       id: "boundaries",
@@ -118,6 +151,11 @@ export function scaffoldRepoPolicies({
       id: "pr-template",
       rel: ".github/PULL_REQUEST_TEMPLATE.md",
       content: DEFAULT_PR_TEMPLATE_MD,
+    },
+    {
+      id: "out-of-scope",
+      rel: ".out-of-scope/README.md",
+      content: DEFAULT_OUT_OF_SCOPE_MD,
     },
   ].filter((item) => selected.has(item.id));
 
@@ -145,6 +183,7 @@ export function scaffoldRepoPolicies({
 
   return {
     cwd: rootDir,
+    preset,
     dryRun,
     created,
     overwritten,
@@ -156,6 +195,7 @@ function main() {
   const { values } = parseArgs({
     options: {
       cwd: { type: "string" },
+      preset: { type: "string", default: "default" },
       targets: { type: "string" },
       force: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
@@ -171,10 +211,11 @@ function main() {
 
   const targets = values.targets
     ? values.targets.split(",").map((s) => s.trim()).filter(Boolean)
-    : ALL_TARGETS;
+    : null;
 
   const result = scaffoldRepoPolicies({
     cwd: values.cwd ?? process.cwd(),
+    preset: values.preset,
     targets,
     force: values.force,
     dryRun: values["dry-run"],

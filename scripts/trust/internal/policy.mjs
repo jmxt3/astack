@@ -43,6 +43,15 @@ export const DEFAULT_RISK_POLICY = {
     requireProofTable: true,
     forbidLocalLinks: true,
   },
+  factory: {
+    enabled: false,
+    tier: "oss",
+    maxPendingHumanReviews: 3,
+    maxUnattendedChangedLines: 400,
+    testsAreLoadBearing: true,
+    requireProveTest: false,
+    complementaryPlugins: ["chrome-devtools-plugin", "playwright"],
+  },
   tiers: {
     "0": {
       label: "low",
@@ -229,6 +238,29 @@ function mergeRiskPolicy(custom) {
     ...(custom.autonomy && typeof custom.autonomy === "object" ? custom.autonomy : {}),
     ceilings: mergedCeilings,
   };
+  const rawFactory = custom.factory && typeof custom.factory === "object" ? custom.factory : {};
+  const mergedFactory = {
+    ...DEFAULT_RISK_POLICY.factory,
+    ...rawFactory,
+    enabled: Boolean(rawFactory.enabled ?? DEFAULT_RISK_POLICY.factory.enabled),
+    maxPendingHumanReviews: Number.isFinite(Number(rawFactory.maxPendingHumanReviews))
+      ? Math.max(1, Math.floor(Number(rawFactory.maxPendingHumanReviews)))
+      : DEFAULT_RISK_POLICY.factory.maxPendingHumanReviews,
+    maxUnattendedChangedLines: Number.isFinite(Number(rawFactory.maxUnattendedChangedLines))
+      ? Math.max(1, Math.floor(Number(rawFactory.maxUnattendedChangedLines)))
+      : DEFAULT_RISK_POLICY.factory.maxUnattendedChangedLines,
+    testsAreLoadBearing:
+      rawFactory.testsAreLoadBearing !== undefined
+        ? Boolean(rawFactory.testsAreLoadBearing)
+        : DEFAULT_RISK_POLICY.factory.testsAreLoadBearing,
+    requireProveTest:
+      rawFactory.requireProveTest !== undefined
+        ? Boolean(rawFactory.requireProveTest)
+        : DEFAULT_RISK_POLICY.factory.requireProveTest,
+    complementaryPlugins: Array.isArray(rawFactory.complementaryPlugins)
+      ? [...new Set(rawFactory.complementaryPlugins.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()))]
+      : [...DEFAULT_RISK_POLICY.factory.complementaryPlugins],
+  };
   return {
     ...DEFAULT_RISK_POLICY,
     ...custom,
@@ -244,6 +276,7 @@ function mergeRiskPolicy(custom) {
         ? custom.prDescriptionContract
         : {}),
     },
+    factory: mergedFactory,
     tiers: mergedTiers,
   };
 }

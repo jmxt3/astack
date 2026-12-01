@@ -374,14 +374,83 @@ export interface DossierViewModel {
     readonly remainingFileCount: number;
   };
   readonly verifier: Record<string, unknown>;
+  readonly proveTest: Record<string, unknown>;
+  readonly critic: Record<string, unknown>;
+  readonly security: Record<string, unknown>;
+  readonly backPressure: {
+    readonly factoryEnabled: boolean;
+    readonly pendingHumanReviews: number | null;
+    readonly maxPendingHumanReviews: number;
+    readonly queueFull: boolean;
+  };
   readonly actions: Record<string, unknown>;
 }
+
+export function validateCritiqueDocument(doc: unknown): readonly string[];
 
 export function buildDossierViewModel(args: {
   readonly evidence: Record<string, unknown>;
   readonly findingsDoc?: Record<string, unknown> | null;
+  readonly critiqueDoc?: Record<string, unknown> | null;
+  readonly securityFindingsDoc?: Record<string, unknown> | null;
   readonly prReviewUri?: string | null;
 }): DossierViewModel | null;
+
+export type ProveTestStatus = "PROVEN" | "FAILED" | "INCONCLUSIVE" | "MISCONFIGURED";
+
+export interface ProveTestOptions {
+  readonly cwd?: string;
+  readonly baseRef?: string | null;
+  readonly headRef?: string;
+  readonly testPaths?: readonly string[];
+  readonly command: readonly string[] | string;
+  readonly timeoutMs?: number;
+}
+
+export interface ProveTestResult {
+  readonly status: ProveTestStatus;
+  readonly exitCode: 0 | 1 | 2 | 3;
+  readonly baseRef: string | null;
+  readonly baseSha: string | null;
+  readonly headSha: string | null;
+  readonly implPaths: readonly string[];
+  readonly testPaths: readonly string[];
+  readonly revertedNewFiles: readonly string[];
+  readonly command: readonly string[];
+  readonly testExitCode: number | null;
+  readonly reason: string;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly durationMs: number;
+  readonly checkedAt: string;
+}
+
+export function classifyTestPaths(
+  changedPaths?: readonly string[],
+  explicitTestPaths?: readonly string[],
+): {
+  readonly testPaths: readonly string[];
+  readonly implPaths: readonly string[];
+};
+
+export function classifyRevertFailure(args?: {
+  readonly exitCode: number;
+  readonly stdout?: string;
+  readonly stderr?: string;
+  readonly revertedNewFiles?: readonly string[];
+}): {
+  readonly status: "PROVEN" | "FAILED" | "INCONCLUSIVE";
+  readonly reason: string;
+};
+
+export function runProveTest(options?: ProveTestOptions): ProveTestResult;
+
+export function recordProveTestReceipt(args?: {
+  readonly trustDir: string;
+  readonly conversationId?: string;
+  readonly result: ProveTestResult;
+  readonly now?: string;
+}): Record<string, unknown> | null;
 
 export function writeEvidenceSnapshotAtomic(
   trustDir: string,

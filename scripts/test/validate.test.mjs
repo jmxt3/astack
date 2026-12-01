@@ -478,7 +478,7 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
   }
 });
 
-test("all 20 bundled CLI entrypoints exit 0 on --help and -h with zero module-type warnings", () => {
+test("all 21 bundled CLI entrypoints exit 0 on --help and -h with zero module-type warnings", () => {
   const clis = [
     "scripts/validate-astack.mjs",
     "scripts/upstream-watch.mjs",
@@ -498,6 +498,7 @@ test("all 20 bundled CLI entrypoints exit 0 on --help and -h with zero module-ty
     "skills/security-audit/scripts/validate-findings.cjs",
     "skills/security-audit/scripts/validate-coverage-ledger.cjs",
     "skills/pre-pr/scripts/pr-dossier.mjs",
+    "skills/pre-pr/scripts/prove-test.mjs",
     "skills/audit-architecture/scripts/arch-audit.mjs",
     "sidecars/astack_timeline/main.mjs",
   ];

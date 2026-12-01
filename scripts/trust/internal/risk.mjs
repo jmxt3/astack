@@ -21,6 +21,8 @@ export const HARD_BLOCK_SIGNALS = new Set([
   "bundled_sidecar_permissions",
   "scope_drift",
   "test_regression",
+  "prove_test_failed",
+  "critic_opposed",
 ]);
 
 export const DEFAULT_RISK_WEIGHTS = {
@@ -28,6 +30,9 @@ export const DEFAULT_RISK_WEIGHTS = {
   bundled_sidecar_permissions: 0.75,
   deletes_assertions: 0.6,
   test_regression: 0.65,
+  prove_test_failed: 0.7,
+  critic_opposed: 0.65,
+  review_queue_full: 0.55,
   scope_drift: 0.55,
   cross_zone_import: 0.45,
   public_surface_changed: 0.3,
@@ -335,11 +340,16 @@ export function assessChange({
   receipts = [],
   boundaries = null,
   intent = null,
+  critique = null,
+  unattended = false,
+  pendingHumanReviews = null,
   action = "open_pr",
   headSha = null,
   now = new Date().toISOString(),
 } = {}) {
   const effectivePolicy = policy ?? DEFAULT_RISK_POLICY;
+  const factoryCfg = effectivePolicy?.factory ?? DEFAULT_RISK_POLICY.factory;
+  const factoryEnabled = Boolean(factoryCfg?.enabled);
   const weights = {
     ...DEFAULT_RISK_WEIGHTS,
     ...(effectivePolicy?.risk?.weights ?? {}),
@@ -396,6 +406,17 @@ export function assessChange({
       3,
       `+${assertionDelta.added}/-${assertionDelta.removed} (ratio ${assertionDelta.weakeningRatio}) in ${assertionDelta.flaggedFiles.join(", ") || "tests"}`,
     );
+  } else if (factoryEnabled && unattended && factoryCfg.testsAreLoadBearing !== false) {
+    const modifiedExistingTests = [...diffFiles.values()]
+      .filter((info) => matchesAnyGlob(info.file, TEST_GLOBS) && !info.isNew && (info.removedLines.length > 0 || info.addedLines.length > 0))
+      .map((info) => info.file);
+    if (modifiedExistingTests.length > 0) {
+      pushSignal(
+        "deletes_assertions",
+        3,
+        `TESTS_ARE_LOAD_BEARING: pre-existing test modified in unattended run (${modifiedExistingTests.slice(0, 4).join(", ")})`,
+      );
+    }
   }
 
   const prodCodeFiles = files.filter(
@@ -459,7 +480,11 @@ export function assessChange({
     pushSignal("cross_zone_import", 2, boundaryHits[0]);
   }
 
-  const largeDiffThreshold = Number(effectivePolicy?.risk?.largeDiffThreshold ?? 400);
+  const baseLargeDiffThreshold = Number(effectivePolicy?.risk?.largeDiffThreshold ?? 400);
+  const largeDiffThreshold =
+    factoryEnabled && unattended && Number.isFinite(Number(factoryCfg.maxUnattendedChangedLines))
+      ? Math.min(baseLargeDiffThreshold, Math.max(1, Number(factoryCfg.maxUnattendedChangedLines)))
+      : baseLargeDiffThreshold;
   const diffChangedLines =
     numstatInfo.files.length > 0
       ? numstatInfo.nonLockLines
@@ -510,6 +535,48 @@ export function assessChange({
   const regressedTests = detectTestRegression(receipts);
   if (regressedTests.length > 0) {
     pushSignal("test_regression", 3, `previously passing test now fails: ${regressedTests[0]}`);
+  }
+
+  let latestProveTest = null;
+  for (let i = receipts.length - 1; i >= 0; i--) {
+    const r = receipts[i];
+    if (r?.kind !== "prove_test") continue;
+    if (headSha && r.headSha && r.headSha !== headSha) continue;
+    if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) continue;
+    latestProveTest = r;
+    break;
+  }
+  if (latestProveTest && latestProveTest.status === "FAILED") {
+    pushSignal(
+      "prove_test_failed",
+      3,
+      latestProveTest.reason || latestProveTest.summary || "prove-test FAILED: targeted test still passed after reverting fix",
+    );
+  }
+
+  if (
+    critique &&
+    critique.position === "oppose" &&
+    (!headSha || !critique.headSha || critique.headSha === headSha)
+  ) {
+    pushSignal(
+      "critic_opposed",
+      3,
+      `design-critic oppose: ${String(critique.strongestObjection ?? "structural objection").slice(0, 140)}`,
+    );
+  }
+
+  if (
+    factoryEnabled &&
+    typeof pendingHumanReviews === "number" &&
+    Number.isFinite(pendingHumanReviews) &&
+    pendingHumanReviews >= Number(factoryCfg.maxPendingHumanReviews ?? 3)
+  ) {
+    pushSignal(
+      "review_queue_full",
+      3,
+      `pending human reviews (${pendingHumanReviews}) reached factory cap (${Number(factoryCfg.maxPendingHumanReviews ?? 3)})`,
+    );
   }
 
   const category = classifyDominantCategory(files);

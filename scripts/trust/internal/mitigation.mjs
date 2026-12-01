@@ -80,6 +80,24 @@ export const MITIGATION_TABLE = {
     factor: 0.45,
     signals: ["large_diff", "dependency_changed", "new_path", "public_surface_changed", "wide_declared_scope"],
   },
+  prove_test_proven: {
+    id: "prove_test_proven",
+    label: "Disposable-worktree prove-test PROVEN on HEAD",
+    factor: 0.4,
+    signals: ["untested_change", "prove_test_failed"],
+  },
+  critic_cleared: {
+    id: "critic_cleared",
+    label: "Adversarial design-critic cleared on HEAD",
+    factor: 0.5,
+    signals: ["large_diff", "public_surface_changed", "critic_opposed"],
+  },
+  security_cleared: {
+    id: "security_cleared",
+    label: "Security auditor PASS with 0 important findings on HEAD",
+    factor: 0.45,
+    signals: ["cross_zone_import", "dependency_changed", "public_surface_changed"],
+  },
   rollback_receipt: {
     id: "rollback_receipt",
     label: "Explicit rollback plan recorded before merge",
@@ -272,7 +290,10 @@ function findFreshReceipt(receipts, headSha, priorEvidence, predicate) {
   return null;
 }
 
-function checkMitigationSatisfied(id, { assessment, receipts, headSha, priorEvidence, proofManifest, intent }) {
+function checkMitigationSatisfied(
+  id,
+  { assessment, receipts, headSha, priorEvidence, proofManifest, intent, critique, securityFindings },
+) {
   if (id === "human_governance_review" || id === "restore_assertions") {
     return null;
   }
@@ -362,6 +383,43 @@ function checkMitigationSatisfied(id, { assessment, receipts, headSha, priorEvid
     }
     return null;
   }
+  if (id === "prove_test_proven") {
+    const r = findFreshReceipt(
+      receipts,
+      headSha,
+      priorEvidence,
+      (x) => x.kind === "prove_test" && x.status === "PROVEN",
+    );
+    return r ? { id, receiptSummary: r.summary, headSha: r.headSha ?? headSha } : null;
+  }
+  if (id === "critic_cleared") {
+    const c = critique ?? priorEvidence?.critic ?? null;
+    if (
+      c &&
+      !c.stale &&
+      (c.position === "no-objection" || c.position === "concerns") &&
+      (!headSha || !c.headSha || c.headSha === headSha)
+    ) {
+      return { id, receiptSummary: `design-critic ${c.position}`, headSha: c.headSha ?? headSha };
+    }
+    return null;
+  }
+  if (id === "security_cleared") {
+    const s = securityFindings ?? priorEvidence?.security ?? null;
+    const importantCount = Array.isArray(s?.findings)
+      ? s.findings.filter((f) => f?.severity === "important").length
+      : Number(s?.importantCount ?? 0);
+    if (
+      s &&
+      !s.stale &&
+      (s.verdict === "PASS" || s.verdict === "PASS_WITH_NOTES") &&
+      importantCount === 0 &&
+      (!headSha || !s.headSha || s.headSha === headSha)
+    ) {
+      return { id, receiptSummary: `security-auditor ${s.verdict}`, headSha: s.headSha ?? headSha };
+    }
+    return null;
+  }
   if (id === "rollback_receipt") {
     const plan = String(intent?.rollbackPlan ?? assessment?.rollback?.plan ?? "").trim();
     const kind = assessment?.rollback?.kind ?? "none";
@@ -387,10 +445,16 @@ export function resolveResidual(assessment, receipts = [], options = {}) {
   const priorEvidence = options.priorEvidence ?? null;
   const proofManifest = options.proofManifest ?? null;
   const intent = options.intent ?? null;
+  const critique = options.critique ?? null;
+  const securityFindings = options.securityFindings ?? null;
+  const policy = options.policy ?? null;
 
   const requiredSet = new Set();
   if (assessment.category !== "docs") {
     requiredSet.add("targeted_tests");
+    if (policy?.factory?.enabled && policy?.factory?.requireProveTest) {
+      requiredSet.add("prove_test_proven");
+    }
   }
   if (assessment.category === "ui") {
     requiredSet.add("ui_control_proof");
@@ -404,6 +468,14 @@ export function resolveResidual(assessment, receipts = [], options = {}) {
     else if (sig.id === "test_regression") requiredSet.add("regression_green");
     else if (sig.id === "deletes_assertions") requiredSet.add("restore_assertions");
     else if (sig.id === "cross_zone_import") requiredSet.add("arch_audit_clean");
+    else if (sig.id === "prove_test_failed") requiredSet.add("prove_test_proven");
+    else if (sig.id === "critic_opposed") requiredSet.add("critic_cleared");
+  }
+  if (critique && !requiredSet.has("critic_cleared")) {
+    requiredSet.add("critic_cleared");
+  }
+  if (securityFindings) {
+    requiredSet.add("security_cleared");
   }
   if (assessment.action === "merge") {
     requiredSet.add("verifier_pass");
@@ -423,6 +495,8 @@ export function resolveResidual(assessment, receipts = [], options = {}) {
       priorEvidence,
       proofManifest,
       intent,
+      critique,
+      securityFindings,
     });
     if (match) {
       satisfied.push(match);

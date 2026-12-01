@@ -6,10 +6,12 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_RISK_POLICY,
   assessChange,
   classifyDominantCategory,
   classifyFileCategory,
   computeNoisyOrScore,
+  evaluateTrustGate,
   resolveResidual,
 } from "../trust/index.mjs";
 import { runRiskBacktest, runRiskFixtureCases } from "../eval/risk-backtest.mjs";
@@ -247,4 +249,159 @@ test("assessChange still fires untested_change when a newer file_write invalidat
     ],
   });
   assert.equal(fresh.signals.some((s) => s.id === "untested_change"), false);
+});
+
+test("factory policy preserves backward compatibility when disabled and enforces unattended caps, load-bearing tests, and orthogonal signals when enabled", () => {
+  const head = "d".repeat(40);
+  const existingTestDiff = [
+    "diff --git a/tests/app.test.mjs b/tests/app.test.mjs",
+    "--- a/tests/app.test.mjs",
+    "+++ b/tests/app.test.mjs",
+    "@@ -1,2 +1,2 @@",
+    "-assert.equal(a, 1);",
+    "+assert.equal(a, 1); // comment",
+    "diff --git a/src/app.mjs b/src/app.mjs",
+    "--- a/src/app.mjs",
+    "+++ b/src/app.mjs",
+    "@@ -1 +1,2 @@",
+    " export const x = 1;",
+    "+export const y = 2;",
+  ].join("\n");
+
+  const defaultOff = assessChange({
+    diffText: existingTestDiff,
+    numstat: "200\t10\tsrc/app.mjs\n1\t1\ttests/app.test.mjs\n",
+    policy: DEFAULT_RISK_POLICY,
+    unattended: true,
+    pendingHumanReviews: 5,
+    headSha: head,
+  });
+  assert.equal(defaultOff.signals.some((s) => s.id === "large_diff"), false);
+  assert.equal(defaultOff.signals.some((s) => s.id === "deletes_assertions"), false);
+  assert.equal(defaultOff.signals.some((s) => s.id === "review_queue_full"), false);
+
+  const factoryPolicy = {
+    ...DEFAULT_RISK_POLICY,
+    factory: {
+      ...DEFAULT_RISK_POLICY.factory,
+      enabled: true,
+      maxUnattendedChangedLines: 150,
+      maxPendingHumanReviews: 3,
+      testsAreLoadBearing: true,
+      requireProveTest: true,
+    },
+  };
+  const factoryOn = assessChange({
+    diffText: existingTestDiff,
+    numstat: "200\t10\tsrc/app.mjs\n1\t1\ttests/app.test.mjs\n",
+    policy: factoryPolicy,
+    unattended: true,
+    pendingHumanReviews: 3,
+    headSha: head,
+    receipts: [
+      { kind: "prove_test", status: "FAILED", ok: false, headSha: head, ts: "2026-12-01T10:00:00Z", reason: "test passed after revert" },
+    ],
+    critique: {
+      schemaVersion: 1,
+      headSha: head,
+      position: "oppose",
+      strongestObjection: "Silently drops fallback behavior",
+    },
+  });
+  const sigIds = new Set(factoryOn.signals.map((s) => s.id));
+  assert.ok(sigIds.has("large_diff"));
+  assert.ok(sigIds.has("deletes_assertions"));
+  assert.ok(sigIds.has("review_queue_full"));
+  assert.ok(sigIds.has("prove_test_failed"));
+  assert.ok(sigIds.has("critic_opposed"));
+  assert.equal(factoryOn.residual, "blocked");
+
+  const cleanChange = assessChange({
+    diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1,2 @@\n export const x = 1;\n+export const y = 2;\n",
+    numstat: "2\t0\tsrc/app.mjs\n",
+    policy: factoryPolicy,
+    headSha: head,
+    receipts: [
+      { kind: "command", category: "test", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "node --test" },
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T10:01:00Z", summary: "prove-test PROVEN" },
+    ],
+  });
+  const resolved = resolveResidual(
+    cleanChange,
+    [
+      { kind: "command", category: "test", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "node --test" },
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T10:01:00Z", summary: "prove-test PROVEN" },
+    ],
+    {
+      headSha: head,
+      policy: factoryPolicy,
+      critique: { headSha: head, position: "no-objection" },
+      securityFindings: { headSha: head, verdict: "PASS", findings: [] },
+    },
+  );
+  const satIds = new Set(resolved.satisfied.map((s) => s.id));
+  assert.ok(satIds.has("prove_test_proven"));
+  assert.ok(satIds.has("critic_cleared"));
+  assert.ok(satIds.has("security_cleared"));
+
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-factory-gate-"));
+  try {
+    fs.mkdirSync(path.join(tmpRepo, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, "tests", "existing.test.mjs"), "assert.equal(1, 1);\n", "utf8");
+    const enrolledScope = {
+      kind: "enrolled_repo",
+      repoRoot: tmpRepo,
+      gitDir: path.join(tmpRepo, ".git"),
+      commonDir: path.join(tmpRepo, ".git"),
+      repoId: "demo-repo",
+      baseRef: "main",
+    };
+    const fakeTrust = {
+      chainValid: true,
+      frozen: false,
+      beastOn: false,
+      promotionMode: "manual",
+      categories: { tests: { level: 2, score: 0.9 }, core: { level: 2, score: 0.9 } },
+    };
+
+    const queueBlocked = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr create --title x", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: fakeTrust,
+        pendingHumanReviews: 3,
+        headless: true,
+      },
+    );
+    assert.equal(queueBlocked.decision, "deny");
+    assert.match(queueBlocked.reason, /STOP_IF back-pressure/);
+
+    const testWriteBlocked = evaluateTrustGate(
+      { kind: "tool-write", filePath: path.join(tmpRepo, "tests", "existing.test.mjs"), chunks: ["// edited"], workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: fakeTrust,
+        unattended: true,
+        headless: true,
+      },
+    );
+    assert.equal(testWriteBlocked.decision, "deny");
+    assert.match(testWriteBlocked.reason, /TESTS_ARE_LOAD_BEARING/);
+
+    const nonRepoAllowed = evaluateTrustGate(
+      { kind: "tool-write", filePath: path.join(tmpRepo, "tests", "existing.test.mjs"), chunks: ["// edited"], workspaceDir: tmpRepo },
+      {
+        scope: { kind: "non_repo", repoRoot: null, gitDir: null, commonDir: null, repoId: null },
+        policy: factoryPolicy,
+        unattended: true,
+        pendingHumanReviews: 99,
+        headless: true,
+      },
+    );
+    assert.equal(nonRepoAllowed.decision, "allow");
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+  }
 });

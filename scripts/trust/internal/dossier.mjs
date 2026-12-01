@@ -32,6 +32,8 @@ import {
 } from "./pr-proof.mjs";
 
 const VALID_VERDICTS = new Set(["PASS", "PASS_WITH_NOTES", "FAIL", "ESCALATE_HUMAN"]);
+const VALID_CRITIC_POSITIONS = new Set(["no-objection", "concerns", "oppose"]);
+const VALID_MAINTAINABILITY_COSTS = new Set(["low", "medium", "high"]);
 const VALID_SEVERITIES = new Set(["important", "nit", "pre_existing"]);
 const VALID_CATEGORIES = new Set([
   "correctness",
@@ -266,6 +268,66 @@ export function validateFindingsDocument(doc) {
   return errors;
 }
 
+/**
+ * Validates an adversarial `critique.json` document emitted by `design-critic`.
+ */
+export function validateCritiqueDocument(doc) {
+  const errors = [];
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
+    return ["Document must be a JSON object"];
+  }
+  if (doc.schemaVersion !== 1) errors.push("schemaVersion must equal 1");
+  if (typeof doc.headSha !== "string" || !doc.headSha.trim()) {
+    errors.push("headSha must be a non-empty string");
+  }
+  if (typeof doc.baseSha !== "string" || !doc.baseSha.trim()) {
+    errors.push("baseSha must be a non-empty string");
+  }
+  if (!VALID_CRITIC_POSITIONS.has(doc.position)) {
+    errors.push(`position must be one of ${[...VALID_CRITIC_POSITIONS].join(", ")}`);
+  }
+  if (typeof doc.strongestObjection !== "string" || !doc.strongestObjection.trim()) {
+    errors.push("strongestObjection must be a non-empty string");
+  }
+  if (!Array.isArray(doc.assumptionsIntroduced)) {
+    errors.push("assumptionsIntroduced must be an array");
+  } else {
+    doc.assumptionsIntroduced.forEach((item, idx) => {
+      if (typeof item !== "string" || !item.trim()) {
+        errors.push(`assumptionsIntroduced[${idx}] must be a non-empty string`);
+      }
+    });
+  }
+  if (!VALID_MAINTAINABILITY_COSTS.has(doc.maintainabilityCost)) {
+    errors.push(`maintainabilityCost must be one of ${[...VALID_MAINTAINABILITY_COSTS].join(", ")}`);
+  }
+  if (typeof doc.simplerAlternative !== "string" || !doc.simplerAlternative.trim()) {
+    errors.push("simplerAlternative must be a non-empty string");
+  }
+  if (typeof doc.wouldStrangerUnderstand !== "boolean") {
+    errors.push("wouldStrangerUnderstand must be a boolean");
+  }
+  if (!Array.isArray(doc.smells)) {
+    errors.push("smells must be an array");
+  } else {
+    doc.smells.forEach((s, idx) => {
+      if (!s || typeof s !== "object") {
+        errors.push(`smells[${idx}] must be an object`);
+        return;
+      }
+      for (const req of ["kind", "file", "detail"]) {
+        if (typeof s[req] !== "string" || !s[req].trim()) {
+          errors.push(`smells[${idx}].${req} must be a non-empty string`);
+        }
+      }
+      if (s.line !== undefined && (!Number.isInteger(s.line) || s.line < 1)) {
+        errors.push(`smells[${idx}].line must be integer >= 1 when present`);
+      }
+    });
+  }
+  return errors;
+}
+
 function escapeMarkdownCell(text) {
   return String(text ?? "").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
 }
@@ -283,6 +345,8 @@ export function renderDossierMarkdown({
   workspaceDir,
   evidence,
   findingsDoc = null,
+  critiqueDoc = null,
+  securityFindingsDoc = null,
 }) {
   const lines = [
     `# Visual PR Review Dossier`,
@@ -303,6 +367,22 @@ export function renderDossierMarkdown({
         ? `| Agent Trust | \`governance\` \`L${tc.level}\` (T \`${Number(tc.score ?? 0).toFixed(2)}\`, capped at \`L2\` forever, ${tc.merges} merges, Beast Mode ${tc.beastOn ? "On" : "Off"}) |`
         : `| Agent Trust | \`${tc.category}\` \`L${tc.level}/L3\` (T \`${Number(tc.score ?? 0).toFixed(2)}\`, ceiling \`L${tc.ceiling}\`, ${tc.merges}/${tc.minMergesForL3} merges, Beast Mode ${tc.beastOn ? "On" : "Off"}, ${tc.promotionMode} promo) |`;
     lines.push(trustRow);
+  }
+
+  if (evidence.proveTest?.attached) {
+    lines.push(
+      `| Prove-Test | \`${evidence.proveTest.status}\`${evidence.proveTest.stale ? " (STALE)" : ""} (${escapeMarkdownCell(evidence.proveTest.reason || "worktree revert check")}) |`,
+    );
+  }
+  if (evidence.critic?.attached) {
+    lines.push(
+      `| Design Critic | \`${evidence.critic.position}\`${evidence.critic.stale ? " (STALE)" : ""} (cost \`${evidence.critic.maintainabilityCost}\`, stranger-ready \`${evidence.critic.wouldStrangerUnderstand ? "yes" : "no"}\`) |`,
+    );
+  }
+  if (evidence.security?.attached) {
+    lines.push(
+      `| Security Auditor | \`${evidence.security.verdict}\`${evidence.security.stale ? " (STALE)" : ""} (${evidence.security.importantCount} important) |`,
+    );
   }
 
   lines.push(
@@ -433,6 +513,76 @@ export function renderDossierMarkdown({
     }
   }
 
+  if (evidence.proveTest?.attached) {
+    lines.push("## Prove-Test Mutation Check", "");
+    if (evidence.proveTest.stale) {
+      lines.push(
+        `> **Warning.** Latest \`prove-test\` receipt verified \`${evidence.proveTest.headSha ?? "an older commit"}\` instead of HEAD \`${evidence.headSha}\`.`,
+        "",
+      );
+    }
+    lines.push(
+      `**Status.** \`${evidence.proveTest.status}\` (${evidence.proveTest.reason || "disposable-worktree check"})`,
+      "",
+    );
+  }
+
+  const effectiveCritic = critiqueDoc ?? (evidence.critic?.attached ? evidence.critic : null);
+  if (effectiveCritic) {
+    lines.push("## Adversarial Design Critic Report", "");
+    if (evidence.critic?.stale) {
+      lines.push(
+        `> **Warning.** Attached \`critique.json\` is stale (\`${effectiveCritic.headSha}\` vs HEAD \`${evidence.headSha}\`).`,
+        "",
+      );
+    }
+    lines.push(
+      `**Position.** \`${effectiveCritic.position}\` (maintainability cost \`${effectiveCritic.maintainabilityCost}\`, stranger understandable: \`${effectiveCritic.wouldStrangerUnderstand ? "yes" : "no"}\`)`,
+      "",
+      `- **Strongest objection:** ${effectiveCritic.strongestObjection}`,
+      `- **Simpler alternative:** ${effectiveCritic.simplerAlternative}`,
+    );
+    const assumptions = effectiveCritic.assumptionsIntroduced ?? [];
+    if (assumptions.length > 0) {
+      lines.push(`- **Assumptions introduced:** ${assumptions.join("; ")}`);
+    }
+    const smells = effectiveCritic.smells ?? [];
+    if (smells.length > 0) {
+      lines.push("", `### Structural Smells (${smells.length})`, "");
+      for (const smell of smells) {
+        const loc = smell.line ? `${smell.file}#L${smell.line}` : smell.file;
+        lines.push(`- **${smell.kind}** (\`${loc}\`): ${smell.detail}`);
+      }
+    }
+    lines.push("");
+  }
+
+  if (securityFindingsDoc) {
+    lines.push("## Independent Security Auditor Report", "");
+    if (evidence.security?.stale) {
+      lines.push(
+        `> **Warning.** Attached \`security-findings.json\` is stale (\`${securityFindingsDoc.headSha}\` vs HEAD \`${evidence.headSha}\`).`,
+        "",
+      );
+    }
+    lines.push(`**Verdict.** \`${securityFindingsDoc.verdict}\` (${securityFindingsDoc.summary})`, "");
+    const secImportant = securityFindingsDoc.findings.filter((f) => f.severity === "important");
+    if (secImportant.length === 0) {
+      lines.push("Important security findings: 0.", "");
+    } else {
+      lines.push(`### Security Important (${secImportant.length})`, "");
+      for (const item of secImportant) {
+        const abs = path.resolve(workspaceDir, item.file);
+        lines.push(
+          `- **${item.id} [${item.category}]** [${item.file}#L${item.line}](${toFileUrl(abs, item.line)}): ${item.claim}`,
+          `  Evidence: ${item.evidence}`,
+          `  Suggested fix: ${item.suggestedFix}`,
+        );
+      }
+      lines.push("");
+    }
+  }
+
   return `${lines.join("\n")}\n`;
 }
 
@@ -448,17 +598,32 @@ function evaluateAutoMergeEligibility({
   reviewViolationCount,
   importantCount,
   hasFreshVerifierPass,
+  critic,
+  proveTest,
+  security,
+  backPressure,
   mergeAssessment,
   trustContext,
   scope,
   repoTrust,
 }) {
+  const criticOpposed = Boolean(critic?.attached && !critic.stale && critic.position === "oppose");
+  const proveTestFailed = Boolean(proveTest?.attached && !proveTest.stale && proveTest.status === "FAILED");
+  const securityBlocked = Boolean(
+    security?.attached && !security.stale && (security.importantCount > 0 || security.verdict === "FAIL"),
+  );
+  const queueFull = Boolean(backPressure?.queueFull);
+
   const proofOk = Boolean(
     isFresh &&
       !assertionDelta.flagged &&
       !baseCtx.reviewMd.modifiedInPr &&
       !baseCtx.riskPolicy.modifiedInPr &&
-      hasFreshVerifierPass,
+      hasFreshVerifierPass &&
+      !criticOpposed &&
+      !proveTestFailed &&
+      !securityBlocked &&
+      !queueFull,
   );
 
   if (
@@ -528,6 +693,14 @@ function evaluateAutoMergeEligibility({
       reason = "base .agents/risk-policy.json was modified in this PR";
     } else if (assertionDelta.flagged) {
       reason = "test assertion weakening was flagged";
+    } else if (proveTestFailed) {
+      reason = "prove-test FAILED: targeted test still passed after reverting implementation changes";
+    } else if (criticOpposed) {
+      reason = `design-critic opposed this PR (${critic.strongestObjection || "structural objection"})`;
+    } else if (securityBlocked) {
+      reason = `security-auditor reported ${security.importantCount} important finding(s) (${security.verdict ?? "FAIL"})`;
+    } else if (queueFull) {
+      reason = `STOP_IF review queue full (${backPressure.pendingHumanReviews}/${backPressure.maxPendingHumanReviews} pending human reviews)`;
     } else if (!isFresh) {
       reason = `verification receipts are ${freshness} (require fresh HEAD receipts)`;
     } else if (!findingsDoc || !verifierMatchesHead) {
@@ -570,6 +743,9 @@ export function compilePrDossier({
   headRef = "HEAD",
   artifactDir = null,
   findingsPath = null,
+  critiquePath = null,
+  securityFindingsPath = null,
+  pendingHumanReviews = null,
   screenshots = [],
   outPath = null,
   format = "antigravity",
@@ -691,6 +867,50 @@ export function compilePrDossier({
       throw new Error(`Invalid findings.json (${resolvedFindingsPath}): ${errors.join("; ")}`);
     }
     findingsDoc = rawFindings;
+  }
+
+  let critiqueDoc = null;
+  let resolvedCritiquePath = critiquePath ? path.resolve(workspaceDir, critiquePath) : null;
+  if (resolvedCritiquePath && !fs.existsSync(resolvedCritiquePath)) {
+    throw new Error(`Critique file not found (${resolvedCritiquePath})`);
+  }
+  if (!resolvedCritiquePath && trustDir) {
+    const candidate = path.join(trustDir, "critique.json");
+    if (fs.existsSync(candidate)) resolvedCritiquePath = candidate;
+  }
+  if (!resolvedCritiquePath && fallbackTrustDir && fallbackTrustDir !== trustDir) {
+    const candidate = path.join(fallbackTrustDir, "critique.json");
+    if (fs.existsSync(candidate)) resolvedCritiquePath = candidate;
+  }
+  if (resolvedCritiquePath && fs.existsSync(resolvedCritiquePath)) {
+    const rawCritique = JSON.parse(fs.readFileSync(resolvedCritiquePath, "utf8"));
+    const critiqueErrors = validateCritiqueDocument(rawCritique);
+    if (critiqueErrors.length > 0) {
+      throw new Error(`Invalid critique.json (${resolvedCritiquePath}): ${critiqueErrors.join("; ")}`);
+    }
+    critiqueDoc = rawCritique;
+  }
+
+  let securityFindingsDoc = null;
+  let resolvedSecurityPath = securityFindingsPath ? path.resolve(workspaceDir, securityFindingsPath) : null;
+  if (resolvedSecurityPath && !fs.existsSync(resolvedSecurityPath)) {
+    throw new Error(`Security findings file not found (${resolvedSecurityPath})`);
+  }
+  if (!resolvedSecurityPath && trustDir) {
+    const candidate = path.join(trustDir, "security-findings.json");
+    if (fs.existsSync(candidate)) resolvedSecurityPath = candidate;
+  }
+  if (!resolvedSecurityPath && fallbackTrustDir && fallbackTrustDir !== trustDir) {
+    const candidate = path.join(fallbackTrustDir, "security-findings.json");
+    if (fs.existsSync(candidate)) resolvedSecurityPath = candidate;
+  }
+  if (resolvedSecurityPath && fs.existsSync(resolvedSecurityPath)) {
+    const rawSec = JSON.parse(fs.readFileSync(resolvedSecurityPath, "utf8"));
+    const secErrors = validateFindingsDocument(rawSec);
+    if (secErrors.length > 0) {
+      throw new Error(`Invalid security-findings.json (${resolvedSecurityPath}): ${secErrors.join("; ")}`);
+    }
+    securityFindingsDoc = rawSec;
   }
 
   let proofManifest = null;
@@ -815,6 +1035,124 @@ export function compilePrDossier({
       intentCard = readIntentCard(trustDir, convId);
     }
   }
+  const isHeadMatch = (docHead) =>
+    Boolean(
+      docHead &&
+        (!headSha ||
+          docHead === headSha ||
+          (freshness === "fresh_rebase_patch_id" && priorEvidence?.headSha === docHead)),
+    );
+
+  let latestProveTestReceipt = null;
+  for (let i = receipts.length - 1; i >= 0; i--) {
+    if (receipts[i]?.kind === "prove_test") {
+      latestProveTestReceipt = receipts[i];
+      break;
+    }
+  }
+  const proveTestMatchesHead = latestProveTestReceipt
+    ? isHeadMatch(latestProveTestReceipt.headSha)
+    : false;
+  const proveTestStale = Boolean(latestProveTestReceipt && !proveTestMatchesHead);
+  const proveTest = latestProveTestReceipt
+    ? {
+        attached: true,
+        status: latestProveTestReceipt.status ?? (latestProveTestReceipt.ok ? "PROVEN" : "FAILED"),
+        ok: Boolean(latestProveTestReceipt.ok),
+        headSha: latestProveTestReceipt.headSha ?? null,
+        stale: proveTestStale,
+        reason: latestProveTestReceipt.reason ?? latestProveTestReceipt.summary ?? "",
+        implPaths: Array.isArray(latestProveTestReceipt.implPaths) ? latestProveTestReceipt.implPaths : [],
+        testPaths: Array.isArray(latestProveTestReceipt.paths) ? latestProveTestReceipt.paths : [],
+        ts: latestProveTestReceipt.ts ?? null,
+      }
+    : {
+        attached: false,
+        status: null,
+        ok: false,
+        headSha: null,
+        stale: false,
+        reason: "",
+        implPaths: [],
+        testPaths: [],
+        ts: null,
+      };
+
+  const criticHead = critiqueDoc?.headSha?.trim() || null;
+  const criticStale = Boolean(critiqueDoc && !isHeadMatch(criticHead));
+  const critic = critiqueDoc
+    ? {
+        attached: true,
+        position: critiqueDoc.position,
+        strongestObjection: critiqueDoc.strongestObjection,
+        assumptionsIntroduced: critiqueDoc.assumptionsIntroduced,
+        maintainabilityCost: critiqueDoc.maintainabilityCost,
+        simplerAlternative: critiqueDoc.simplerAlternative,
+        wouldStrangerUnderstand: critiqueDoc.wouldStrangerUnderstand,
+        smellsCount: critiqueDoc.smells.length,
+        smells: critiqueDoc.smells,
+        headSha: criticHead,
+        stale: criticStale,
+        critiquePath: resolvedCritiquePath,
+      }
+    : {
+        attached: false,
+        position: null,
+        strongestObjection: null,
+        assumptionsIntroduced: [],
+        maintainabilityCost: null,
+        simplerAlternative: null,
+        wouldStrangerUnderstand: null,
+        smellsCount: 0,
+        smells: [],
+        headSha: null,
+        stale: false,
+        critiquePath: null,
+      };
+
+  const secHead = securityFindingsDoc?.headSha?.trim() || null;
+  const securityStale = Boolean(securityFindingsDoc && !isHeadMatch(secHead));
+  const securityImportantCount = securityFindingsDoc
+    ? securityFindingsDoc.findings.filter((f) => f.severity === "important").length
+    : 0;
+  const security = securityFindingsDoc
+    ? {
+        attached: true,
+        verdict: securityFindingsDoc.verdict,
+        summary: securityFindingsDoc.summary,
+        headSha: secHead,
+        stale: securityStale,
+        findingsPath: resolvedSecurityPath,
+        importantCount: securityImportantCount,
+        totalFindings: securityFindingsDoc.findings.length,
+      }
+    : {
+        attached: false,
+        verdict: null,
+        summary: null,
+        headSha: null,
+        stale: false,
+        findingsPath: null,
+        importantCount: 0,
+        totalFindings: 0,
+      };
+
+  const maxPendingHumanReviews = Number(policy?.factory?.maxPendingHumanReviews ?? 3);
+  const backPressure = {
+    factoryEnabled: Boolean(policy?.factory?.enabled),
+    pendingHumanReviews:
+      typeof pendingHumanReviews === "number" && Number.isFinite(pendingHumanReviews)
+        ? pendingHumanReviews
+        : null,
+    maxPendingHumanReviews,
+    queueFull: Boolean(
+      policy?.factory?.enabled &&
+        typeof pendingHumanReviews === "number" &&
+        Number.isFinite(pendingHumanReviews) &&
+        pendingHumanReviews >= maxPendingHumanReviews,
+    ),
+  };
+
   const rawAssessment = assessChange({
     diffText,
     numstat: numstatText,
@@ -823,6 +1161,8 @@ export function compilePrDossier({
     receipts,
     boundaries,
     intent: intentCard,
+    critique: critiqueDoc && !criticStale ? critiqueDoc : null,
+    pendingHumanReviews: backPressure.pendingHumanReviews,
     action: isFresh && hasFreshVerifierPass ? "merge" : "open_pr",
     headSha,
   });
@@ -835,12 +1175,18 @@ export function compilePrDossier({
       importantCount,
       reviewViolationCount,
     },
+    critic,
+    security,
+    proveTest,
   };
   const riskAssessment = resolveResidual(rawAssessment, receipts, {
     headSha,
     priorEvidence: priorVerifierEvidence,
     proofManifest,
     intent: intentCard,
+    critique: critiqueDoc && !criticStale ? critiqueDoc : null,
+    securityFindings: securityFindingsDoc && !securityStale ? securityFindingsDoc : null,
+    policy,
   });
   const intentScope = intentCard
     ? evaluateIntentScope(intentCard, fileEntries.map((f) => f.file))
@@ -866,6 +1212,9 @@ export function compilePrDossier({
             priorEvidence: priorVerifierEvidence,
             proofManifest,
             intent: intentCard,
+            critique: critiqueDoc && !criticStale ? critiqueDoc : null,
+            securityFindings: securityFindingsDoc && !securityStale ? securityFindingsDoc : null,
+            policy,
           },
         );
 
@@ -918,6 +1267,10 @@ export function compilePrDossier({
     reviewViolationCount,
     importantCount,
     hasFreshVerifierPass,
+    critic,
+    proveTest,
+    security,
+    backPressure,
     mergeAssessment,
     trustContext,
     scope,
@@ -960,6 +1313,10 @@ export function compilePrDossier({
       importantCount,
       reviewViolationCount,
     },
+    proveTest,
+    critic,
+    security,
+    backPressure,
     clusters,
     screenshots: screenshots.filter(Boolean),
   };
@@ -993,7 +1350,13 @@ export function compilePrDossier({
       existingBody,
     });
   } else {
-    markdown = renderDossierMarkdown({ workspaceDir, evidence, findingsDoc });
+    markdown = renderDossierMarkdown({
+      workspaceDir,
+      evidence,
+      findingsDoc,
+      critiqueDoc,
+      securityFindingsDoc,
+    });
   }
 
   const evidencePath = writeEvidence && trustDir ? writeEvidenceSnapshotAtomic(trustDir, evidence) : null;
@@ -1011,6 +1374,8 @@ export function compilePrDossier({
   return {
     evidence,
     findingsDoc,
+    critiqueDoc,
+    securityFindingsDoc,
     markdown,
     evidencePath,
     outPath: writtenOutPath,
@@ -1024,6 +1389,8 @@ const DEFECT_SIGNAL_IDS = new Set([
   "bundled_sidecar_permissions",
   "scope_drift",
   "cross_zone_import",
+  "prove_test_failed",
+  "critic_opposed",
 ]);
 const GATE_SIGNAL_IDS = new Set(["touches_governance"]);
 
@@ -1263,6 +1630,8 @@ function buildGuardrailRows({
 export function buildDossierViewModel({
   evidence,
   findingsDoc = null,
+  critiqueDoc = null,
+  securityFindingsDoc = null,
   prReviewUri = null,
 } = {}) {
   if (!evidence) return null;
@@ -1292,6 +1661,59 @@ export function buildDossierViewModel({
   const removed = Number(delta.removed ?? 0);
   const basePolicy = evidence.baseReviewPolicy ?? {};
 
+  const evProve = evidence.proveTest ?? null;
+  const proveAttached = Boolean(evProve?.attached);
+  const proveStatus = proveAttached ? evProve.status ?? null : null;
+  const proveStale = Boolean(evProve?.stale);
+  const proveTone =
+    !proveAttached
+      ? "neutral"
+      : proveStatus === "PROVEN"
+        ? "ok"
+        : proveStatus === "FAILED"
+          ? "err"
+          : "warn";
+
+  const evCritic = critiqueDoc ?? (evidence.critic?.attached ? evidence.critic : null);
+  const criticAttached = Boolean(evCritic);
+  const criticPosition = criticAttached ? evCritic.position ?? null : null;
+  const criticStale = Boolean(evidence.critic?.stale);
+  const criticTone =
+    !criticAttached
+      ? "neutral"
+      : criticPosition === "no-objection"
+        ? "ok"
+        : criticPosition === "oppose"
+          ? "err"
+          : "warn";
+
+  const evSec = securityFindingsDoc ?? (evidence.security?.attached ? evidence.security : null);
+  const securityAttached = Boolean(evSec);
+  const securityVerdict = securityAttached ? evSec.verdict ?? null : null;
+  const securityStale = Boolean(evidence.security?.stale);
+  const securityAllFindings = Array.isArray(securityFindingsDoc?.findings) ? securityFindingsDoc.findings : [];
+  const securityImportantCount = securityFindingsDoc
+    ? securityAllFindings.filter((f) => f.severity === "important").length
+    : Number(evidence.security?.importantCount ?? 0);
+  const securityNitCount = securityFindingsDoc
+    ? securityAllFindings.filter((f) => f.severity === "nit").length
+    : 0;
+  const securityTone =
+    !securityAttached
+      ? "neutral"
+      : securityVerdict === "FAIL" || securityImportantCount > 0
+        ? "err"
+        : securityVerdict === "PASS" || securityVerdict === "PASS_WITH_NOTES"
+          ? "ok"
+          : "warn";
+
+  const backPressure = {
+    factoryEnabled: Boolean(evidence.backPressure?.factoryEnabled),
+    pendingHumanReviews: evidence.backPressure?.pendingHumanReviews ?? null,
+    maxPendingHumanReviews: Number(evidence.backPressure?.maxPendingHumanReviews ?? 3),
+    queueFull: Boolean(evidence.backPressure?.queueFull),
+  };
+
   const hasDefect = Boolean(
     importantCount > 0 ||
       findingsDoc?.verdict === "FAIL" ||
@@ -1299,6 +1721,9 @@ export function buildDossierViewModel({
       basePolicy.modifiedInPr ||
       basePolicy.riskPolicyModifiedInPr ||
       delta.flagged ||
+      (proveAttached && !proveStale && proveStatus === "FAILED") ||
+      (criticAttached && !criticStale && criticPosition === "oppose") ||
+      (securityAttached && !securityStale && (securityImportantCount > 0 || securityVerdict === "FAIL")) ||
       rawSignals.some((s) => DEFECT_SIGNAL_IDS.has(s.id)),
   );
   const readyToShip = Boolean(
@@ -1592,6 +2017,46 @@ export function buildDossierViewModel({
       findings: allFindings,
       dropped: Array.isArray(findingsDoc?.dropped) ? findingsDoc.dropped : [],
     },
+    proveTest: {
+      attached: proveAttached,
+      status: proveStatus,
+      tone: proveTone,
+      stale: proveStale,
+      reason: evProve?.reason ?? "",
+      headSha: evProve?.headSha ? String(evProve.headSha).slice(0, 7) : null,
+      implCount: Array.isArray(evProve?.implPaths) ? evProve.implPaths.length : 0,
+      testCount: Array.isArray(evProve?.testPaths) ? evProve.testPaths.length : 0,
+    },
+    critic: {
+      attached: criticAttached,
+      position: criticPosition,
+      tone: criticTone,
+      stale: criticStale,
+      headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
+      strongestObjection: evCritic?.strongestObjection ?? null,
+      assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced) ? evCritic.assumptionsIntroduced : [],
+      maintainabilityCost: evCritic?.maintainabilityCost ?? null,
+      simplerAlternative: evCritic?.simplerAlternative ?? null,
+      wouldStrangerUnderstand:
+        typeof evCritic?.wouldStrangerUnderstand === "boolean" ? evCritic.wouldStrangerUnderstand : null,
+      smells: Array.isArray(evCritic?.smells) ? evCritic.smells : [],
+    },
+    security: {
+      attached: securityAttached,
+      verdict: securityVerdict,
+      tone: securityTone,
+      stale: securityStale,
+      headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
+      summary: evSec?.summary ?? null,
+      importantCount: securityImportantCount,
+      counts: {
+        all: securityFindingsDoc ? securityAllFindings.length : Number(evidence.security?.totalFindings ?? 0),
+        important: securityImportantCount,
+        nit: securityNitCount,
+      },
+      findings: securityAllFindings,
+    },
+    backPressure,
     actions: {
       canOpenPrReview: Boolean(prReviewUri),
       prReviewUri: prReviewUri ?? null,

@@ -871,15 +871,31 @@ export function isProtectedTrustShellCommand(command, options = {}, _depth = 0) 
   return false;
 }
 
-function buildPendingWriteAssessment({ event, scope, policy, receipts, evidence, intent, headSha }) {
+const LOAD_BEARING_TEST_PATH_RE =
+  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
+
+function buildPendingWriteAssessment({
+  event,
+  scope,
+  policy,
+  receipts,
+  evidence,
+  intent,
+  headSha,
+  unattended = false,
+  pendingHumanReviews = null,
+}) {
+  const absPath = path.resolve(scope.repoRoot, event.filePath);
   const relPath = path
-    .relative(path.resolve(scope.repoRoot), path.resolve(scope.repoRoot, event.filePath))
+    .relative(path.resolve(scope.repoRoot), absPath)
     .split(path.sep)
     .join("/");
   const cleanRel = relPath.startsWith("..") ? event.filePath.replace(/\\/g, "/") : relPath;
+  const fileExists = fs.existsSync(absPath);
   const chunkLines = (Array.isArray(event.chunks) ? event.chunks : []).join("\n").split(/\r?\n/);
   const addedDiff = chunkLines.map((line) => `+${line}`).join("\n");
-  const diffText = `diff --git a/${cleanRel} b/${cleanRel}\n--- a/${cleanRel}\n+++ b/${cleanRel}\n@@ -1,0 +1,${chunkLines.length} @@\n${addedDiff}\n`;
+  const fromHeader = fileExists ? `--- a/${cleanRel}` : "--- /dev/null";
+  const diffText = `diff --git a/${cleanRel} b/${cleanRel}\n${fromHeader}\n+++ b/${cleanRel}\n@@ -1,0 +1,${chunkLines.length} @@\n${addedDiff}\n`;
   const numstat = `${chunkLines.length}\t0\t${cleanRel}\n`;
   const boundaries = loadBoundaries(scope.repoRoot).boundaries;
   const raw = assessChange({
@@ -890,6 +906,8 @@ function buildPendingWriteAssessment({ event, scope, policy, receipts, evidence,
     receipts,
     boundaries,
     intent,
+    unattended,
+    pendingHumanReviews,
     action: "local_write",
     headSha,
   });
@@ -897,10 +915,21 @@ function buildPendingWriteAssessment({ event, scope, policy, receipts, evidence,
     headSha,
     priorEvidence: evidence,
     intent,
+    policy,
   });
 }
 
-function synthesizeSessionAssessment({ action, policy, receipts, evidence, intent, headSha, changedFiles }) {
+function synthesizeSessionAssessment({
+  action,
+  policy,
+  receipts,
+  evidence,
+  intent,
+  headSha,
+  changedFiles,
+  unattended = false,
+  pendingHumanReviews = null,
+}) {
   const statusText = changedFiles.map((f) => ` M ${f}`).join("\n");
   const raw = assessChange({
     diffText: "",
@@ -909,6 +938,8 @@ function synthesizeSessionAssessment({ action, policy, receipts, evidence, inten
     policy,
     receipts,
     intent,
+    unattended,
+    pendingHumanReviews,
     action,
     headSha,
   });
@@ -919,6 +950,7 @@ function synthesizeSessionAssessment({ action, policy, receipts, evidence, inten
     headSha,
     priorEvidence: evidence,
     intent,
+    policy,
   });
 }
 
@@ -995,12 +1027,33 @@ function resolveEvidenceOrSessionAssessment({
   return synthesizeSessionAssessment({ action, policy, receipts, evidence, intent, headSha, changedFiles });
 }
 
-function buildActionAssessment({ event, action, scope, policy, receipts, evidence, intent, headSha }) {
+function buildActionAssessment({
+  event,
+  action,
+  scope,
+  policy,
+  receipts,
+  evidence,
+  intent,
+  headSha,
+  unattended = false,
+  pendingHumanReviews = null,
+}) {
   if (event.kind === "tool-write" && event.filePath) {
-    return buildPendingWriteAssessment({ event, scope, policy, receipts, evidence, intent, headSha });
+    return buildPendingWriteAssessment({
+      event,
+      scope,
+      policy,
+      receipts,
+      evidence,
+      intent,
+      headSha,
+      unattended,
+      pendingHumanReviews,
+    });
   }
   const changedFiles = collectReceiptPaths(receipts);
-  return resolveEvidenceOrSessionAssessment({
+  const res = resolveEvidenceOrSessionAssessment({
     action,
     policy,
     receipts,
@@ -1010,6 +1063,25 @@ function buildActionAssessment({ event, action, scope, policy, receipts, evidenc
     changedFiles,
     requireChanges: false,
   });
+  if (
+    policy?.factory?.enabled &&
+    typeof pendingHumanReviews === "number" &&
+    Number.isFinite(pendingHumanReviews) &&
+    pendingHumanReviews >= Number(policy.factory.maxPendingHumanReviews ?? 3) &&
+    res &&
+    !(res.signals ?? []).some((s) => s.id === "review_queue_full")
+  ) {
+    res.signals = [
+      ...(res.signals ?? []),
+      {
+        id: "review_queue_full",
+        severity: 3,
+        weight: policy?.risk?.weights?.review_queue_full ?? 0.55,
+        evidence: `pending human reviews (${pendingHumanReviews}) reached factory cap (${Number(policy.factory.maxPendingHumanReviews ?? 3)})`,
+      },
+    ];
+  }
+  return res;
 }
 
 /**
@@ -1098,6 +1170,40 @@ export function evaluateTrustGate(event, options = {}) {
         ? options.intent
         : readIntentCard(trustDir, event.conversationId || "default");
     const headless = options.headless ?? isHeadless();
+    const unattended = Boolean(options.unattended);
+    const pendingHumanReviews =
+      typeof options.pendingHumanReviews === "number" && Number.isFinite(options.pendingHumanReviews)
+        ? options.pendingHumanReviews
+        : null;
+
+    if (policy?.factory?.enabled) {
+      const maxPending = Number(policy.factory.maxPendingHumanReviews ?? 3);
+      if (
+        pendingHumanReviews !== null &&
+        pendingHumanReviews >= maxPending &&
+        (action === "local_write" || action === "push_branch" || action === "open_pr" || action === "merge")
+      ) {
+        return {
+          decision: headless ? "deny" : "force_ask",
+          reason: `STOP_IF back-pressure: pending human reviews (${pendingHumanReviews}) reached factory.maxPendingHumanReviews (${maxPending}). Drain the human review queue before queuing more work.`,
+        };
+      }
+      if (
+        unattended &&
+        policy.factory.testsAreLoadBearing !== false &&
+        event.kind === "tool-write" &&
+        event.filePath
+      ) {
+        const absTarget = path.resolve(scope.repoRoot, event.filePath);
+        const relTarget = path.relative(path.resolve(scope.repoRoot), absTarget).split(path.sep).join("/");
+        if (fs.existsSync(absTarget) && LOAD_BEARING_TEST_PATH_RE.test(relTarget)) {
+          return {
+            decision: headless ? "deny" : "force_ask",
+            reason: `TESTS_ARE_LOAD_BEARING: modifying pre-existing test file ${relTarget} in an unattended factory run requires human approval.`,
+          };
+        }
+      }
+    }
 
 const PURE_VERIFY_NAV_VERBS = new Set(["cd", "set-location", "sl", "pushd", "true"]);
 
@@ -1125,7 +1231,18 @@ function isPureVerificationCommand(command) {
 
     const assessment =
       options.assessment ??
-      buildActionAssessment({ event, action, scope, policy, receipts, evidence, intent, headSha });
+      buildActionAssessment({
+        event,
+        action,
+        scope,
+        policy,
+        receipts,
+        evidence,
+        intent,
+        headSha,
+        unattended,
+        pendingHumanReviews,
+      });
 
     if (
       action === "local_exec" &&

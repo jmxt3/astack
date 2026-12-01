@@ -344,3 +344,72 @@ test("runWorkspaceDoctor detects competing agent-skills in global and workspace 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("scaffoldRepoPolicies --preset factory scaffolds .out-of-scope/README.md and runWorkspaceDoctor checks factory-readiness against global hooks.json", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-factory-preset-"));
+  try {
+    const workspaceDir = path.join(tmp, "factory-repo");
+    const homeDir = path.join(tmp, "home");
+    const pluginRoot = path.join(tmp, "plugin");
+    fs.mkdirSync(homeDir, { recursive: true });
+    writeFile(
+      path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"),
+      "---\nname: verify-app\ndescription: app\n---\n",
+    );
+
+    const first = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [initPolicyScript, "--cwd", workspaceDir, "--preset", "factory", "--json"],
+        { encoding: "utf8" },
+      ),
+    );
+    assert.equal(first.preset, "factory");
+    assert.deepEqual(first.created, [
+      ".agents/risk-policy.json",
+      ".agents/boundaries.json",
+      "REVIEW.md",
+      "GLOSSARY.md",
+      ".out-of-scope/README.md",
+    ]);
+
+    const riskPolicy = JSON.parse(
+      fs.readFileSync(path.join(workspaceDir, ".agents", "risk-policy.json"), "utf8"),
+    );
+    assert.equal(riskPolicy.factory.enabled, true);
+    assert.equal(riskPolicy.factory.requireProveTest, true);
+    assert.equal(riskPolicy.autonomy.ceilings.governance, 2);
+
+    const rerun = scaffoldRepoPolicies({ cwd: workspaceDir, preset: "factory" });
+    assert.deepEqual(rerun.created, []);
+    assert.equal(rerun.skipped.length, 5);
+
+    writeFile(
+      path.join(pluginRoot, "hooks.json"),
+      JSON.stringify({
+        "astack-receipt-ledger": { enabled: true, PostToolUse: [] },
+        "astack-trust-gate": { enabled: false, PreToolUse: [] },
+        "astack-evidence-gate": { enabled: true, PreToolUse: [] },
+      }),
+    );
+    const warned = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(warned.ok, false);
+    const readyWarn = warned.checks.find((c) => c.id === "factory-readiness");
+    assert.equal(readyWarn?.status, "warn");
+    assert.match(readyWarn?.detail ?? "", /astack-trust-gate/);
+
+    writeFile(
+      path.join(pluginRoot, "hooks.json"),
+      JSON.stringify({
+        "astack-receipt-ledger": { enabled: true, PostToolUse: [] },
+        "astack-trust-gate": { enabled: true, PreToolUse: [] },
+        "astack-evidence-gate": { enabled: true, PreToolUse: [] },
+      }),
+    );
+    const ready = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(ready.ok, true);
+    assert.equal(ready.checks.find((c) => c.id === "factory-readiness")?.status, "pass");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
