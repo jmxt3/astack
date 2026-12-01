@@ -2546,6 +2546,86 @@ test("buildRiskPresentation separates human governance gates, defect blocks, low
   }
 });
 
+test("buildRiskPresentation ranks top blocker into primaryFix with actionable prompt and groups secondary gates/notes", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-riskfix-");
+  const headSha = "0123456789abcdef0123456789abcdef01234567";
+  try {
+    writeText(path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"), "# Verify\n");
+    writeText(path.join(workspaceDir, ".git", "HEAD"), `${headSha}\n`);
+    writeText(
+      path.join(brainDir, "conv-single-fix", "astack-trust", "evidence.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha,
+        freshness: "fresh",
+        riskTier: 3,
+        riskLabel: "critical",
+        reviewRound: 1,
+        maxReviewRounds: 3,
+        roundState: "verified",
+        verifier: { verdict: "PASS" },
+        riskAssessment: {
+          tier: 3,
+          score: 0.9,
+          residual: "blocked",
+          signals: [
+            {
+              id: "touches_governance",
+              weight: 0.55,
+              evidence: ".agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/workflow-clis.md, .agents/skills/verify-astack/verify-earned-trust-formal/SKILL.md, .agents/skills/verify-astack/verify-earned-trust-formal/scripts/verify-trust.ts",
+            },
+            {
+              id: "public_surface_changed",
+              weight: 0.3,
+              evidence: "scripts/mcp/tools.mjs, skills/beast-mode/SKILL.md",
+            },
+            {
+              id: "large_diff",
+              weight: 0.22,
+              evidence: "797 changed lines exceeds threshold 400",
+            },
+            {
+              id: "new_path",
+              weight: 0.12,
+              evidence: "skills/auto-mode/SKILL.md",
+            },
+            {
+              id: "scope_drift",
+              weight: 0.55,
+              evidence: "outside intent scope: .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/workflow-clis.md, .agents/skills/verify-astack/verify-earned-trust-formal/SKILL.md, .agents/skills/verify-astack/verify-earned-trust-formal/scripts/verify-trust.ts",
+            },
+          ],
+          satisfied: [],
+          rollback: { kind: "checkout", plan: "git checkout -- sidecars/astack_timeline/app.js" },
+        },
+      }),
+    );
+
+    const snap = evaluateTimelineSnapshot({ conversationId: "conv-single-fix", brainDir, workspaceDir });
+    const rp = snap.trust.riskPresentation;
+    assert.equal(rp?.mode, "defect_blocked");
+    assert.equal(rp?.primaryFix?.id, "scope_drift");
+    assert.equal(rp?.primaryFix?.title, "4 files edited outside declared scope");
+    assert.equal(rp?.primaryFix?.command, "/astack-mode");
+    assert.equal(rp?.primaryFix?.files?.length, 4);
+    assert.match(rp?.primaryFix?.summary ?? "", /verify-astack files/i);
+    assert.match(rp?.primaryFix?.prompt ?? "", /^\/astack-mode amend the Intent Card/i);
+    assert.deepEqual(rp?.counts, { blockers: 1, gates: 1, notes: 3 });
+    assert.deepEqual(rp?.secondaryCounts, { blockers: 0, gates: 1, notes: 3 });
+    assert.deepEqual(
+      rp?.secondaryItems?.map((item) => [item.id, item.command]),
+      [
+        ["touches_governance", "/pre-pr"],
+        ["public_surface_changed", "/blast-radius"],
+        ["large_diff", "/deslop"],
+        ["new_path", "/pre-pr"],
+      ],
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("ignores manage_subagents(list) echoes, catches non-'subagent' spawn errors, and suppresses stage markers for unretried failed spawns", () => {
   const { root, brainDir, workspaceDir } = makeFixture("astack-tl-sa-edges-");
   const convId = "conv-sa-edges";

@@ -46,6 +46,7 @@
     expanded: new Set(),
     moreExpanded: new Set(),
     subExpanded: { swarm: false, goal: false, more: false },
+    riskCardExpanded: { files: false, more: false, rollback: false, outcome: false },
     highlightTarget: null,
     solo: null,
     artifact: null,
@@ -591,7 +592,7 @@
   async function copyCommand(itemOrText, buttonEl, promptToastMode = false) {
     const displayCmd = String(typeof itemOrText === "string" ? itemOrText : itemOrText?.command ?? "").trim();
     const payload = String(typeof itemOrText === "string" ? itemOrText : itemOrText?.copyText ?? displayCmd).trim();
-    if (!payload) return;
+    if (!payload) return false;
     const ok = await writeClipboard(payload);
     if (ok) {
       if (buttonEl) {
@@ -608,9 +609,10 @@
       } else {
         showToast(`Copied "${payload}" · Paste in chat (${PASTE_SHORTCUT})`);
       }
-      return;
+      return true;
     }
     showToast(`Copy blocked · Type "${displayCmd || payload}" in chat`);
+    return false;
   }
 
   function isSdkHost() {
@@ -1779,6 +1781,277 @@
     return detail;
   }
 
+  function formatSecondarySummary(counts, fallbackCount) {
+    if (!counts) return `${fallbackCount} more`;
+    const parts = [];
+    if (counts.blockers > 0) parts.push(`${counts.blockers} blocker${counts.blockers === 1 ? "" : "s"}`);
+    if (counts.gates > 0) parts.push(`${counts.gates} review gate${counts.gates === 1 ? "" : "s"}`);
+    if (counts.notes > 0) parts.push(`${counts.notes} note${counts.notes === 1 ? "" : "s"}`);
+    return parts.join(", ") || `${fallbackCount} more`;
+  }
+
+  function buildRiskCard(snap, stage) {
+    const ra = snap.trust.riskAssessment;
+    const rp = snap.trust.riskPresentation || null;
+    const cardTone = rp?.tone
+      ? rp.tone === "done"
+        ? "risk-card is-done"
+        : rp.tone === "err"
+          ? "risk-card is-err"
+          : rp.tone === "warn"
+            ? "risk-card is-warn"
+            : "risk-card"
+      : ra.residual === "blocked"
+        ? "risk-card is-err"
+        : ra.residual !== "low"
+          ? "risk-card is-warn"
+          : "risk-card";
+    const rc = el("div", cardTone);
+    rc.dataset.testid = "timeline-risk-card";
+
+    const head = el("div", "risk-card-head");
+    const headLeft = el("div", "risk-card-head-left");
+    headLeft.appendChild(el("span", "risk-card-dot"));
+    const lead = el("p", "risk-card-lead");
+    const headlineText = rp?.headline || ra.summary || `${ra.residual} risk (R ${(ra.score ?? 0).toFixed(2)})`;
+    const riskMarker = " · Risk ";
+    const markerIdx = headlineText.indexOf(riskMarker);
+    if (markerIdx >= 0) {
+      lead.appendChild(document.createTextNode(headlineText.slice(0, markerIdx)));
+      lead.appendChild(el("span", "risk-card-score", headlineText.slice(markerIdx)));
+    } else {
+      lead.textContent = headlineText;
+    }
+    headLeft.appendChild(lead);
+    head.appendChild(headLeft);
+
+    const primaryFix = rp?.primaryFix || null;
+    if (primaryFix && rp?.mode !== "resolved_merged") {
+      const blockers = rp?.counts?.blockers ?? 0;
+      const gates = rp?.counts?.gates ?? 0;
+      const counterText =
+        blockers > 1
+          ? `1 of ${blockers} blockers`
+          : blockers === 1 && gates > 0
+            ? "1 blocker"
+            : "";
+      if (counterText) {
+        head.appendChild(el("span", "risk-card-counter", counterText));
+      }
+    }
+    rc.appendChild(head);
+
+    if (primaryFix && rp?.mode !== "resolved_merged") {
+      const issueRow = el("div", "risk-card-issue");
+      const issueTitle = el("p", "risk-card-issue-title", primaryFix.title);
+      issueTitle.dataset.testid = "risk-card-issue-title";
+      issueRow.appendChild(issueTitle);
+      const fixFiles = Array.isArray(primaryFix.files) ? primaryFix.files : [];
+      if (fixFiles.length > 0) {
+        const filesBtn = el("button", "risk-card-files-btn", `${fixFiles.length} file${fixFiles.length === 1 ? "" : "s"}`);
+        filesBtn.type = "button";
+        filesBtn.dataset.testid = "risk-card-files-toggle";
+        filesBtn.setAttribute("aria-expanded", String(Boolean(state.riskCardExpanded.files)));
+        filesBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          state.riskCardExpanded.files = !state.riskCardExpanded.files;
+          render(state.snap);
+        });
+        issueRow.appendChild(filesBtn);
+      }
+      rc.appendChild(issueRow);
+
+      if (state.riskCardExpanded.files && fixFiles.length > 0) {
+        const filesList = el("div", "risk-card-files-list");
+        filesList.dataset.testid = "risk-card-files-list";
+        for (const f of fixFiles) {
+          const fBtn = el("button", "risk-card-file-btn", f);
+          fBtn.type = "button";
+          fBtn.setAttribute("aria-label", `Copy path ${f}`);
+          fBtn.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            const ok = await writeClipboard(f);
+            showToast(ok ? `Path copied: ${f}` : f);
+          });
+          filesList.appendChild(fBtn);
+        }
+        rc.appendChild(filesList);
+      }
+
+      const tray = el("div", "risk-card-tray");
+      const trayInner = el("div", "risk-card-tray-inner");
+      const trayTop = el("div", "risk-card-tray-top");
+      const cmdCode = el("code", "risk-card-cmd", primaryFix.command);
+      cmdCode.dataset.testid = "risk-card-command";
+      trayTop.appendChild(cmdCode);
+
+      const copyBtn = el("button", "risk-card-copy-btn");
+      copyBtn.type = "button";
+      copyBtn.dataset.testid = "risk-card-copy-prompt";
+      const copyLabel = el("span", "risk-card-copy-label", "Copy prompt");
+      const copyIc = el("span", "risk-card-copy-ic");
+      copyIc.setAttribute("aria-hidden", "true");
+      copyIc.appendChild(svgIcon("external", 10));
+      copyBtn.append(copyLabel, copyIc);
+      copyBtn.addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const ok = await copyCommand({ command: primaryFix.command, copyText: primaryFix.prompt || primaryFix.command }, copyBtn, true);
+        if (!ok) return;
+        if (copyBtn._labelTimer) clearTimeout(copyBtn._labelTimer);
+        copyLabel.textContent = "Copied";
+        copyBtn._labelTimer = setTimeout(() => {
+          copyLabel.textContent = "Copy prompt";
+          copyBtn._labelTimer = null;
+        }, 1400);
+      });
+      trayTop.appendChild(copyBtn);
+      trayInner.appendChild(trayTop);
+
+      if (primaryFix.summary) {
+        trayInner.appendChild(el("p", "risk-card-tray-summary", primaryFix.summary));
+      }
+      tray.appendChild(trayInner);
+      rc.appendChild(tray);
+    } else if (rp?.nextHint) {
+      rc.appendChild(el("p", "risk-card-next", rp.nextHint));
+    }
+
+    const secondaryItems = Array.isArray(rp?.secondaryItems) ? rp.secondaryItems : [];
+    const rollbackCmd = rp?.rollbackCommand || (ra.rollback?.kind && ra.rollback.kind !== "none" ? ra.rollback.plan : null);
+    const showOutcome = Boolean(
+      snap.trust.enrolled &&
+      snap.fullHeadSha &&
+      (rp?.mode === "resolved_merged" || stage.status === "waiting_gate" || stage.status === "done"),
+    );
+
+    if (secondaryItems.length > 0 || rollbackCmd || showOutcome) {
+      const footer = el("div", "risk-card-footer");
+      const footerBar = el("div", "risk-card-footer-bar");
+      const footerLeft = el("div", "risk-card-footer-left");
+
+      if (secondaryItems.length > 0) {
+        const isMoreOpen = Boolean(state.riskCardExpanded.more);
+        const moreBtn = el("button", isMoreOpen ? "risk-card-footer-toggle is-open" : "risk-card-footer-toggle");
+        moreBtn.type = "button";
+        moreBtn.dataset.testid = "risk-card-more-toggle";
+        moreBtn.setAttribute("aria-expanded", String(isMoreOpen));
+        moreBtn.appendChild(el("span", "", formatSecondarySummary(rp?.secondaryCounts, secondaryItems.length)));
+        const chev = svgIcon("chevron", 10);
+        chev.classList.add("risk-card-footer-chev");
+        moreBtn.appendChild(chev);
+        moreBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          state.riskCardExpanded.more = !state.riskCardExpanded.more;
+          render(state.snap);
+        });
+        footerLeft.appendChild(moreBtn);
+      }
+
+      if (showOutcome) {
+        const isOutOpen = Boolean(state.riskCardExpanded.outcome);
+        const outBtn = el("button", isOutOpen ? "risk-card-footer-toggle is-open" : "risk-card-footer-toggle", "Record outcome");
+        outBtn.type = "button";
+        outBtn.dataset.testid = "risk-card-outcome-toggle";
+        outBtn.setAttribute("aria-expanded", String(isOutOpen));
+        outBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          state.riskCardExpanded.outcome = !state.riskCardExpanded.outcome;
+          render(state.snap);
+        });
+        footerLeft.appendChild(outBtn);
+      }
+
+      footerBar.appendChild(footerLeft);
+
+      if (rollbackCmd) {
+        const rbDetails = el("details", "risk-card-rollback-details");
+        rbDetails.dataset.testid = "risk-card-rollback";
+        if (state.riskCardExpanded.rollback) rbDetails.open = true;
+        rbDetails.addEventListener("toggle", () => {
+          state.riskCardExpanded.rollback = rbDetails.open;
+        });
+        rbDetails.appendChild(el("summary", "risk-card-rollback-sum", "Rollback"));
+        const rbBody = el("div", "risk-card-rollback-body");
+        rbBody.appendChild(el("p", "risk-card-rb-note", "Safety reset after commit or merge."));
+        const rbRow = el("div", "risk-card-rollback");
+        rbRow.appendChild(el("code", "risk-card-rb-code", rollbackCmd));
+        const cpBtn = el("button", "subcmd-pill is-sans", "Copy");
+        cpBtn.type = "button";
+        cpBtn.setAttribute("aria-label", `Copy rollback command ${rollbackCmd}`);
+        cpBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          const ok = await writeClipboard(rollbackCmd);
+          showToast(ok ? `Copied "${rollbackCmd}"` : rollbackCmd);
+        });
+        rbRow.appendChild(cpBtn);
+        rbBody.appendChild(rbRow);
+        rbDetails.appendChild(rbBody);
+        footerBar.appendChild(rbDetails);
+      }
+
+      footer.appendChild(footerBar);
+
+      if (state.riskCardExpanded.more && secondaryItems.length > 0) {
+        const secWrap = el("div", "risk-card-secondary");
+        secWrap.dataset.testid = "risk-card-secondary";
+        for (const item of secondaryItems) {
+          const row = el("div", "risk-card-sec-row");
+          const titleCls =
+            item.kind === "blocker"
+              ? "risk-card-sec-title is-err"
+              : item.kind === "gate"
+                ? "risk-card-sec-title is-warn"
+                : "risk-card-sec-title";
+          row.appendChild(el("span", titleCls, item.title || item.id));
+          if (item.command) {
+            const cmdBtn = el("button", "risk-card-sec-copy", item.command);
+            cmdBtn.type = "button";
+            cmdBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              copyCommand({ command: item.command, copyText: item.prompt || item.command }, cmdBtn, true);
+            });
+            row.appendChild(cmdBtn);
+          }
+          secWrap.appendChild(row);
+        }
+        footer.appendChild(secWrap);
+      }
+
+      if (state.riskCardExpanded.outcome && showOutcome) {
+        const outWrap = el("div", "risk-card-outcome");
+        outWrap.dataset.testid = "risk-card-outcome";
+        for (const [outcomeKey, lbl] of [
+          ["clean", "Clean"],
+          ["approved_with_edits", "With edits"],
+          ["reverted", "Reverted"],
+        ]) {
+          const btn = el("button", outcomeKey === "reverted" ? "subcmd-pill is-sans is-warn-action" : "subcmd-pill is-sans", lbl);
+          btn.type = "button";
+          btn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            updateTrustSettings(
+              {
+                recordOutcome: {
+                  category: ra.category || snap.trust.activeCategory,
+                  outcome: outcomeKey,
+                  headSha: snap.fullHeadSha,
+                  predictedR: ra.score ?? 0,
+                },
+              },
+              `Recorded ${outcomeKey} for ${ra.category || snap.trust.activeCategory}`,
+            );
+          });
+          outWrap.appendChild(btn);
+        }
+        footer.appendChild(outWrap);
+      }
+
+      rc.appendChild(footer);
+    }
+
+    return rc;
+  }
+
   function buildCommandChips(commands) {
     const chips = el("div", "chips");
     for (const item of commands || []) {
@@ -1878,132 +2151,7 @@
     detail.appendChild(buildCommandChips(stage.commands));
 
     if (stage.id === "review" && snap.trust?.riskAssessment && snap.trust.scopeKind !== "non_repo") {
-      const ra = snap.trust.riskAssessment;
-      const rp = snap.trust.riskPresentation || null;
-      const cat = snap.trust.activeCatState;
-      const cardTone = rp?.tone
-        ? rp.tone === "done"
-          ? "risk-card is-done"
-          : rp.tone === "err"
-            ? "risk-card is-err"
-            : rp.tone === "warn"
-              ? "risk-card is-warn"
-              : "risk-card"
-        : ra.residual === "blocked"
-          ? "risk-card is-err"
-          : ra.residual !== "low"
-            ? "risk-card is-warn"
-            : "risk-card";
-      const rc = el("div", cardTone);
-      rc.dataset.testid = "timeline-risk-card";
-      rc.appendChild(el("p", "risk-card-lead", rp?.headline || ra.summary || `${ra.residual} risk (R ${(ra.score ?? 0).toFixed(2)})`));
-      const whyWithEvidence = (rp?.whyItems || []).filter((w) => w.evidence);
-      if (whyWithEvidence.length > 0) {
-        const evWrap = el("div", "risk-card-evidence");
-        for (const w of whyWithEvidence) {
-          evWrap.appendChild(el("div", "risk-card-ev-line", `${w.id}: ${w.evidence}`));
-        }
-        rc.appendChild(evWrap);
-      }
-      if (rp?.nextHint) {
-        rc.appendChild(el("p", "risk-card-next", rp.nextHint));
-      }
-      if (snap.trust.enrolled && cat) {
-        const whyTone =
-          rp?.mode === "resolved_merged"
-            ? "is-done"
-            : rp?.mode === "defect_blocked"
-              ? "is-err"
-              : snap.trust.beastOn && ra.residual === "low" && cat.level >= 3
-                ? "is-done"
-                : "is-warn";
-        const whyText =
-          rp?.mode === "resolved_merged"
-            ? `Merged · category ${cat.id} is L${cat.level} (T ${cat.score.toFixed(2)}, cap L${cat.ceiling}).`
-            : !snap.trust.beastOn
-              ? `Auto Mode is Off. Category ${cat.id} is L${cat.level} (T ${cat.score.toFixed(2)}, cap L${cat.ceiling}).`
-              : rp?.mode === "human_gate" && ra.residual === "blocked"
-                ? `Requires human review (${cat.id} capped at L${cat.ceiling}).`
-                : ra.residual === "blocked"
-                  ? `Action needed on ${(ra.signals || []).map((s) => s.id).join(", ")}.`
-                  : ra.residual === "low" && cat.level >= 3
-                    ? `Auto-eligible at L${cat.level} (${cat.id}, T ${cat.score.toFixed(2)}). Sampled 1-in-5 async audit active.`
-                    : `Paused. Merge needs L3 for ${cat.id}, current L${cat.level} (T ${cat.score.toFixed(2)}). Residual ${ra.residual} (R ${(ra.score ?? 0).toFixed(2)}).`;
-        rc.appendChild(el("p", `risk-card-why ${whyTone}`, whyText));
-      }
-      const sigRow = el("div", "subcmd-list");
-      const defectIds = new Set(["test_regression", "deletes_assertions", "bundled_sidecar_permissions", "scope_drift"]);
-      for (const sig of ra.signals || []) {
-        const cls = defectIds.has(sig.id)
-          ? "subcmd-pill is-err-action"
-          : sig.id === "touches_governance"
-            ? "subcmd-pill is-warn-action"
-            : "subcmd-pill";
-        const sp = el("span", cls);
-        sp.appendChild(el("span", "", `${sig.id} (${Math.round((sig.weight ?? 0) * 100)}%)`));
-        sigRow.appendChild(sp);
-      }
-      for (const sat of ra.satisfied || []) {
-        const sp = el("span", "subcmd-pill ran");
-        const ic = svgIcon("check-sm", 10);
-        ic.classList.add("chip-icon");
-        sp.append(ic, el("span", "", sat.id));
-        sigRow.appendChild(sp);
-      }
-      if (sigRow.childNodes.length > 0) rc.appendChild(sigRow);
-
-      const rollbackCmd = rp?.rollbackCommand || (ra.rollback?.kind && ra.rollback.kind !== "none" ? ra.rollback.plan : null);
-      if (rollbackCmd) {
-        const rbDetails = el("details", "risk-card-rollback-details");
-        rbDetails.dataset.testid = "risk-card-rollback";
-        rbDetails.appendChild(el("summary", "risk-card-rollback-sum", "Undo / rollback command (only after commit or merge)"));
-        rbDetails.appendChild(el("p", "risk-card-rb-note", "Safety reference only — not a workflow next step."));
-        const rbRow = el("div", "risk-card-rollback");
-        rbRow.appendChild(el("code", "risk-card-rb-code", rollbackCmd));
-        const cpBtn = el("button", "subcmd-pill is-sans", "Copy");
-        cpBtn.type = "button";
-        cpBtn.setAttribute("aria-label", `Copy rollback command ${rollbackCmd}`);
-        cpBtn.addEventListener("click", async (ev) => {
-          ev.stopPropagation();
-          const ok = await writeClipboard(rollbackCmd);
-          showToast(ok ? `Copied "${rollbackCmd}"` : rollbackCmd);
-        });
-        rbRow.appendChild(cpBtn);
-        rbDetails.appendChild(rbRow);
-        rc.appendChild(rbDetails);
-      }
-
-      if (snap.trust.enrolled && snap.fullHeadSha) {
-        const outWrap = el("div", "subcmd-section");
-        outWrap.appendChild(el("span", "subcmd-label", "Record PR outcome (updates local EMA ledger T):"));
-        const outRow = el("div", "subcmd-list");
-        for (const [outcomeKey, lbl] of [
-          ["clean", "Approve clean (y=1)"],
-          ["approved_with_edits", "Approve w/ edits (y=0.5)"],
-          ["reverted", "Reject / revert (y=0)"],
-        ]) {
-          const btn = el("button", outcomeKey === "reverted" ? "subcmd-pill is-sans is-warn-action" : "subcmd-pill is-sans", lbl);
-          btn.type = "button";
-          btn.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            updateTrustSettings(
-              {
-                recordOutcome: {
-                  category: ra.category || snap.trust.activeCategory,
-                  outcome: outcomeKey,
-                  headSha: snap.fullHeadSha,
-                  predictedR: ra.score ?? 0,
-                },
-              },
-              `Recorded ${outcomeKey} for ${ra.category || snap.trust.activeCategory}`,
-            );
-          });
-          outRow.appendChild(btn);
-        }
-        outWrap.appendChild(outRow);
-        rc.appendChild(outWrap);
-      }
-      detail.appendChild(rc);
+      detail.appendChild(buildRiskCard(snap, stage));
     }
 
     if (
@@ -4605,6 +4753,7 @@
       state.panelModeUserToggled = false;
       state.reviewPrExpandedIntent = null;
       state.reviewPrMoreOpen = false;
+      state.riskCardExpanded = { files: false, more: false, rollback: false, outcome: false };
       resetExpansionState();
       clearCompletionFadeTimer();
       state.completion.initialized = false;
@@ -4861,10 +5010,16 @@
       const descParts = [];
       if (rp) {
         if (rp.headline) descParts.push(rp.headline);
-        for (const w of rp.whyItems || []) {
-          if (w.evidence) descParts.push(`${w.id}: ${w.evidence}`);
+        if (rp.primaryFix?.title) {
+          descParts.push(rp.primaryFix.title);
+          if (rp.primaryFix.summary) descParts.push(rp.primaryFix.summary);
+        } else {
+          for (const w of rp.whyItems || []) {
+            if (w.title) descParts.push(w.title);
+            else if (w.evidence) descParts.push(`${w.id}: ${w.evidence}`);
+          }
+          if (rp.nextHint) descParts.push(rp.nextHint);
         }
-        if (rp.nextHint) descParts.push(rp.nextHint);
       } else if (snap?.trust?.riskAssessment?.summary) {
         descParts.push(snap.trust.riskAssessment.summary);
       } else {
