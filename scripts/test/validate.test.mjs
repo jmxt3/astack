@@ -299,17 +299,17 @@ test("live AStack repo validates cleanly and enforces UI/Orchestrator and agent 
   }
 });
 
-test("live repo matches scripts/catalog.json manualOnlySkills (50 manual-only, 18 auto-invocable)", () => {
+test("live repo matches scripts/catalog.json manualOnlySkills (51 manual-only, 18 auto-invocable) and 6-agent budget", () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(DEFAULT_ROOT_DIR, "scripts", "catalog.json"), "utf8"));
   const manualSet = new Set(catalog.manualOnlySkills);
-  assert.equal(manualSet.size, 50);
+  assert.equal(manualSet.size, 51);
 
   const skillDirs = fs
     .readdirSync(path.join(DEFAULT_ROOT_DIR, "skills"), { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
-  assert.equal(skillDirs.length, 68);
+  assert.equal(skillDirs.length, 69);
 
   let manualCount = 0;
   let autoCount = 0;
@@ -325,8 +325,16 @@ test("live repo matches scripts/catalog.json manualOnlySkills (50 manual-only, 1
       autoCount++;
     }
   }
-  assert.equal(manualCount, 50);
+  assert.equal(manualCount, 51);
   assert.equal(autoCount, 18);
+
+  const live = validateAStack(DEFAULT_ROOT_DIR, { withAgy: false });
+  assert.equal(live.stats.agents, 6);
+  assert.equal(live.stats.subagents, 5);
+  assert.ok(
+    live.stats.subagentDescriptionBytes <= 900,
+    `Expected permanent subagent description bytes <= 900, got ${live.stats.subagentDescriptionBytes}`,
+  );
 });
 
 test("validateAStack enforces maxSubagents, maxSubagentDescriptionBytes, and competing-workflow leak guards with complementary allowlist", () => {
@@ -404,6 +412,14 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
       "---\nname: pr-verifier\ndescription: verifier\ntools:\n  - read_file\n---\n\n# Verifier\n",
     );
     writeFile(
+      path.join(tmp, "agents", "design-critic.md"),
+      "---\nname: design-critic\ndescription: critic\ntools:\n  - read_file\n---\n\n# Critic\n",
+    );
+    writeFile(
+      path.join(tmp, "agents", "security-auditor.md"),
+      "---\nname: security-auditor\ndescription: security\ntools:\n  - read_file\n---\n\n# Security\n",
+    );
+    writeFile(
       path.join(tmp, "hooks.json"),
       JSON.stringify({
         "astack-secret-guard": {
@@ -449,6 +465,8 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
 
     const msgs = validateAStack(tmp, { withAgy: false }).errors.map((e) => e.message).join("\n");
     assert.match(msgs, /agents\/pr-verifier\.md must omit tools:/);
+    assert.match(msgs, /agents\/design-critic\.md must omit tools:/);
+    assert.match(msgs, /agents\/security-auditor\.md must omit tools:/);
     assert.match(msgs, /astack-secret-guard PreToolUse matcher drifted from TOOL_MATCHERS/);
     assert.match(msgs, /astack-secret-guard references missing hook script: scripts\/hooks\/does-not-exist\.mjs/);
     assert.match(msgs, /Direct import of scripts\/trust\/internal\/\* is forbidden/);

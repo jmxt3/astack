@@ -13,15 +13,26 @@ Bundled AStack skills live at `../<name>/SKILL.md` relative to this file. Pass t
 At the start of any build, feature, bug-fix, or refactor run, display this flight rail with stage statuses (`running`, `done`, `skip: <reason>`, `waiting`) and advance automatically in order until the next `[HUMAN GATE]` (governed by `.agents/risk-policy.json` `humanGates`, defaulting to `planApproval: "nontrivial"` and `prReview: "always"`):
 
 ```text
-1. [AUTO]       Understand & Align       (/investigate, /how, /why, diagnosis.md, base REVIEW.md, GLOSSARY.md)
-2. [HUMAN GATE] Implementation Plan      (implementation_plan.md + Proceed; skipped on trivial fixes or /goal)
-3. [AUTO]       Build & Guard            (astack-agent / /swarm / /tdd, anti-rationalization, receipt hooks)
+1. [AUTO]       Understand & Align       (research, /investigate, /triage, /how, /why, base REVIEW.md, GLOSSARY.md, .out-of-scope/)
+2. [HUMAN GATE] Implementation Plan      (/plan + /slice-plan + /grill-me -> implementation_plan.md + Proceed; skipped on trivial fixes or /goal)
+3. [AUTO]       Build & Guard            (astack-agent fresh per slice, /swarm, /tdd, TESTS_ARE_LOAD_BEARING, receipt hooks)
 4. [AUTO]       Clean & Harden           (/deslop, /no-comments via comment-sicko, re-verify tests)
-5. [AUTO]       Live Proof & AI Review   (verify-<app> / control-ui / control-cli, pr-dossier, pr-verifier <=3 rounds)
-6. [HUMAN GATE] Visual PR Review & Merge (inline PR Dossier + AStack panel + pr-review.md RequestFeedback:true + ask_question; non-blocking RequestFeedback:false in Beast Mode / /goal / autopilot-* / Tier 0 auto)
+5. [AUTO]       Live Proof & AI Review   (verify-<app> / control-ui / control-cli, pr-verifier + worktree prove-test | design-critic | conditional security-auditor)
+6. [HUMAN GATE] Visual PR Review & Merge (multi-axis PR Dossier + Earned Trust Gate L0-L3 + pr-review.md RequestFeedback:true + ask_question; non-blocking RequestFeedback:false in Beast Mode / /goal / autopilot-* / Tier 0 auto)
 ```
 
-Before reporting done on a PR or branch check, run `/pre-pr` (visual dossier + isolated `pr-verifier`, capped at 3 remediation rounds before human escalation). Use `/audit-architecture` for deep-module and `.agents/boundaries.json` scans.
+Before reporting done on a PR or branch check, run `/pre-pr` (multi-axis visual dossier + parallel read-only `pr-verifier` with disposable-worktree `prove-test`, `design-critic`, and conditional `security-auditor`, capped at 3 remediation rounds before human escalation). Use `/audit-architecture` for deep-module and `.agents/boundaries.json` scans.
+
+## Auto-Mode Nuance & Escalation
+
+| Situation | Mandatory Action |
+|---|---|
+| Unclear product or UX fork | Only the main thread calls `ask_question` with a `(Recommended)` default; never ask what code or a throwaway prototype can answer |
+| Flaky or failing test claimed pre-existing | Check failure status on `<base>` before calling it pre-existing; never skip or weaken existing assertions (`TESTS_ARE_LOAD_BEARING`) |
+| Refactor or migration of live behavior | Apply `/slice-plan` oracle-first rule: freeze characterization tests or golden outputs before editing production code |
+| Ambiguous issue or tracker intake | Run `/triage`, check `.out-of-scope/`, and exit cleanly with non-blocking `Triage Notes` (`needs-info`) instead of guessing specs |
+| Diff touches auth, crypto, hooks, trust/governance, boundaries, or CVEs | Include read-only `security-auditor` alongside `pr-verifier` and `design-critic` in Stage 5 |
+| Two disproven hypotheses or 3 remediation rounds | Stop retrying immediately (`round-limiter` / `principle-attack-the-premise`) and escalate to the human with observed evidence |
 
 ## Non-negotiables
 

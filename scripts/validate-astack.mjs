@@ -37,6 +37,7 @@ const ALLOWED_AGENT_KEYS = new Set([
   "inheritCustomizations",
 ]);
 const BOOLEAN_AGENT_KEYS = ["mainAgent", "subagent", "inheritMcp", "inheritCustomizations"];
+const READ_ONLY_AGENTS = new Set(["pr-verifier", "design-critic", "security-auditor"]);
 const ALLOWED_RULE_TRIGGERS = new Set(["always_on", "model_decision", "glob", "manual"]);
 
 const VALID_COMMAND_MODES = new Set(["run", "load", "contract", "recommend"]);
@@ -871,10 +872,10 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
         subagents.push({ name: expectedName, bytes: descBytes });
         subagentDescriptionBytes += descBytes;
       }
-      if (expectedName === "pr-verifier" && keyMap.tools !== undefined) {
+      if (READ_ONLY_AGENTS.has(expectedName) && keyMap.tools !== undefined) {
         errors.push({
           file: rel,
-          message: "agents/pr-verifier.md must omit tools: to avoid Antigravity App/CLI tool-validation hangs",
+          message: `agents/${expectedName}.md must omit tools: to avoid Antigravity App/CLI tool-validation hangs`,
         });
       }
     }

@@ -49,6 +49,12 @@
       "description": "Slice a spec into <=5-file vertical tasks with a Mermaid dependency DAG and checkpoints.",
       "docsPath": "skills/slice-plan/SKILL.md"
     },
+    "/triage": {
+      "kind": "skill",
+      "invocable": true,
+      "description": "Triage GitHub issues and PRs with canonical states, .out-of-scope/ checks, and handoff contracts.",
+      "docsPath": "skills/triage/SKILL.md"
+    },
     "/grill-me": {
       "kind": "native",
       "invocable": true,
