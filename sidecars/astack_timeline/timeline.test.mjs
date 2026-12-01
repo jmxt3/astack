@@ -4773,3 +4773,268 @@ test("scopes workspace PR URLs to GitHub remotes including linked worktrees, gua
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("skips failed PLANNER_RESPONSE turns, reconciles unacknowledged spawns and wait-cancelled schedules, handles INVOKE_SUBAGENT, and fixes approved plan running copy", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-phantom-");
+  try {
+    writeText(path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"), "# Verify\n");
+
+    const convErr = "conv-503-retry";
+    const childReal1 = "10101010-1010-4010-8010-101010101010";
+    const childReal2 = "20202020-2020-4020-8020-202020202020";
+    writeTranscript(brainDir, childReal1, [
+      { step_index: 0, type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-30T17:42:20Z", content: "Auth audit done" },
+    ]);
+    writeTranscript(brainDir, childReal2, [
+      { step_index: 0, type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-30T17:42:56Z", content: "Dictionary audit done" },
+    ]);
+    writeText(path.join(brainDir, convErr, "implementation_plan.md"), "# Plan\n");
+    writeTranscript(brainDir, convErr, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T17:40:00Z",
+        content: "<USER_REQUEST>/plan Audit features</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        status: "ERROR",
+        created_at: "2026-11-30T17:40:28Z",
+        error: "transport error (Unavailable, HTTP 503)",
+        tool_calls: [
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Auth Feature Auditor", Prompt: "Audit auth" } },
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Dictionary Feature Auditor", Prompt: "Audit dict" } },
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Settings Feature Auditor", Prompt: "Audit settings" } },
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Lenses & History Auditor", Prompt: "Audit lenses" } },
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "HUD & Voice Auditor", Prompt: "Audit hud" } },
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Meetings & Map Auditor", Prompt: "Audit meetings" } },
+          { name: "schedule", args: { DurationSeconds: 120, Prompt: "Check status" } },
+          { name: "run_workflow", args: { Description: "Parallel plan audit" } },
+          { name: "edit_file", args: { Path: path.join(workspaceDir, "src", "phantom.js") } },
+        ],
+      },
+      {
+        step_index: 2,
+        type: "ERROR_MESSAGE",
+        status: "DONE",
+        created_at: "2026-11-30T17:40:59Z",
+        error: "API error (attempt 1): HTTP 503",
+      },
+      {
+        step_index: 3,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T17:41:03Z",
+        tool_calls: [
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Auth Feature Auditor", Prompt: "Audit auth" } },
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Dictionary Feature Auditor", Prompt: "Audit dict" } },
+        ],
+      },
+      {
+        step_index: 4,
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T17:41:21Z",
+        content: `Created the following subagent:\n{"conversationId": "${childReal1}"}`,
+      },
+      {
+        step_index: 5,
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T17:41:22Z",
+        content: `Created the following subagent:\n{"conversationId": "${childReal2}"}`,
+      },
+      {
+        step_index: 6,
+        type: "SYSTEM_MESSAGE",
+        status: "DONE",
+        created_at: "2026-11-30T17:42:20Z",
+        content: `[Message] sender=${childReal1} content=Auth audit done`,
+      },
+      {
+        step_index: 7,
+        type: "SYSTEM_MESSAGE",
+        status: "DONE",
+        created_at: "2026-11-30T17:42:56Z",
+        content: `[Message] sender=${childReal2} content=Dictionary audit done`,
+      },
+      {
+        step_index: 8,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T17:44:00Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convErr, "implementation_plan.md") } }],
+      },
+      {
+        step_index: 9,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T17:45:00Z",
+        content: "Proceed",
+      },
+    ]);
+    const errSnap = evaluateTimelineSnapshot({ conversationId: convErr, brainDir, workspaceDir });
+    assert.equal(errSnap.activity.subagents.length, 2, "Failed 503 turn must not record phantom subagents");
+    assert.equal(errSnap.activity.runningSubagentsCount, 0);
+    assert.equal(errSnap.activity.schedules.length, 0, "Failed 503 turn must not record phantom schedules");
+    assert.equal(errSnap.activity.workflow.active, false, "Failed 503 turn must not activate workflow");
+    assert.equal(errSnap.activity.changedFilesCount, 0, "Failed 503 turn must not record phantom file edits");
+    assert.equal(errSnap.stages[0].railState, "done");
+
+    const convBlocked = "conv-hook-blocked";
+    writeTranscript(brainDir, convBlocked, [
+      {
+        step_index: 0,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:00:00Z",
+        tool_calls: [{ name: "invoke_subagent", args: { TypeName: "self", Role: "Blocked Helper", Prompt: "Blocked" } }],
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:00:05Z",
+        content: "Tool execution blocked by PreToolUse hook.",
+      },
+      {
+        step_index: 2,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:00:10Z",
+        tool_calls: [{ name: "schedule", args: { DurationSeconds: 60, Prompt: "Wait check" } }],
+      },
+      {
+        step_index: 3,
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T18:00:11Z",
+        content: "Wait cancelled (agent already has undelivered messages).",
+      },
+    ]);
+    const blockedSnap = evaluateTimelineSnapshot({ conversationId: convBlocked, brainDir, workspaceDir });
+    assert.equal(blockedSnap.activity.subagents[0]?.status, "failed");
+    assert.equal(blockedSnap.activity.runningSubagentsCount, 0);
+    assert.equal(blockedSnap.activity.schedules[0]?.active, false);
+    assert.equal(blockedSnap.activity.runningTasksCount, 0);
+
+    const convLegacy = "conv-legacy-invoke-step";
+    const legacyChildId = "30303030-3030-4030-8030-303030303030";
+    writeTranscript(brainDir, legacyChildId, [
+      { step_index: 0, type: "PLANNER_RESPONSE", status: "DONE", created_at: "2026-11-30T18:10:15Z", content: "Legacy child done" },
+    ]);
+    writeTranscript(brainDir, convLegacy, [
+      {
+        step_index: 0,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:10:00Z",
+        tool_calls: [{ name: "invoke_subagent", args: { TypeName: "research", Role: "Legacy Scanner", Prompt: "Scan" } }],
+      },
+      {
+        step_index: 1,
+        type: "INVOKE_SUBAGENT",
+        status: "DONE",
+        created_at: "2026-11-30T18:10:01Z",
+        content: `Created the following subagents:\n{"conversationId": "${legacyChildId}"}`,
+      },
+    ]);
+    const legacySnap = evaluateTimelineSnapshot({ conversationId: convLegacy, brainDir, workspaceDir });
+    assert.equal(legacySnap.activity.subagents[0]?.childConvId, legacyChildId);
+    assert.equal(legacySnap.activity.subagents[0]?.status, "done");
+    assert.equal(legacySnap.activity.runningSubagentsCount, 0);
+
+    const convStopAll = "conv-stop-all-flush";
+    writeTranscript(brainDir, convStopAll, [
+      {
+        step_index: 0,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:20:00Z",
+        tool_calls: [
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Unacked Agent", Prompt: "Scan" } },
+          { name: "schedule", args: { DurationSeconds: 120, Prompt: "Poll CI" } },
+          { name: "run_workflow", args: { Description: "Run parallel checks" } },
+        ],
+      },
+      {
+        step_index: 1,
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T18:20:01Z",
+        content: `Tool is running as a background task with task id: ${convStopAll}/task-1`,
+      },
+      {
+        step_index: 2,
+        type: "SYSTEM_MESSAGE",
+        status: "DONE",
+        created_at: "2026-11-30T18:20:30Z",
+        content: "All your subagents and background tasks have been stopped due to server restart.",
+      },
+      {
+        step_index: 3,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:21:00Z",
+        content: "Resumed cleanly.",
+      },
+    ]);
+    const stopAllSnap = evaluateTimelineSnapshot({ conversationId: convStopAll, brainDir, workspaceDir });
+    assert.equal(stopAllSnap.activity.runningSubagentsCount, 0);
+    assert.equal(stopAllSnap.activity.schedules[0]?.active, false);
+    assert.equal(stopAllSnap.activity.workflow.active, false);
+
+    const convPlanLive = "conv-plan-done-live";
+    const livePlanChild = "40404040-4040-4040-8040-404040404040";
+    writeText(path.join(brainDir, convPlanLive, "implementation_plan.md"), "# Plan\n");
+    writeTranscript(brainDir, convPlanLive, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T18:30:00Z",
+        content: "<USER_REQUEST>/plan build feature</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:30:10Z",
+        tool_calls: [
+          { name: "write_file", args: { Path: path.join(brainDir, convPlanLive, "implementation_plan.md") } },
+        ],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T18:31:00Z",
+        content: "Proceed",
+      },
+      {
+        step_index: 3,
+        type: "PLANNER_RESPONSE",
+        status: "DONE",
+        created_at: "2026-11-30T18:31:10Z",
+        tool_calls: [
+          { name: "invoke_subagent", args: { TypeName: "research", Role: "Background Researcher", Prompt: "Check edge cases" } },
+        ],
+      },
+      {
+        step_index: 4,
+        type: "GENERIC",
+        status: "DONE",
+        created_at: "2026-11-30T18:31:11Z",
+        content: JSON.stringify({ conversationId: livePlanChild }),
+      },
+    ]);
+    const planLiveSnap = evaluateTimelineSnapshot({ conversationId: convPlanLive, brainDir, workspaceDir });
+    assert.equal(planLiveSnap.stages[0].status, "done");
+    assert.equal(planLiveSnap.stages[0].railState, "running");
+    assert.match(planLiveSnap.stages[0].collapsedSummary, /^Plan completed · 1 subagent$/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

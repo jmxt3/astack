@@ -1105,6 +1105,11 @@ function createAppJsTestHarness({
     }
     focus() {}
     remove() {}
+    contains(target) {
+      if (!target) return false;
+      if (target === this) return true;
+      return this.children.some((ch) => typeof ch.contains === "function" && ch.contains(target));
+    }
     getBoundingClientRect() {
       return { top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
     }
@@ -3551,6 +3556,174 @@ test("app.js auto-collapses finished stages, expands active/next stages, and tri
     assert.equal(harness.byId.get("beast-glow-slot").children.length, 0);
     assert.equal(soundPlays, 1);
     assert.equal(dispatchedNotes.length, 1);
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("app.js prioritizes furthest active running stage for banner and auto-expand and avoids Queued badge when earlier stage is done", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-focus-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  try {
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    const catalogJs = await (await fetch(`${srv.url}catalog.js`)).text();
+    let currentSnap = makeFakeSnapshot("etag-focus-1");
+    currentSnap.stages = [
+      {
+        id: "plan",
+        number: 1,
+        label: "Investigate & Plan",
+        status: "done",
+        railState: "running",
+        summary: "Investigate root cause or draft a plan before editing code.",
+        collapsedSummary: "Plan completed · 1 subagent",
+        detail: "Plan approved and execution started.",
+        artifacts: [],
+        commands: [],
+        autoSubCommands: [],
+        moreCommands: [],
+      },
+      {
+        id: "build",
+        number: 2,
+        label: "Build & Prove",
+        status: "active",
+        railState: "running",
+        summary: "Implement, clean the diff, and prove it works.",
+        collapsedSummary: "Running build, cleanup, and verification.",
+        detail: "Edits recorded. Run verification on HEAD.",
+        artifacts: [],
+        commands: [],
+        autoSubCommands: [],
+        moreCommands: [],
+      },
+      currentSnap.stages[2],
+      currentSnap.stages[3],
+    ];
+    currentSnap.activity.liveStageIds = ["plan", "build"];
+    currentSnap.activity.liveAgentsByStage = { plan: 1, build: 1 };
+
+    const harness = createAppJsTestHarness({
+      appJs,
+      catalogJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => currentSnap,
+      }),
+    });
+
+    await harness.advanceBy(100);
+
+    const banner = harness.byId.get("status-banner");
+    assert.match(banner.textContent, /Build & Prove/);
+    assert.doesNotMatch(banner.textContent, /Investigate & Plan/);
+
+    const timelineEl = harness.byId.get("timeline");
+    const planStep = timelineEl.findByTestId("timeline-step-plan");
+    const buildStep = timelineEl.findByTestId("timeline-step-build");
+    const findFirstByClass = (node, cls) => {
+      if (!node) return null;
+      if (String(node.className || "").split(/\s+/).includes(cls)) return node;
+      for (const ch of node.children || []) {
+        const hit = findFirstByClass(ch, cls);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    assert.equal(findFirstByClass(planStep, "step-btn")?.getAttribute("aria-expanded"), "false");
+    assert.equal(findFirstByClass(buildStep, "step-btn")?.getAttribute("aria-expanded"), "true");
+
+    currentSnap = {
+      ...makeFakeSnapshot("etag-focus-2"),
+      stages: [
+        {
+          ...currentSnap.stages[0],
+          status: "done",
+          railState: "running",
+        },
+        {
+          id: "build",
+          number: 2,
+          label: "Build & Prove",
+          status: "active",
+          railState: "queued",
+          summary: "Implement, clean the diff, and prove it works.",
+          collapsedSummary: "Edits & clean done · Still needed: verify on HEAD.",
+          detail: "Edits are cleaned. Still needed: run tests, lint, or live verification on HEAD.",
+          subChecks: [
+            { id: "edits", label: "edits", status: "done" },
+            { id: "clean", label: "clean", status: "done" },
+            { id: "verify", label: "verify", status: "pending" },
+          ],
+          artifacts: [],
+          commands: [],
+          autoSubCommands: [],
+          moreCommands: [],
+        },
+        currentSnap.stages[2],
+        currentSnap.stages[3],
+      ],
+      activity: {
+        ...currentSnap.activity,
+        liveStageIds: ["plan"],
+        liveAgentsByStage: { plan: 1, build: 0 },
+      },
+    };
+    await harness.advanceBy(2000);
+
+    const buildStep2 = harness.byId.get("timeline").findByTestId("timeline-step-build");
+    const buildBadge = findFirstByClass(buildStep2, "status-text");
+    assert.equal(buildBadge?.textContent, "Verify left");
+
+    currentSnap = {
+      ...makeFakeSnapshot("etag-focus-3"),
+      trust: { scopeKind: "enrolled_repo", enrolled: true, beastOn: true, categories: [] },
+      stages: [
+        {
+          ...currentSnap.stages[0],
+          status: "done",
+          railState: "running",
+        },
+        {
+          id: "build",
+          number: 2,
+          label: "Build & Prove",
+          status: "active",
+          railState: "running",
+          summary: "Implement, clean the diff, and prove it works.",
+          collapsedSummary: "Running build, cleanup, and verification.",
+          detail: "Edits recorded. Run verification on HEAD.",
+          artifacts: [],
+          commands: [],
+          autoSubCommands: [],
+          moreCommands: [],
+        },
+        currentSnap.stages[2],
+        currentSnap.stages[3],
+      ],
+      activity: {
+        ...currentSnap.activity,
+        liveStageIds: ["plan", "build"],
+        liveAgentsByStage: { plan: 1, build: 1 },
+      },
+    };
+    await harness.advanceBy(2000);
+
+    const autopilotBanner = harness.byId.get("status-banner");
+    assert.equal(autopilotBanner.dataset.testid, "beast-autopilot-card");
+    assert.match(autopilotBanner.textContent, /Build & Prove/);
+    assert.doesNotMatch(autopilotBanner.textContent, /Investigate & Plan/);
+    const progBar = findFirstByClass(autopilotBanner, "beast-prog-bar");
+    assert.match(progBar?.getAttribute("aria-label") || "", /^Step 2 of 4 running/);
+    const reviewStep3 = harness.byId.get("timeline").findByTestId("timeline-step-review");
+    assert.match(findFirstByClass(reviewStep3, "beast-stage-pill")?.textContent || "", /Auto · next/);
+    harness.byId.get("focus-strip").findByTestId("open-delegate-guide").click();
+    const guidePill = findFirstByClass(harness.byId.get("delegate-view"), "delegate-status-pill");
+    assert.equal(guidePill?.textContent, "Build & Prove running");
   } finally {
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });

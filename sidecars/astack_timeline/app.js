@@ -1382,6 +1382,16 @@
     document.getElementById("live-label").textContent = snap.liveLabel;
   }
 
+  function selectPrimaryRunningStage(stages, liveIds = null) {
+    if (!Array.isArray(stages) || stages.length === 0) return null;
+    const liveSet = Array.isArray(liveIds) ? new Set(liveIds) : null;
+    const matching = stages.filter((s) => (liveSet ? liveSet.has(s.id) : s.railState === "running"));
+    if (matching.length === 0) return null;
+    const unfinished = matching.filter((s) => s.status !== "done");
+    const pool = unfinished.length > 0 ? unfinished : matching;
+    return pool[pool.length - 1];
+  }
+
   function stageStatusLabel(stage, stages) {
     const rs = stage?.railState;
     if (rs === "running") return { text: "Running", cls: "running" };
@@ -1393,7 +1403,11 @@
     if (rs === "error") return { text: "Escalated", cls: "error" };
     if (rs === "queued") {
       const idx = Array.isArray(stages) ? stages.findIndex((s) => s.id === stage.id) : -1;
-      const earlierBusy = idx > 0 && stages.slice(0, idx).some((s) => s.railState === "running" || s.railState === "yourturn");
+      const earlierBusy =
+        idx > 0 &&
+        stages
+          .slice(0, idx)
+          .some((s) => s.status !== "done" && (s.railState === "running" || s.railState === "yourturn"));
       if (earlierBusy) return { text: "Queued", cls: "queued" };
       if (stage?.id === "build" && stage.status === "active") {
         const editsDone = stage.subChecks?.some((c) => c.id === "edits" && c.status === "done");
@@ -2501,7 +2515,8 @@
       };
     }
     const idx = Array.isArray(stages) ? stages.findIndex((s) => s.id === stage.id) : -1;
-    const runningIdx = Array.isArray(stages) ? stages.findIndex((s) => s.railState === "running") : -1;
+    const primaryRunning = selectPrimaryRunningStage(stages);
+    const runningIdx = primaryRunning && Array.isArray(stages) ? stages.findIndex((s) => s.id === primaryRunning.id) : -1;
     const isNext =
       rs === "queued" ||
       rs === "suggested" ||
@@ -2592,7 +2607,7 @@
     if (stages.length === 0 || isWorkflowCompleted(snap)) return null;
     const focus =
       stages.find((s) => s.railState === "error") ||
-      stages.find((s) => s.railState === "running") ||
+      selectPrimaryRunningStage(stages) ||
       stages.find((s) => s.railState === "stale") ||
       stages.find((s) => s.railState === "yourturn") ||
       stages.find(
@@ -2963,7 +2978,7 @@
     const liveIds = snap.activity?.liveStageIds || [];
 
     if (beastOn && liveIds.length > 0 && state.panelMode !== "review_pr") {
-      const liveStage = stages.find((s) => liveIds.includes(s.id));
+      const liveStage = selectPrimaryRunningStage(stages, liveIds);
       const liveText = liveStage
         ? `${liveStage.label} · ${liveStage.collapsedSummary || liveStage.detail}`
         : "Agents running.";
@@ -2979,7 +2994,8 @@
       lead.appendChild(el("span", "status-banner-copy", liveText));
       banner.appendChild(lead);
 
-      const runningPos = Math.max(1, stages.findIndex((s) => s.railState === "running") + 1);
+      const primaryRunning = liveStage || selectPrimaryRunningStage(stages);
+      const runningPos = Math.max(1, primaryRunning ? stages.findIndex((s) => s.id === primaryRunning.id) + 1 : 0);
       const progBar = el("div", "beast-prog-bar");
       progBar.setAttribute("role", "img");
       progBar.setAttribute("aria-label", `Step ${runningPos} of ${stages.length || 4} running, the rest will start automatically`);
@@ -3028,7 +3044,7 @@
       wrap.classList.add("hidden");
       return;
     } else if (liveIds.length > 0) {
-      const liveStage = stages.find((s) => liveIds.includes(s.id));
+      const liveStage = selectPrimaryRunningStage(stages, liveIds);
       tone = "is-running";
       iconKind = "dot";
       badge = "Working";
@@ -3419,7 +3435,7 @@
     const stages = snap?.stages || [];
     const liveIds = snap?.activity?.liveStageIds || [];
     const focalStage =
-      stages.find((s) => liveIds.includes(s.id)) ||
+      selectPrimaryRunningStage(stages, liveIds) ||
       stages.find((s) => s.railState === "error" || s.railState === "stale" || s.railState === "yourturn") ||
       stages.find((s) => s.id === snap?.activity?.suggestedStageId) ||
       stages.find((s) => s.railState === "done");
