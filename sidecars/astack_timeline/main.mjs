@@ -799,23 +799,29 @@ function createDossierResponder({
           };
         }),
       }));
-      const enrichedFindingsDoc = result.findingsDoc
-        ? {
-            ...result.findingsDoc,
-            findings: Array.isArray(result.findingsDoc.findings)
-              ? result.findingsDoc.findings.slice(0, 100).map((f) => ({
-                  ...f,
-                  uri: f.file ? toFileUrl(path.resolve(scope.repoRoot, f.file), f.line || 1) : null,
-                }))
-              : [],
-          }
-        : null;
+      const enrichDoc = (doc) =>
+        doc
+          ? {
+              ...doc,
+              findings: Array.isArray(doc.findings)
+                ? doc.findings.slice(0, 100).map((f) => ({
+                    ...f,
+                    uri: f.file ? toFileUrl(path.resolve(scope.repoRoot, f.file), f.line || 1) : null,
+                  }))
+                : [],
+            }
+          : null;
+      const enrichedFindingsDoc = enrichDoc(result.findingsDoc);
+      const enrichedSecurityDoc = enrichDoc(result.securityFindingsDoc);
+      const critiqueDoc = result.critiqueDoc ?? null;
       const prReviewFile = artifactDir ? path.join(artifactDir, "pr-review.md") : null;
       const prReviewUri = prReviewFile && fs.existsSync(prReviewFile) ? toFileUrl(prReviewFile, 1) : null;
       const enrichedEvidence = { ...result.evidence, clusters: clustersWithUris };
       const viewModel = buildDossierViewModel({
         evidence: enrichedEvidence,
         findingsDoc: enrichedFindingsDoc,
+        critiqueDoc,
+        securityFindingsDoc: enrichedSecurityDoc,
         prReviewUri,
       });
       return {
@@ -825,6 +831,8 @@ function createDossierResponder({
           workspaceDir: scope.repoRoot,
           evidence: enrichedEvidence,
           findingsDoc: enrichedFindingsDoc,
+          critiqueDoc,
+          securityFindingsDoc: enrichedSecurityDoc,
           viewModel,
         },
       };

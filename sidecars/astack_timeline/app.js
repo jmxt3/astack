@@ -4120,6 +4120,58 @@
       intentSec.append(intentLeft, rbWrap);
       body.appendChild(intentSec);
 
+      const axisGrid = el("section", "dossier-axis-grid");
+      axisGrid.dataset.testid = "dossier-multi-axis-strip";
+      axisGrid.setAttribute("aria-label", "Multi-Axis Review Strip");
+      const verAx = vm.verifier || {};
+      const proveAx = vm.proveTest || {};
+      const critAx = vm.critic || {};
+      const secAx = vm.security || {};
+      const axes = [
+        {
+          label: "Verifier",
+          status: verAx.attached ? (verAx.verdict || "PENDING") : "PENDING",
+          cls: verAx.attached ? dossierToneClass(verAx.verdictTone) : "",
+          sub: verAx.attached
+            ? `${verAx.counts?.important ?? 0} important · ${verAx.counts?.nit ?? 0} nit${verAx.stale ? " (stale)" : ""}`
+            : "Not run yet",
+        },
+        {
+          label: "Prove-Test",
+          status: proveAx.attached ? (proveAx.status || "PENDING") : "NOT RUN",
+          cls: proveAx.attached ? dossierToneClass(proveAx.tone) : "",
+          sub: proveAx.attached
+            ? `${proveAx.implCount ?? 0} impl / ${proveAx.testCount ?? 0} test${proveAx.stale ? " (stale)" : ""}`
+            : "Worktree revert check",
+        },
+        {
+          label: "Critic",
+          status: critAx.attached ? (critAx.position || "PENDING") : "NOT RUN",
+          cls: critAx.attached ? dossierToneClass(critAx.tone) : "",
+          sub: critAx.attached
+            ? `Cost ${critAx.maintainabilityCost || "n/a"} · stranger ${critAx.wouldStrangerUnderstand ? "yes" : "no"}`
+            : "Adversarial design audit",
+        },
+        {
+          label: "Security",
+          status: secAx.attached ? (secAx.verdict || "PENDING") : "OPTIONAL",
+          cls: secAx.attached ? dossierToneClass(secAx.tone) : "",
+          sub: secAx.attached
+            ? `${secAx.importantCount ?? 0} important${secAx.stale ? " (stale)" : ""}`
+            : "Conditional trust audit",
+        },
+      ];
+      for (const ax of axes) {
+        const card = el("div", `dossier-axis-card ${ax.cls}`.trim());
+        const head = el("div", "dossier-axis-head");
+        head.appendChild(el("span", "dossier-axis-label", ax.label));
+        head.appendChild(el("span", `dossier-badge ${ax.cls}`.trim(), ax.status));
+        card.appendChild(head);
+        card.appendChild(el("div", "dossier-axis-sub", ax.sub));
+        axisGrid.appendChild(card);
+      }
+      body.appendChild(axisGrid);
+
       const sigSec = el("section", "dossier-section");
       const sigHead = el("div", "dossier-section-head");
       sigHead.appendChild(el("h2", "dossier-section-title", "Signals & Guardrails"));
@@ -4328,6 +4380,57 @@
         }
       }
       body.appendChild(fSec);
+
+      if (critAx.attached) {
+        const cSec = el("section", "dossier-section");
+        const cHead = el("div", "dossier-section-head");
+        cHead.appendChild(el("h2", "dossier-section-title", "Adversarial Design Critic"));
+        cHead.appendChild(el("span", `dossier-badge ${dossierToneClass(critAx.tone)}`.trim(), critAx.position || "concerns"));
+        cSec.appendChild(cHead);
+        if (critAx.strongestObjection) {
+          const objLine = el("p", "dossier-banner-line");
+          objLine.append(el("strong", "", "Strongest objection: "), document.createTextNode(critAx.strongestObjection));
+          cSec.appendChild(objLine);
+        }
+        if (critAx.simplerAlternative) {
+          const altLine = el("p", "dossier-banner-line");
+          altLine.append(el("strong", "", "Simpler alternative: "), document.createTextNode(critAx.simplerAlternative));
+          cSec.appendChild(altLine);
+        }
+        if (Array.isArray(critAx.assumptionsIntroduced) && critAx.assumptionsIntroduced.length > 0) {
+          const aLine = el("p", "dossier-section-sub", `Assumptions: ${critAx.assumptionsIntroduced.join("; ")}`);
+          cSec.appendChild(aLine);
+        }
+        body.appendChild(cSec);
+      }
+
+      if (secAx.attached) {
+        const sSec = el("section", "dossier-section");
+        const sHead = el("div", "dossier-section-head");
+        sHead.appendChild(el("h2", "dossier-section-title", "Security Auditor"));
+        sHead.appendChild(el("span", `dossier-badge ${dossierToneClass(secAx.tone)}`.trim(), secAx.verdict || "PASS"));
+        sSec.appendChild(sHead);
+        if (secAx.summary) {
+          sSec.appendChild(el("p", "dossier-banner-line", secAx.summary));
+        }
+        const secList = Array.isArray(secAx.findings) ? secAx.findings : [];
+        if (secList.length === 0) {
+          sSec.appendChild(el("p", "audit-empty", "0 security findings reported."));
+        } else {
+          for (const item of secList) {
+            const card = el("div", "dossier-finding-card");
+            const fh = el("div", "dossier-finding-head");
+            const meta = el("div", "dossier-finding-meta");
+            meta.appendChild(el("span", `dossier-badge ${item.severity === "important" ? "err" : "warn"}`, item.severity));
+            meta.appendChild(el("span", "", `${item.id} · ${item.category}`));
+            fh.appendChild(meta);
+            card.append(fh, el("div", "audit-detail", item.claim));
+            if (item.uri || item.file) card.appendChild(makeDossierFileBtn(item.file, item.line, item.uri));
+            sSec.appendChild(card);
+          }
+        }
+        body.appendChild(sSec);
+      }
 
       const acts = el("div", "dossier-actions");
       if (vm.actions.canOpenPrReview && vm.actions.prReviewUri) {

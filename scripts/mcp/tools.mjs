@@ -91,6 +91,8 @@ export const TOOL_DEFINITIONS = [
         headRef: { type: "string", description: "Head git ref (defaults to HEAD)." },
         artifactDir: { type: "string", description: "Optional conversation artifact directory containing receipts and findings.json." },
         findingsPath: { type: "string", description: "Optional path to pr-verifier findings.json." },
+        critiquePath: { type: "string", description: "Optional path to design-critic critique.json." },
+        securityFindingsPath: { type: "string", description: "Optional path to security-auditor security-findings.json." },
         format: { type: "string", enum: ["antigravity", "github"], description: "Rendered dossier format." },
         screenshots: { type: "array", items: { type: "string" }, description: "Optional screenshot paths to embed." },
       },
@@ -232,6 +234,8 @@ export const TOOL_DEFINITIONS = [
         baseRef: { type: "string" },
         artifactDir: { type: "string" },
         findingsPath: { type: "string" },
+        critiquePath: { type: "string" },
+        securityFindingsPath: { type: "string" },
       },
     },
     _meta: {
@@ -270,12 +274,16 @@ function handleCompilePrDossier(args = {}, context = {}) {
     headRef: args.headRef || "HEAD",
     artifactDir,
     findingsPath: args.findingsPath || null,
+    critiquePath: args.critiquePath || null,
+    securityFindingsPath: args.securityFindingsPath || null,
     format: args.format || "antigravity",
     screenshots: Array.isArray(args.screenshots) ? args.screenshots : [],
     dataDir: args.dataDir ?? context.dataDir ?? null,
   });
   const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
-  const findingsDoc = findFindingsDoc(workspaceDir, trustDir, args.findingsPath || null);
+  const findingsDoc = result.findingsDoc ?? findFindingsDoc(workspaceDir, trustDir, args.findingsPath || null);
+  const critiqueDoc = result.critiqueDoc ?? null;
+  const securityFindingsDoc = result.securityFindingsDoc ?? null;
   const clustersWithUris = (result.evidence.clusters ?? []).slice(0, 40).map((c) => ({
     ...c,
     fileLinks: (c.files ?? []).slice(0, 50).map((rel) => {
@@ -296,20 +304,25 @@ function handleCompilePrDossier(args = {}, context = {}) {
     ...result.evidence,
     clusters: clustersWithUris,
   };
-  const enrichedFindingsDoc = findingsDoc
-    ? {
-        ...findingsDoc,
-        findings: Array.isArray(findingsDoc.findings)
-          ? findingsDoc.findings.slice(0, 100).map((f) => ({
-              ...f,
-              uri: f.file ? toFileUrl(path.resolve(workspaceDir, f.file), f.line || 1) : null,
-            }))
-          : [],
-      }
-    : null;
+  const enrichFindings = (doc) =>
+    doc
+      ? {
+          ...doc,
+          findings: Array.isArray(doc.findings)
+            ? doc.findings.slice(0, 100).map((f) => ({
+                ...f,
+                uri: f.file ? toFileUrl(path.resolve(workspaceDir, f.file), f.line || 1) : null,
+              }))
+            : [],
+        }
+      : null;
+  const enrichedFindingsDoc = enrichFindings(findingsDoc);
+  const enrichedSecurityDoc = enrichFindings(securityFindingsDoc);
   const viewModel = buildDossierViewModel({
     evidence: enrichedEvidence,
     findingsDoc: enrichedFindingsDoc,
+    critiqueDoc,
+    securityFindingsDoc: enrichedSecurityDoc,
     prReviewUri,
   });
 
@@ -320,6 +333,8 @@ function handleCompilePrDossier(args = {}, context = {}) {
       evidencePath: result.evidencePath,
       evidence: enrichedEvidence,
       findingsDoc: enrichedFindingsDoc,
+      critiqueDoc,
+      securityFindingsDoc: enrichedSecurityDoc,
       viewModel,
     },
   };

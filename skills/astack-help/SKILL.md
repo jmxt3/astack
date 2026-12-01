@@ -41,7 +41,7 @@ See [README](../../README.md), [User Guide](../../docs/user-guide.md), [Architec
 
 | Problem Shape | Recommended Mode | What Runs |
 |---|---|---|
-| Focused side task (research, UI check, test run) | `invoke_subagent` / `/fanout` | Built into `/astack-mode`: `astack-agent`, `research`, `browser`, `comment-sicko`, or 2-5 `/fanout` slices. |
+| Focused side task (research, UI check, Stage 5 review) | `invoke_subagent` / `/fanout` | Built into `/astack-mode`: `astack-agent`, `comment-sicko`, `pr-verifier`, `design-critic`, `security-auditor`, built-ins `research` & `browser`, or 2-5 `/fanout` slices. |
 | Same task across many files or staged pipeline | `/run-workflow` | Native `run_workflow` Python `parallel()` / `pipeline()` orchestration (`run` mode). |
 | Hard, coupled bug, race, or optimization | `/boost` | Multi-round challenge -> fix -> verify alongside `astack-mode` playbooks. |
 | Broad parallel sweep across files or PRs | Native `/swarm` | Live message board, `workspace: "share"`, and independent `@verifier` gates. |

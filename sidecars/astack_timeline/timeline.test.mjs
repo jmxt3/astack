@@ -5571,3 +5571,73 @@ test("blocks foreign conversationId leakage from run_command and byte-truncated 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("timeline recognizes /slice-plan, /triage, prove-test.mjs, design-critic, and security-auditor while preserving the 4 TIMELINE_STEPS sections", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-multiaxis-");
+  const convId = "conv-multiaxis-1";
+  const headSha = "abcdef0123456789abcdef0123456789abcdef01";
+  try {
+    writeText(path.join(workspaceDir, ".git", "HEAD"), `${headSha}\n`);
+    writeText(path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"), "# Verify\n");
+    writeTranscript(brainDir, convId, [
+      {
+        step_index: 0,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-01T10:00:00Z",
+        tool_calls: [
+          { name: "read_file", args: { Path: "/plugins/astack/skills/triage/SKILL.md" } },
+          { name: "read_file", args: { Path: "/plugins/astack/skills/slice-plan/SKILL.md" } },
+        ],
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-01T10:01:00Z",
+        tool_calls: [
+          { name: "run_command", args: { CommandLine: "node skills/pre-pr/scripts/prove-test.mjs --base main -- node --test" } },
+          { name: "invoke_subagent", args: { TypeName: "design-critic", Role: "Design Critic", Prompt: "Audit diff against main" } },
+          { name: "invoke_subagent", args: { TypeName: "security-auditor", Role: "Security Auditor", Prompt: "Audit trust boundaries" } },
+        ],
+      },
+      {
+        step_index: 2,
+        type: "GENERIC",
+        created_at: "2026-12-01T10:01:30Z",
+        content: "Subagent finished.",
+      },
+    ]);
+
+    const snap = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    assert.deepEqual(
+      snap.stages.map((s) => ({ id: s.id, label: s.label })),
+      [
+        { id: "plan", label: "Investigate & Plan" },
+        { id: "build", label: "Build & Prove" },
+        { id: "review", label: "Pre-PR Check" },
+        { id: "ship", label: "Ship" },
+      ],
+    );
+
+    const planStage = snap.stages.find((s) => s.id === "plan");
+    const reviewStage = snap.stages.find((s) => s.id === "review");
+    const planMore = Object.fromEntries(planStage.moreCommands.map((c) => [c.command, c.state]));
+    const reviewAuto = Object.fromEntries(reviewStage.autoSubCommands.map((c) => [c.command, c.ran]));
+    assert.equal(planMore["/slice-plan"], "done");
+    assert.equal(planMore["/triage"], "done");
+    assert.equal(reviewAuto["prove-test.mjs"], true);
+    assert.equal(reviewAuto["design-critic"], true);
+    assert.equal(reviewAuto["security-auditor"], true);
+    assert.ok(snap.activity.subagents.some((sa) => sa.type === "design-critic" && sa.stageId === "review"));
+    assert.ok(snap.activity.subagents.some((sa) => sa.type === "security-auditor" && sa.stageId === "review"));
+
+    const sidecarManifest = JSON.parse(
+      fs.readFileSync(path.join(REPO_ROOT, "sidecars", "astack_timeline", "sidecar.json"), "utf8"),
+    );
+    assert.equal(sidecarManifest.agent_permissions?.allows_user_interactions, false);
+    assert.equal(sidecarManifest.arguments, undefined);
+    assert.equal(sidecarManifest.agent_permissions?.workspace_uris, undefined);
+    assert.equal(sidecarManifest.agent_permissions?.access_grants, undefined);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -76,7 +76,7 @@ button:focus-visible, a:focus-visible, input:focus-visible {
 }
 
 .panel-view {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   overflow-x: clip;
@@ -4538,6 +4538,49 @@ h4.md-heading { font-size: 13px; }
 
 .panel-view.is-beast .panel-footer {
   border-top-color: rgba(90, 162, 255, 0.35);
+}
+
+.dossier-axis-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+
+.dossier-axis-card {
+  background: var(--tl-card);
+  border: 1px solid var(--tl-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+
+.dossier-axis-card.done { border-color: color-mix(in srgb, var(--tl-success) 38%, var(--tl-border)); }
+.dossier-axis-card.warn { border-color: color-mix(in srgb, var(--tl-warning) 42%, var(--tl-border)); }
+.dossier-axis-card.err { border-color: color-mix(in srgb, var(--tl-error) 44%, var(--tl-border)); }
+
+.dossier-axis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dossier-axis-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--tl-fg-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.dossier-axis-sub {
+  font-size: 11px;
+  color: var(--tl-fg-muted);
+  line-height: 1.35;
 }
 
 .panel-view.is-paused .beast-bloom,

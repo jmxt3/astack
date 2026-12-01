@@ -15,7 +15,7 @@
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
 </p>
 
-AStack is a Google Antigravity plugin that makes AI agents verify their work on your running app before reporting done. Give [`/astack-mode`](./skills/astack-mode/SKILL.md) a goal, and it selects the right playbook, cleans the diff, and checks behavior in your live browser or terminal. It runs locally with zero external npm dependencies, sends no telemetry, and works with whatever model you pick in Antigravity.
+AStack is a Google Antigravity plugin that makes AI agents verify their work on your running app before reporting done. Give [`/astack-mode`](./skills/astack-mode/SKILL.md) a goal, and it selects the right playbook across `69` skills (`18` auto-invocable, `51` manual-only) and `6` custom agents (`astack-engineer` plus `5` lean subagents), cleans the diff, and checks behavior in your live browser or terminal. It runs locally with zero external npm dependencies, pairs cleanly with complementary plugins (`chrome-devtools-plugin`, `playwright`, `github-mcp-server`), sends no telemetry, and works with whatever model you pick in Antigravity.
 
 fork it. improve it. make it yours. PRs are welcome!
 

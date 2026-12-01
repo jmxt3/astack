@@ -239,6 +239,30 @@
       "description": "Run isolated fresh-context verification against base-branch REVIEW.md.",
       "docsPath": "agents/pr-verifier.md"
     },
+    "prove-test.mjs": {
+      "kind": "script",
+      "invocable": false,
+      "backingPath": "skills/pre-pr/scripts/prove-test.mjs",
+      "invokedBy": "/pre-pr",
+      "description": "Run disposable-worktree mutation check proving targeted tests fail without the fix.",
+      "docsPath": "skills/pre-pr/SKILL.md"
+    },
+    "design-critic": {
+      "kind": "agent",
+      "invocable": false,
+      "backingPath": "agents/design-critic.md",
+      "invokedBy": "/pre-pr",
+      "description": "Run read-only adversarial design critique emitting critique.json.",
+      "docsPath": "agents/design-critic.md"
+    },
+    "security-auditor": {
+      "kind": "agent",
+      "invocable": false,
+      "backingPath": "agents/security-auditor.md",
+      "invokedBy": "/pre-pr",
+      "description": "Run conditional read-only security audit emitting security-findings.json.",
+      "docsPath": "agents/security-auditor.md"
+    },
     "/security-audit": {
       "kind": "skill",
       "invocable": true,
@@ -441,7 +465,7 @@
     "subagents": {
       "kind": "concept",
       "invocable": false,
-      "description": "Spawn focused background subagents (astack-agent, research, browser, comment-sicko, pr-verifier).",
+      "description": "Spawn focused background subagents (astack-agent, comment-sicko, pr-verifier, design-critic, security-auditor, plus built-ins research and browser).",
       "docsPath": "skills/fanout/SKILL.md"
     },
     "research": {
@@ -469,6 +493,8 @@
         "/why"
       ],
       "moreCommands": [
+        "/slice-plan",
+        "/triage",
         "/in-your-own-words",
         "/sharpen",
         "/teach",
@@ -501,7 +527,10 @@
     "review": {
       "autoSubCommands": [
         "pr-dossier.mjs",
-        "pr-verifier"
+        "prove-test.mjs",
+        "pr-verifier",
+        "design-critic",
+        "security-auditor"
       ],
       "moreCommands": [
         "/security-audit",
@@ -902,7 +931,7 @@
             "kicker": "Side task · subagents",
             "commands": ["subagents"],
             "prompt": "Delegate to a research subagent: map every caller of resolveTrustDir and report file and line.",
-            "how": "AStack spawns focused background workers: astack-agent, research, browser, comment-sicko, and pr-verifier.",
+            "how": "AStack spawns focused background workers: astack-agent, comment-sicko, pr-verifier, design-critic, and security-auditor (plus built-ins research and browser).",
             "ownership": "AStack runs"
           },
           {

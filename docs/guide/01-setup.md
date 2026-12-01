@@ -33,7 +33,13 @@ Inside an application repository, run:
 
 1. **Runtime verification skill ([`/create-verification-skill`](../../skills/create-verification-skill/SKILL.md))**: writes `.agents/skills/verify-<app>/` and a `features/` sitemap so agents drive and prove your app the way a user does, and verifies the skill once before handing it over. [Verify and ship](./06-verify-and-ship.md#create-a-project-verification-skill) covers it in depth. If you're new to astack, say yes: an agent that can check its own work keeps going until the check passes, instead of handing every result back to you to check by hand.
 2. **Formal verification skill ([`/create-formal-verification-skill`](../../skills/create-formal-verification-skill/SKILL.md))**: checks a critical invariant with TLA+ when your code has concurrency, retries, a state machine, or a parser where tests rarely reach the breaking case. [Verify and ship](./06-verify-and-ship.md#prove-a-property-with-a-formal-verification-skill) covers it.
-3. **Lifecycle hooks (`hooks.json`)**: `astack-verify-reminder --dirty-only` ships enabled by default to re-verify dirty post-edit code automatically, while safety gates like `astack-irreversible-guard` ship disabled (`"enabled": false`) until opted in.
+3. **Lifecycle hooks (`hooks.json`) & optional Factory preset**: `astack-verify-reminder --dirty-only` ships enabled by default to re-verify dirty post-edit code automatically, while safety gates like `astack-irreversible-guard` ship disabled (`"enabled": false`) until opted in globally. To enable factory-mode brakes (`maxPendingHumanReviews`, `maxUnattendedChangedLines`, `testsAreLoadBearing`, `requireProveTest`) and scaffold `.out-of-scope/README.md`, run `init-repo-policy.mjs --preset factory` (then run `setup-banner.mjs --doctor` to verify global blocking hooks are active).
+
+## Complementary vs. competing plugins
+
+AStack pairs cleanly with complementary plugins and tools—keep **`chrome-devtools-plugin`**, **`chrome-devtools-mcp`**, **`a11y-debugging`**, **`playwright`**, and **`github-mcp-server`** enabled for live browser debugging, WCAG 2.2 AA audits, and GitHub operations.
+
+By contrast, disable or uninstall competing engineering-workflow packs such as **`agent-skills`** in Antigravity **Settings -> Plugins**. Overlapping workflow packs consume passive prompt-index budget and introduce conflicting instructions for planning, TDD, and PR review; AStack ships native equivalents (`/slice-plan`, `/tdd`, `/design-audit`, `/benchmark-checklist`, `/pre-pr`, `security-auditor`). Running `setup-banner.mjs --doctor` (or MCP `doctor_workspace`) checks `~/.gemini/config/plugins/` and `.agents/plugins/` non-destructively and warns if `agent-skills` is still installed.
 
 No chat restart is needed after `/setup-astack`.
 
