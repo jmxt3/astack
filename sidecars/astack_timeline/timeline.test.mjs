@@ -4921,6 +4921,33 @@ test("detects native Antigravity artifact Proceed approvals while keeping plain 
       "pr-review.md approval and quoted <USER_REQUEST> text must not approve implementation_plan.md",
     );
 
+    const convTaskDoc = "conv-task-doc-approval";
+    writeText(path.join(brainDir, convTaskDoc, "implementation_plan.md"), "# Plan\n");
+    writeTranscript(brainDir, convTaskDoc, [
+      planStep,
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-11-30T19:46:38Z",
+        tool_calls: [{ name: "write_file", args: { Path: path.join(brainDir, convTaskDoc, "implementation_plan.md") } }],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-30T20:17:57Z",
+        content:
+          `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convTaskDoc}/task.md\n\n` +
+          "The user has approved this document.\n\n<USER_REQUEST>\n\n</USER_REQUEST>",
+      },
+    ]);
+    const taskDocSnap = evaluateTimelineSnapshot({ conversationId: convTaskDoc, brainDir, workspaceDir });
+    assert.equal(
+      taskDocSnap.stages[0].status,
+      "waiting_gate",
+      "Unrelated artifact approval (task.md) must not approve implementation_plan.md",
+    );
+
     const convDiag = "conv-native-diag-approval";
     writeText(path.join(brainDir, convDiag, "diagnosis.md"), "# Diagnosis\n");
     writeTranscript(brainDir, convDiag, [
@@ -4995,13 +5022,36 @@ test("treats post-plan declare_intent as execution start without letting pre-pla
       "Pre-plan declare_intent must not auto-approve a subsequent plan",
     );
 
-    const postPlanIntent = {
+    const proceedBeforePostIntent = {
       step_index: 3,
+      source: "USER_EXPLICIT",
+      type: "USER_INPUT",
+      created_at: "2026-11-30T19:46:06Z",
+      content:
+        `Comments on artifact URI: file:///c%3A/Users/demo/brain/${convId}/implementation_plan.md\n\n` +
+        "The user has approved this document.\n\n<USER_REQUEST>\n\n</USER_REQUEST>",
+    };
+    writeTranscript(brainDir, convId, [prePlanIntent, planWrite, userMsg, proceedBeforePostIntent]);
+    const afterProceedOnly = evaluateTimelineSnapshot({
+      conversationId: convId,
+      brainDir,
+      workspaceDir,
+      nowMs: Date.parse("2026-11-30T19:46:08Z"),
+    });
+    assert.equal(afterProceedOnly.stages[0].status, "done");
+    assert.equal(
+      afterProceedOnly.stages[1].status,
+      "next",
+      "Pre-plan declare_intent must not mark Build & Prove active before post-plan execution begins",
+    );
+
+    const postPlanIntent = {
+      step_index: 4,
       type: "PLANNER_RESPONSE",
       created_at: "2026-11-30T19:46:10Z",
       tool_calls: [{ name: "call_mcp_tool", args: { ServerName: "astack_trust", ToolName: "declare_intent" } }],
     };
-    writeTranscript(brainDir, convId, [prePlanIntent, planWrite, userMsg, postPlanIntent]);
+    writeTranscript(brainDir, convId, [prePlanIntent, planWrite, userMsg, proceedBeforePostIntent, postPlanIntent]);
 
     const postIntentSnap = evaluateTimelineSnapshot({
       conversationId: convId,

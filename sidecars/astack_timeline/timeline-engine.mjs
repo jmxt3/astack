@@ -384,10 +384,11 @@ function extractArtifactApproval(rawContent) {
   } catch {
     fileName = rawUri.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
   }
+  if (fileName === "implementation_plan.md") return "plan";
   if (fileName === "diagnosis.md") return "diagnosis";
   if (fileName === "pr-review.md") return "review";
   if (fileName === "walkthrough.md") return "walkthrough";
-  return "plan";
+  return "other";
 }
 
 function extractInvokedSlashCommands(rawContent) {
@@ -2699,6 +2700,7 @@ function summarizeBuildProgress(subChecks = []) {
 function buildBuildStage({
   planStage,
   sig,
+  planWrittenMarker,
   hasEdits,
   hasCodeEdits,
   cleanDone,
@@ -2714,6 +2716,11 @@ function buildBuildStage({
   const planningActive = planStatus === "waiting_gate" || (planStatus === "active" && !hasEdits);
   const readOnlyInvestigationOnly = Boolean((planStage.readOnlyActive || planStage.readOnlyComplete) && !hasEdits && !sig.buildPlaybookAt);
   const astackModeActive = !planningActive && !readOnlyInvestigationOnly && Boolean(sig.astackModeAt || hasEdits);
+  const intentActive = Boolean(
+    !readOnlyInvestigationOnly &&
+      sig.intentDeclaredAt &&
+      (!planWrittenMarker || isMarkerAfter(sig.intentDeclaredAt, planWrittenMarker)),
+  );
   const walkthroughComplete = Boolean(walkthroughArtifact);
   const hasBuildableWork = Boolean(hasEdits || walkthroughComplete || (reviewStarted && reviewFresh));
   const shippedWalkthroughDone = Boolean(walkthroughComplete && shipped && !hasEdits);
@@ -2722,7 +2729,7 @@ function buildBuildStage({
   if (!planningActive) {
     if (verifyFresh && hasBuildableWork && (!hasCodeEdits || cleanFresh || walkthroughComplete || (reviewStarted && reviewFresh))) status = "done";
     else if (shippedWalkthroughDone) status = "done";
-    else if (astackModeActive || Boolean(sig.interrogateAt) || Boolean(sig.intentDeclaredAt) || cleanDone || (verifyDone && hasEdits)) status = "active";
+    else if (astackModeActive || Boolean(sig.interrogateAt) || intentActive || cleanDone || (verifyDone && hasEdits)) status = "active";
     else if (reviewStarted || shipped) {
       status = "skipped";
       skippedReason = "earlier";
@@ -3827,6 +3834,7 @@ export function evaluateTimelineSnapshot({
   const buildStage = buildBuildStage({
     planStage,
     sig,
+    planWrittenMarker,
     hasEdits,
     hasCodeEdits,
     cleanDone,
