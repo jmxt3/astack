@@ -970,6 +970,7 @@ function createAppJsTestHarness({
   workspaceUris = ["file:///repo"],
   fetchImpl,
   createLivingRail = null,
+  extraGlobals = {},
 }) {
   let now = 0;
   let nextTimerId = 1;
@@ -1104,6 +1105,11 @@ function createAppJsTestHarness({
     }
     focus() {}
     remove() {}
+    contains(target) {
+      if (!target) return false;
+      if (target === this) return true;
+      return this.children.some((ch) => typeof ch.contains === "function" && ch.contains(target));
+    }
     getBoundingClientRect() {
       return { top: 0, left: 0, right: 120, bottom: 24, width: 120, height: 24 };
     }
@@ -1231,6 +1237,7 @@ function createAppJsTestHarness({
     },
   };
   if (createLivingRail) sandbox.createLivingRail = createLivingRail;
+  Object.assign(sandbox, extraGlobals);
   sandbox.window = sandbox;
 
   if (catalogJs) {
@@ -1889,6 +1896,32 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
       destroy() {},
     });
 
+    let soundCount = 0;
+    const notifications = [];
+    class MockAudioContext {
+      constructor() {
+        this.currentTime = 0;
+        this.destination = {};
+        soundCount += 1;
+      }
+      createOscillator() {
+        return { type: "", frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+      }
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+      }
+      close() {}
+    }
+    class MockNotification {
+      static permission = "granted";
+      constructor(title, opts) {
+        this.title = title;
+        this.opts = opts;
+        notifications.push({ title, ...opts });
+      }
+      close() {}
+    }
+
     const buildScenarioSnap = (etag) => {
       const base = {
         ...makeFakeSnapshot(etag),
@@ -1933,6 +1966,7 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
       if (scenario === "bg_job") {
         return {
           ...base,
+          nextAction: null,
           stages: [
             { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
             { id: "build", number: 2, label: "Build & Prove", status: "done", railState: "done", summary: "Done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
@@ -1978,11 +2012,13 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
       }
       return {
         ...base,
+        nextAction: null,
+        doneCount: 4,
         stages: [
           { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
           { id: "build", number: 2, label: "Build & Prove", status: "done", railState: "done", summary: "Done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
           { id: "review", number: 3, label: "Pre-PR Check", status: "done", railState: "done", summary: "Done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
-          { id: "ship", number: 4, label: "Ship", status: "done", railState: "done", summary: "PR #42 merged", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+          { id: "ship", number: 4, label: "Ship", status: "done", railState: "done", summary: "PR #42 merged", collapsedSummary: "PR #42 merged.", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
         ],
         activity: {
           liveStageIds: [],
@@ -2002,6 +2038,10 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
     const harness = createAppJsTestHarness({
       appJs,
       createLivingRail: createLivingRailSpy,
+      extraGlobals: {
+        AudioContext: MockAudioContext,
+        Notification: MockNotification,
+      },
       fetchImpl: (url, opts) => {
         if (url === "/api/timeline") {
           return Promise.resolve({
@@ -2019,12 +2059,14 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
       },
     });
 
-    // 1. Idle Beast Mode (all stages done, zero running stages/agents/tasks)
     await harness.advanceBy(100);
     assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast"), false);
     assert.equal(harness.byId.get("timeline-view").dataset.beast, "idle");
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "none");
     assert.equal(harness.byId.get("beast-glow-slot").children.length, 0);
     assert.equal(harness.byId.get("beast-toast-slot").children.length, 0);
+    assert.equal(soundCount, 0);
+    assert.equal(notifications.length, 0);
     const beastToggleIdle = harness.byId.get("meta-row").findByTestId("timeline-beast-toggle");
     assert.equal(beastToggleIdle?.classList.contains("is-beast"), true);
     assert.equal(beastToggleIdle?.textContent, "Auto · L0");
@@ -2042,20 +2084,32 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
     assert.equal(harness.byId.get("beast-toast-slot").children.length, 0);
     assert.match(harness.byId.get("toast").textContent, /Auto mode on/i);
 
-    // 3. Running background job keeps halo alive; stopping it removes halo
     scenario = "bg_job";
     await harness.advanceBy(2000);
     assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast"), true);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "running");
     assert.ok(harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame"), "Background job must keep halo mounted");
     scenario = "idle_done";
     await harness.advanceBy(2000);
     assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast"), false);
-    assert.equal(harness.byId.get("beast-glow-slot").children.length, 0, "Finishing background job must remove halo");
+    assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast-done"), true);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "done");
+    const greenFrame = harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame");
+    assert.ok(greenFrame, "Completing workflow must mount green completion halo");
+    assert.equal(greenFrame.classList.contains("is-complete"), true);
+    assert.equal(greenFrame.classList.contains("is-fading"), true);
+    assert.equal(soundCount, 1);
+    assert.equal(notifications.length, 1);
+    assert.match(notifications[0].title, /✅/);
+    await harness.advanceBy(4600);
+    assert.equal(harness.byId.get("beast-glow-slot").children.length, 0, "Green completion halo must auto-fade and unmount");
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "none");
+    assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast-done"), false);
 
-    // 4. Running -> Idle -> Running transitions unmount and remount halo cleanly without replaying activation toast
     scenario = "running_stage";
     await harness.advanceBy(2000);
     assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast"), true);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "running");
     assert.ok(harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame"));
     assert.equal(
       harness.byId.get("meta-row").findByTestId("timeline-beast-toggle")?.children?.[0]?.classList.contains("beast-lick"),
@@ -2064,11 +2118,15 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
     );
     scenario = "idle_done";
     await harness.advanceBy(2000);
-    assert.equal(harness.byId.get("beast-glow-slot").children.length, 0);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "done");
+    assert.equal(harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame")?.classList.contains("is-complete"), true);
     assert.equal(harness.byId.get("meta-row").findByTestId("timeline-beast-toggle")?.children?.[0]?.classList.contains("beast-lick"), false);
     scenario = "running_stage";
     await harness.advanceBy(2000);
-    assert.ok(harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame"), "Returning to running work must restore halo");
+    const resumedFrame = harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame");
+    assert.ok(resumedFrame, "Returning to running work must restore blue halo");
+    assert.equal(resumedFrame.classList.contains("is-complete"), false);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "running");
     assert.equal(harness.byId.get("beast-toast-slot").children.length, 0, "Returning to running work must not replay activation toast");
 
     // 5. Idle pending stages emit zero pilot/lock canvas nodes and keep setBeastMode(false) while keeping static Auto pills
@@ -2077,6 +2135,7 @@ test("app.js hides Beast Mode flames, corner halo, and pilot nodes when idle and
     scenario = "idle_pending";
     await harness.advanceBy(2000);
     assert.equal(harness.byId.get("beast-glow-slot").children.length, 0);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "none");
     assert.equal(railEvents.beastModes.at(-1), false);
     const lastBatch = railEvents.nodeBatches.at(-1) || [];
     assert.equal(lastBatch.includes("pilot"), false, `Expected zero pilot flames while idle, got ${JSON.stringify(lastBatch)}`);
@@ -3340,6 +3399,331 @@ test("app.js renders actionable header alerts for stale checks, stage errors, ri
     assert.ok(chainPill);
     assert.equal(chainPill.classList.contains("is-error"), true);
     assert.equal(chainPill.textContent, "Ledger check failed");
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("app.js auto-collapses finished stages, expands active/next stages, and triggers Manual Mode completion alerts", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-accordion-complete-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  try {
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    let soundPlays = 0;
+    const dispatchedNotes = [];
+    class MockAudioContext {
+      constructor() {
+        this.currentTime = 0;
+        this.destination = {};
+        soundPlays += 1;
+      }
+      createOscillator() {
+        return { type: "", frequency: { setValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+      }
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+      }
+      close() {}
+    }
+    class MockNotification {
+      static permission = "granted";
+      constructor(title, opts) {
+        dispatchedNotes.push({ title, ...opts });
+      }
+      close() {}
+    }
+
+    let currentSnap = {
+      ...makeFakeSnapshot("etag-acc-1"),
+      trust: { scopeKind: "enrolled_repo", enrolled: true, beastOn: false, activeCategory: "ui", activeCatState: { id: "ui", level: 1, ceiling: 2, maxCeiling: 2, score: 0.9, brier: 0.05 }, categories: [] },
+      nextAction: { stageId: "build", command: "/astack-mode", inProgress: true },
+      stages: [
+        { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Plan", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "build", number: 2, label: "Build & Prove", status: "active", railState: "running", summary: "Building", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "review", number: 3, label: "Pre-PR Check", status: "pending", railState: "pending", summary: "Review", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "ship", number: 4, label: "Ship", status: "pending", railState: "pending", summary: "Ship", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+      ],
+      activity: {
+        liveStageIds: ["build"],
+        liveAgentsByStage: { build: 1 },
+        agentsWorkingCount: 1,
+        agentsTotalCount: 1,
+        subagents: [],
+        schedules: [],
+        automations: [],
+        backgroundJobs: { count: 0, runningCount: 0, items: [] },
+        prs: { totalCount: 0, openCount: 0, mergedCount: 0, closedCount: 0, items: [] },
+      },
+    };
+
+    const harness = createAppJsTestHarness({
+      appJs,
+      extraGlobals: {
+        AudioContext: MockAudioContext,
+        Notification: MockNotification,
+      },
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => currentSnap,
+      }),
+    });
+
+    const isExpanded = (id) =>
+      findByClass(harness.byId.get("timeline").findByTestId(`timeline-step-${id}`), "step-btn")?.getAttribute("aria-expanded") === "true";
+
+    await harness.advanceBy(100);
+    assert.equal(isExpanded("plan"), false);
+    assert.equal(isExpanded("build"), true);
+    assert.equal(isExpanded("review"), false);
+    assert.equal(isExpanded("ship"), false);
+
+    findByClass(harness.byId.get("timeline").findByTestId("timeline-step-plan"), "step-btn").click();
+    assert.equal(isExpanded("plan"), true);
+    assert.equal(isExpanded("build"), true);
+    currentSnap = { ...currentSnap, etag: "etag-acc-1b" };
+    await harness.advanceBy(2000);
+    assert.equal(isExpanded("plan"), true, "Manual toggle must persist across polls within the same stage");
+
+    currentSnap = {
+      ...currentSnap,
+      etag: "etag-acc-2",
+      nextAction: { stageId: "review", command: "/pre-pr", inProgress: false },
+      stages: [
+        { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Plan", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "build", number: 2, label: "Build & Prove", status: "done", railState: "done", summary: "Build done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "review", number: 3, label: "Pre-PR Check", status: "next", railState: "suggested", summary: "Review", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "ship", number: 4, label: "Ship", status: "pending", railState: "pending", summary: "Ship", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+      ],
+      activity: { ...currentSnap.activity, liveStageIds: [], liveAgentsByStage: {}, agentsWorkingCount: 0 },
+    };
+    await harness.advanceBy(2000);
+    assert.equal(isExpanded("plan"), false);
+    assert.equal(isExpanded("build"), false, "Finished Stage 2 must auto-collapse even after earlier manual clicks");
+    assert.equal(isExpanded("review"), true, "Newly suggested Stage 3 must auto-expand");
+    assert.equal(isExpanded("ship"), false);
+
+    currentSnap = {
+      ...currentSnap,
+      etag: "etag-acc-gate",
+      nextAction: { stageId: "ship", command: "/astack-mode open the pr", inProgress: false },
+      stages: [
+        { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Plan", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "build", number: 2, label: "Build & Prove", status: "done", railState: "done", summary: "Build done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "review", number: 3, label: "Pre-PR Check", status: "waiting_gate", railState: "yourturn", summary: "Inspect dossier", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "ship", number: 4, label: "Ship", status: "pending", railState: "pending", summary: "Ship", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+      ],
+    };
+    await harness.advanceBy(2000);
+    assert.equal(isExpanded("review"), true);
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "none");
+    assert.equal(soundPlays, 0);
+    assert.equal(dispatchedNotes.length, 0);
+
+    currentSnap = {
+      ...currentSnap,
+      etag: "etag-acc-done",
+      doneCount: 4,
+      nextAction: null,
+      stages: [
+        { id: "plan", number: 1, label: "Investigate & Plan", status: "done", railState: "done", summary: "Plan", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "build", number: 2, label: "Build & Prove", status: "done", railState: "done", summary: "Build done", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "review", number: 3, label: "Pre-PR Check", status: "done", railState: "done", summary: "Passed", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "ship", number: 4, label: "Ship", status: "done", railState: "done", summary: "PR #99 merged", collapsedSummary: "PR #99 merged.", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+      ],
+    };
+    await harness.advanceBy(2000);
+    for (const id of ["plan", "build", "review", "ship"]) {
+      assert.equal(isExpanded(id), false, `Stage ${id} must auto-collapse when workflow finishes`);
+    }
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "done");
+    const doneFrame = harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame");
+    assert.ok(doneFrame?.classList.contains("is-complete"));
+    assert.equal(soundPlays, 1);
+    assert.equal(dispatchedNotes.length, 1);
+    assert.match(dispatchedNotes[0].title, /✅/);
+    assert.match(dispatchedNotes[0].body, /PR #99 merged/);
+
+    findByClass(harness.byId.get("timeline").findByTestId("timeline-step-ship"), "step-btn").click();
+    assert.equal(isExpanded("ship"), true);
+    currentSnap = { ...currentSnap, etag: "etag-acc-done-2" };
+    await harness.advanceBy(4600);
+    assert.equal(isExpanded("ship"), true, "Manually opened finished stage must stay open across polls");
+    assert.equal(harness.byId.get("timeline-view").dataset.halo, "none");
+    assert.equal(harness.byId.get("beast-glow-slot").children.length, 0);
+    assert.equal(soundPlays, 1);
+    assert.equal(dispatchedNotes.length, 1);
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("app.js prioritizes furthest active running stage for banner and auto-expand and avoids Queued badge when earlier stage is done", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-focus-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  try {
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    const catalogJs = await (await fetch(`${srv.url}catalog.js`)).text();
+    let currentSnap = makeFakeSnapshot("etag-focus-1");
+    currentSnap.stages = [
+      {
+        id: "plan",
+        number: 1,
+        label: "Investigate & Plan",
+        status: "done",
+        railState: "running",
+        summary: "Investigate root cause or draft a plan before editing code.",
+        collapsedSummary: "Plan completed · 1 subagent",
+        detail: "Plan approved and execution started.",
+        artifacts: [],
+        commands: [],
+        autoSubCommands: [],
+        moreCommands: [],
+      },
+      {
+        id: "build",
+        number: 2,
+        label: "Build & Prove",
+        status: "active",
+        railState: "running",
+        summary: "Implement, clean the diff, and prove it works.",
+        collapsedSummary: "Running build, cleanup, and verification.",
+        detail: "Edits recorded. Run verification on HEAD.",
+        artifacts: [],
+        commands: [],
+        autoSubCommands: [],
+        moreCommands: [],
+      },
+      currentSnap.stages[2],
+      currentSnap.stages[3],
+    ];
+    currentSnap.activity.liveStageIds = ["plan", "build"];
+    currentSnap.activity.liveAgentsByStage = { plan: 1, build: 1 };
+
+    const harness = createAppJsTestHarness({
+      appJs,
+      catalogJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => currentSnap,
+      }),
+    });
+
+    await harness.advanceBy(100);
+
+    const banner = harness.byId.get("status-banner");
+    assert.match(banner.textContent, /Build & Prove/);
+    assert.doesNotMatch(banner.textContent, /Investigate & Plan/);
+
+    const timelineEl = harness.byId.get("timeline");
+    const planStep = timelineEl.findByTestId("timeline-step-plan");
+    const buildStep = timelineEl.findByTestId("timeline-step-build");
+    const findFirstByClass = (node, cls) => {
+      if (!node) return null;
+      if (String(node.className || "").split(/\s+/).includes(cls)) return node;
+      for (const ch of node.children || []) {
+        const hit = findFirstByClass(ch, cls);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    assert.equal(findFirstByClass(planStep, "step-btn")?.getAttribute("aria-expanded"), "false");
+    assert.equal(findFirstByClass(buildStep, "step-btn")?.getAttribute("aria-expanded"), "true");
+
+    currentSnap = {
+      ...makeFakeSnapshot("etag-focus-2"),
+      stages: [
+        {
+          ...currentSnap.stages[0],
+          status: "done",
+          railState: "running",
+        },
+        {
+          id: "build",
+          number: 2,
+          label: "Build & Prove",
+          status: "active",
+          railState: "queued",
+          summary: "Implement, clean the diff, and prove it works.",
+          collapsedSummary: "Edits & clean done · Still needed: verify on HEAD.",
+          detail: "Edits are cleaned. Still needed: run tests, lint, or live verification on HEAD.",
+          subChecks: [
+            { id: "edits", label: "edits", status: "done" },
+            { id: "clean", label: "clean", status: "done" },
+            { id: "verify", label: "verify", status: "pending" },
+          ],
+          artifacts: [],
+          commands: [],
+          autoSubCommands: [],
+          moreCommands: [],
+        },
+        currentSnap.stages[2],
+        currentSnap.stages[3],
+      ],
+      activity: {
+        ...currentSnap.activity,
+        liveStageIds: ["plan"],
+        liveAgentsByStage: { plan: 1, build: 0 },
+      },
+    };
+    await harness.advanceBy(2000);
+
+    const buildStep2 = harness.byId.get("timeline").findByTestId("timeline-step-build");
+    const buildBadge = findFirstByClass(buildStep2, "status-text");
+    assert.equal(buildBadge?.textContent, "Verify left");
+
+    currentSnap = {
+      ...makeFakeSnapshot("etag-focus-3"),
+      trust: { scopeKind: "enrolled_repo", enrolled: true, beastOn: true, categories: [] },
+      stages: [
+        {
+          ...currentSnap.stages[0],
+          status: "done",
+          railState: "running",
+        },
+        {
+          id: "build",
+          number: 2,
+          label: "Build & Prove",
+          status: "active",
+          railState: "running",
+          summary: "Implement, clean the diff, and prove it works.",
+          collapsedSummary: "Running build, cleanup, and verification.",
+          detail: "Edits recorded. Run verification on HEAD.",
+          artifacts: [],
+          commands: [],
+          autoSubCommands: [],
+          moreCommands: [],
+        },
+        currentSnap.stages[2],
+        currentSnap.stages[3],
+      ],
+      activity: {
+        ...currentSnap.activity,
+        liveStageIds: ["plan", "build"],
+        liveAgentsByStage: { plan: 1, build: 1 },
+      },
+    };
+    await harness.advanceBy(2000);
+
+    const autopilotBanner = harness.byId.get("status-banner");
+    assert.equal(autopilotBanner.dataset.testid, "beast-autopilot-card");
+    assert.match(autopilotBanner.textContent, /Build & Prove/);
+    assert.doesNotMatch(autopilotBanner.textContent, /Investigate & Plan/);
+    const progBar = findFirstByClass(autopilotBanner, "beast-prog-bar");
+    assert.match(progBar?.getAttribute("aria-label") || "", /^Step 2 of 4 running/);
+    const reviewStep3 = harness.byId.get("timeline").findByTestId("timeline-step-review");
+    assert.match(findFirstByClass(reviewStep3, "beast-stage-pill")?.textContent || "", /Auto · next/);
+    harness.byId.get("focus-strip").findByTestId("open-delegate-guide").click();
+    const guidePill = findFirstByClass(harness.byId.get("delegate-view"), "delegate-status-pill");
+    assert.equal(guidePill?.textContent, "Build & Prove running");
   } finally {
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });
