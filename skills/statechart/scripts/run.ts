@@ -8,7 +8,7 @@ import { inspect } from "node:util";
 import { boundRun, chartRun, configText } from "./backends/cfg.ts";
 import { plainText } from "./backends/plain-text.ts";
 import { readConfig } from "./frontends/config.ts";
-import { parseDot } from "./frontends/dot.ts";
+import { parseDot, splitLines } from "./frontends/dot.ts";
 import { readCounterexample, readMarks } from "./frontends/marks.ts";
 import { readMessages } from "./frontends/messages.ts";
 import { initialOnlyProperties, readChecks, readSany, readSpec } from "./frontends/spec.ts";
@@ -55,12 +55,10 @@ export function* fileLines(file: string) {
         kept = end;
         continue;
       }
-      for (const line of buf.toString("utf8", 0, cut).split("\n"))
-        yield line.endsWith("\r") ? line.slice(0, -1) : line;
+      yield* splitLines(buf.toString("utf8", 0, cut));
       kept = buf.copy(buf, 0, cut + 1, end);
     }
-    const last = buf.toString("utf8", 0, kept);
-    yield last.endsWith("\r") ? last.slice(0, -1) : last;
+    yield* splitLines(buf.toString("utf8", 0, kept));
   } finally {
     fs.closeSync(fd);
   }
@@ -70,6 +68,7 @@ const TLC_TOOL =
   "http:tla2tools[url=https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar,checksum=sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88]@1.7.4";
 const JAVA_TOOL = "java@temurin-25";
 export const PINNED_FLAGS = ["-workers", "1", "-fp", "0", "-lncheck", "final"];
+const SANY_ERRORS = /^\*\*\* ?(?:Errors|Abort messages|Parse Error)/m;
 
 type ChildResult = {
   status: number | null;
@@ -77,15 +76,6 @@ type ChildResult = {
   stderr: string;
   error: ExecFileException | undefined;
 };
-
-const activeChildren = new Set<ChildProcess>();
-process.on("exit", () => {
-  for (const child of activeChildren) {
-    try {
-      child.kill("SIGKILL");
-    } catch {}
-  }
-});
 
 function resolveSpawnTarget(file: string, args: string[]): { command: string; args: string[] } {
   if (process.platform === "win32") {
@@ -95,16 +85,17 @@ function resolveSpawnTarget(file: string, args: string[]): { command: string; ar
     if (fs.existsSync(file)) {
       try {
         const fd = fs.openSync(file, "r");
-        const buf = Buffer.alloc(128);
-        const readBytes = fs.readSync(fd, buf, 0, buf.length, 0);
-        fs.closeSync(fd);
-        const head = buf.toString("utf8", 0, readBytes).split(/\r?\n/, 1)[0];
-        if (head.startsWith("#!") && /\bnode\b/.test(head)) {
-          return { command: process.execPath, args: [...process.execArgv, file, ...args] };
+        try {
+          const buf = Buffer.alloc(128);
+          const readBytes = fs.readSync(fd, buf, 0, buf.length, 0);
+          const head = buf.toString("utf8", 0, readBytes).split(/\r?\n/, 1)[0];
+          if (head.startsWith("#!") && /\bnode\b/.test(head)) {
+            return { command: process.execPath, args: [...process.execArgv, file, ...args] };
+          }
+        } finally {
+          fs.closeSync(fd);
         }
-      } catch {
-        // Leave target as-is so spawn surfaces the OS error cleanly.
-      }
+      } catch {}
     }
   }
   return { command: file, args };
@@ -113,12 +104,11 @@ function resolveSpawnTarget(file: string, args: string[]): { command: string; ar
 const runChild = (file: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) =>
   new Promise<ChildResult>((resolve) => {
     const target = resolveSpawnTarget(file, args);
-    const child = execFile(
+    execFile(
       target.command,
       target.args,
-      { encoding: "utf8", maxBuffer: 1 << 30, ...options },
+      { encoding: "utf8", maxBuffer: 1 << 30, windowsHide: true, ...options },
       (error, stdout, stderr) => {
-        activeChildren.delete(child);
         resolve({
           status: error ? (typeof error.code === "number" ? error.code : null) : 0,
           stdout,
@@ -126,27 +116,6 @@ const runChild = (file: string, args: string[], options: { cwd: string; env: Nod
           error: typeof error?.code === "string" ? error : undefined,
         });
       },
-    );
-    activeChildren.add(child);
-  });
-
-export const killGroup = (pid: number) =>
-  new Promise((resolve) => {
-    if (process.platform === "win32") {
-      try {
-        process.kill(pid, 0);
-      } catch {
-        resolve(undefined);
-        return;
-      }
-      const killer = spawn("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
-      killer.on("error", resolve);
-      killer.on("exit", resolve);
-      return;
-    }
-    spawn("/bin/sh", ["-c", 'kill -s KILL -- "-$1"', "sh", String(pid)], { stdio: "ignore" }).on(
-      "exit",
-      resolve,
     );
   });
 
@@ -191,12 +160,10 @@ function* outputLines(output: Output) {
       rest = buf;
       continue;
     }
-    for (const line of utf8.decode(buf.subarray(0, cut)).split("\n"))
-      yield line.endsWith("\r") ? line.slice(0, -1) : line;
+    yield* splitLines(utf8.decode(buf.subarray(0, cut)));
     rest = buf.subarray(cut + 1);
   }
-  const last = utf8.decode(rest);
-  yield last.endsWith("\r") ? last.slice(0, -1) : last;
+  yield* splitLines(utf8.decode(rest));
 }
 
 const messagesOf = (output: Output): Iterable<Part> => ({
@@ -222,21 +189,22 @@ const runToFiles = (
     let child: ChildProcess;
     try {
       const target = resolveSpawnTarget(file, args);
-      child = spawn(target.command, target.args, { ...options, stdio: ["ignore", ...fds] });
-      activeChildren.add(child);
+      child = spawn(target.command, target.args, {
+        ...options,
+        stdio: ["ignore", ...fds],
+        windowsHide: true,
+      });
     } finally {
       for (const fd of fds) fs.closeSync(fd);
     }
     let error: Error | undefined;
-    const settle = (code: number | null) => {
-      activeChildren.delete(child);
+    const settle = (code: number | null) =>
       resolve({
         status: error ? null : code,
         stdout: files[0],
         output: joined(files),
         error,
       });
-    };
     child.on("error", (e) => {
       error = e;
       if (child.pid === undefined) settle(null);
@@ -283,6 +251,12 @@ const tail = (r: FileResult) => {
   return kept.join("").trim().split("\n").slice(-30).join("\n");
 };
 
+const firstLines = (text: string) => {
+  const lines = text.trim().split("\n");
+  if (lines.length > 40) lines.splice(40, Infinity, `... ${lines.length - 40} more lines`);
+  return lines.join("\n");
+};
+
 const stopOf = (r: FileResult): Stop => {
   const errors: Part[] = [];
   for (const m of r.error ? [] : messagesOf(r.output))
@@ -294,9 +268,14 @@ const stopOf = (r: FileResult): Stop => {
     )
       errors.push(m);
   if (!errors.length) return { status: r.status, message: tail(r) };
-  const lines = [...plainText(errors)].join("").trim().split("\n");
-  if (lines.length > 40) lines.splice(40, Infinity, `... ${lines.length - 40} more lines`);
-  return { status: r.status, message: lines.join("\n") };
+  return { status: r.status, message: firstLines([...plainText(errors)].join("")) };
+};
+
+const sanyErrors = (r: FileResult) => {
+  if (r.error) return undefined;
+  const text = [...plainText(messagesOf(r.output))].join("");
+  const at = text.search(SANY_ERRORS);
+  return at === -1 ? undefined : firstLines(text.slice(at));
 };
 
 const names = (rules: Rule[], kind: Rule["kind"]) => {
@@ -342,6 +321,8 @@ export async function check(specFile: string, configFile: string): Promise<Check
         [
           `-Djava.io.tmpdir=${tmp}`,
           `-DTLA-Library=${folder}`,
+          "-Dstdout.encoding=UTF-8",
+          "-Dstderr.encoding=UTF-8",
           ...jvm,
           "-cp",
           tlc.jar,
@@ -361,8 +342,21 @@ export async function check(specFile: string, configFile: string): Promise<Check
       ["-o", "-I", folder, path.resolve(specFile)],
       ["-XX:TieredStopAtLevel=1"],
     );
-    if (xml.status !== 0)
-      throw new Error(`SANY could not read ${specFile} (exit ${xml.status}):\n${tail(xml)}`);
+    if (xml.status !== 0) {
+      const errors = xml.error
+        ? undefined
+        : sanyErrors(
+            await runJava(
+              "sany-errors",
+              "tla2sany.SANY",
+              [path.resolve(specFile)],
+              ["-XX:TieredStopAtLevel=1"],
+            ),
+          );
+      throw new Error(
+        `SANY could not read ${specFile} (exit ${xml.status}):\n${errors ?? tail(xml)}`,
+      );
+    }
     const sany = readSany(fs.readFileSync(xml.stdout, "utf8"));
     const module = path.basename(specFile, ".tla");
     const spec = { ...readSpec({ module, sany, checks }), folder };

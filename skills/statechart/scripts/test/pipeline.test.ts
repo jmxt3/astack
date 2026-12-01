@@ -287,3 +287,29 @@ test("a run that does not check for deadlock never names CHECK_DEADLOCK", () => 
     assert.doesNotMatch(compile(result, noView).report, /CHECK_DEADLOCK/);
   }
 });
+
+test("a failing temporal PROPERTY with a loop emits red classDef repeats on a state node", () => {
+  const result = twoStates([]);
+  const step = result.graph.steps[0];
+  result.graph.steps.push({ from: "2", to: "2", action: "Hold" });
+  result.properties[0] = {
+    rule: { kind: "property", name: "Settles" },
+    outcome: "broken",
+    messages: [],
+    bug: {
+      start: "1",
+      path: [
+        { action: "Grow", state: "2", step },
+        { action: "Hold", state: "2", step: result.graph.steps[1] },
+      ],
+      loop: 1,
+      stutters: false,
+    },
+    initialOnly: false,
+  };
+  result.exit = 1;
+  const compiled = compile(result, noView);
+  const chart = body(compiled.files, "chart.mmd");
+  assert.match(chart, /^ {2}classDef repeats fill:#ffecee,stroke:#c81e3a,/m);
+  assert.match(chart, /^ {2}class s\d+ repeats$/m);
+});

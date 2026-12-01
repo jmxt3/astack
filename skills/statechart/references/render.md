@@ -6,9 +6,9 @@ Render each `.mmd` file that you show with the npm package `pele@1.9.0`, and giv
 
 Pele ignores Mermaid `theme` and `themeVariables`. Set its `--pele-*` CSS variables on `.pele`. https://pele.run/theming lists them. The command gives each state the color class of its group, such as `class sN teal`. It marks each bad state with `class sN breaks` or `class sN mayBreak`, each state on the shortest path to a bug with `class sN bugPath`, and each state that a PROPERTY counterexample repeats forever with `class sN repeats`. Pele puts these classes on the state's node. Color the classes with CSS.
 
-The `.mmd` file has a `classDef` line for `breaks` and for `mayBreak`, so that any Mermaid viewer shows the bug marks. It has no `classDef` for the group colors, `bugPath`, or `repeats`. Pele writes each `classDef` color as a `style` attribute on the node, and a `style` attribute wins over a normal CSS rule. So the rules for the marks below use `!important`. Without it, a dark theme keeps the light mark colors. A bug mark sets the fill and the text, and `bugPath` and `repeats` set the border. Put the mark rules after the group colors, so that a mark shows over the group color.
+The `.mmd` file has a `classDef` line for `breaks`, `mayBreak`, and `repeats`, so that any Mermaid viewer shows every non-compliant state in red (`breaks` solid red, `mayBreak` amber with a dashed red border, `repeats` red with a dashed crimson border). It has no `classDef` for the group colors or `bugPath`. Pele writes each `classDef` color as a `style` attribute on the node, and a `style` attribute wins over a normal CSS rule. So the rules for the marks below use `!important`. Without it, a dark theme keeps the light mark colors. A bug mark sets the fill and the text, and `bugPath` sets the border. Put the mark rules after the group colors, so that a mark shows over the group color.
 
-These colors are suggestions. They are the colors of the old skill. Put them in a `<style>` element at the start of each SVG. Each SVG then follows the light or dark setting of the viewer.
+These colors are suggestions. They are the colors of the old skill. Put them in a `<style>` element first inside the root `<svg>` element so the SVG is valid XML and follows the light or dark setting of the viewer.
 
 ```css
 .pele {
@@ -37,8 +37,9 @@ These colors are suggestions. They are the colors of the old skill. Put them in 
 }
 .pele .mayBreak rect {
   fill: #fff3e6 !important;
-  stroke: #e8730c !important;
+  stroke: #e72e3b !important;
   stroke-width: 2.5px !important;
+  stroke-dasharray: 6 3;
 }
 .pele .mayBreak text {
   fill: #b85a06 !important;
@@ -48,9 +49,13 @@ These colors are suggestions. They are the colors of the old skill. Put them in 
   stroke-width: 2.5px !important;
 }
 .pele .repeats rect {
-  stroke: #9b35d6 !important;
+  fill: #ffecee !important;
+  stroke: #c81e3a !important;
   stroke-width: 2.5px !important;
   stroke-dasharray: 6 3;
+}
+.pele .repeats text {
+  fill: #9f1239 !important;
 }
 @media (prefers-color-scheme: dark) {
   .pele {
@@ -78,7 +83,7 @@ These colors are suggestions. They are the colors of the old skill. Put them in 
   }
   .pele .mayBreak rect {
     fill: #2e2619 !important;
-    stroke: #d0700f !important;
+    stroke: #e72e3b !important;
   }
   .pele .mayBreak text {
     fill: #ffa257 !important;
@@ -87,7 +92,11 @@ These colors are suggestions. They are the colors of the old skill. Put them in 
     stroke: #116dd2 !important;
   }
   .pele .repeats rect {
-    stroke: #9a3fcf !important;
+    fill: #2e2021 !important;
+    stroke: #cf2b35 !important;
+  }
+  .pele .repeats text {
+    fill: #ff6463 !important;
   }
 }
 ```

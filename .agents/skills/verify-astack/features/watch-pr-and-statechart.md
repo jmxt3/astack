@@ -11,7 +11,7 @@ AStack runs its TypeScript helper CLIs (`watch-pr` and `statechart`) and zero-Ja
   - `verify-earned-trust-formal` (`.agents/skills/verify-earned-trust-formal/scripts/verify-trust.ts`)
   - `verify-risk-mitigation-formal` (`.agents/skills/verify-risk-mitigation-formal/scripts/verify-risk.ts`)
 - TypeScript ESM module test loader in `skills/statechart/scripts/test/pipeline.test.ts` using `node:module` `register()` + `MessageChannel` (compatible with Node `22.6` through `22.18+`)
-- Windows `npm.cmd` invocation support in `skills/statechart/scripts/test/render.test.ts` testing 74 Mermaid and Pele 1.9.0 chart rendering cases
+- Windows `npm.cmd` invocation support in `skills/statechart/scripts/test/render.test.ts` testing 75 Mermaid and Pele 1.9.0 chart rendering cases
 
 ## How to get to it (user POV)
 
@@ -34,11 +34,11 @@ Preconditions: `$ScratchDir` and `$EvidenceDir` exist from `Launch`; Node `>= 22
 
 - **`watch-pr.mjs` help, flag validation, and TypeScript unit suite (`60` tests)**: Run `node skills/astack-mode/scripts/watch-pr/watch-pr.mjs --help`, `node skills/astack-mode/scripts/watch-pr/watch-pr.mjs --category bogus` (expect exit `64`), and `node --run test:watch-pr`. Expect exit `0` on `--help` (`Usage: watch-pr [options]`, documenting `--record-outcome`) and all `60` subtests passing (`fail=0`); save outputs to `$EvidenceDir/watch-pr-proof.txt`. (Report live `--pr <num>` GitHub API polling `verified-unreachable` when offline or unauthenticated.)
 - **Zero-Java formal verifiers (`verify-policy.ts`, `verify-trust.ts`, `verify-risk.ts`)**: Run all three formal verifiers with `--json --emit-mermaid` writing `.mmd` outputs into `$EvidenceDir`. Expect exit `0`, `"ok": true`, `"findings": []`, and non-empty `stateDiagram-v2` files; save JSON reports to `$EvidenceDir/formal-verifiers.json`.
-- **`statechart.mjs` help, unknown-option exit `2`, and TypeScript test suite (`67` non-TLC tests)**:
+- **`statechart.mjs` help, unknown-option exit `2`, and TypeScript test suite (`72` non-TLC tests)**:
   1. Run `node skills/statechart/scripts/statechart.mjs --help` and `-h` (expect exit `0` and `Usage: statechart SPEC.tla ...`).
   2. Run `node skills/statechart/scripts/statechart.mjs --bogus` (expect exit `2` and `Unknown option '--bogus'`).
-  3. Run `node --run test:statechart`. Expect exit `0` (`67` passing tests; `live TLC` test skips cleanly unless `TLA2TOOLS` + Java are configured). Save output to `$EvidenceDir/statechart-proof.txt`.
-- **Statechart Mermaid/Pele corpus rendering (`render.test.ts`, `74` tests)**: Run `node --experimental-strip-types --disable-warning=ExperimentalWarning --test skills/statechart/scripts/test/render.test.ts` (creates/uses `~/.cache/statechart` Pele/Mermaid jsdom harnesses, invoking `cmd.exe /d /s /c npm.cmd` on Windows). Expect `74` passing tests (`fail=0`, `skipped=0`); save output to `$EvidenceDir/statechart-render-proof.txt`.
+  3. Run `node --run test:statechart`. Expect exit `0` (`72` passing tests; `live TLC` test skips cleanly unless `TLA2TOOLS` + Java are configured). Save output to `$EvidenceDir/statechart-proof.txt`.
+- **Statechart Mermaid/Pele corpus rendering (`render.test.ts`, `75` tests)**: Run `node --experimental-strip-types --disable-warning=ExperimentalWarning --test skills/statechart/scripts/test/render.test.ts` (creates/uses `~/.cache/statechart` Pele/Mermaid jsdom harnesses, invoking `cmd.exe /d /s /c npm.cmd` on Windows). Expect `75` passing tests (`fail=0`, `skipped=0`); save output to `$EvidenceDir/statechart-render-proof.txt`.
 
 ## Gotchas
 
