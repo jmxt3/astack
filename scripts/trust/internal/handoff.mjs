@@ -10,6 +10,7 @@ import {
 import {
   classifyCommandCategory,
   computeFreshness,
+  findLatestFreshProveTestReceipt,
   readEvidenceSnapshot,
   readHeadShaFast,
   readMergedReceipts,
@@ -26,6 +27,7 @@ import {
   collectLeafSegments,
   evaluateDecisionTable,
   extractCommandSubstitutions,
+  isTestFilePath,
   loadBoundaries,
   loadRiskPolicy,
   resolveEnrolledWorkspaceScope,
@@ -871,9 +873,6 @@ export function isProtectedTrustShellCommand(command, options = {}, _depth = 0) 
   return false;
 }
 
-const LOAD_BEARING_TEST_PATH_RE =
-  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$|_test\.py$/i;
-
 const PURE_VERIFY_NAV_VERBS = new Set(["cd", "set-location", "sl", "pushd", "true"]);
 
 function isPureVerificationCommand(command) {
@@ -898,62 +897,62 @@ function isPureVerificationCommand(command) {
   return hasVerifyLeaf;
 }
 
-function findLatestFreshProveTestReceipt(receipts = [], headSha = null, priorEvidence = null) {
-  for (let i = receipts.length - 1; i >= 0; i--) {
-    const r = receipts[i];
-    if (r?.kind !== "prove_test") continue;
-    if (headSha) {
-      const exact = r.headSha === headSha;
-      const rebase =
-        priorEvidence?.freshness === "fresh_rebase_patch_id" &&
-        Boolean(priorEvidence?.headSha) &&
-        r.headSha === priorEvidence.headSha;
-      if (!exact && !rebase) continue;
-    }
-    if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) {
-      continue;
-    }
-    return r;
+function parseEnvNonNegativeInt(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
+function resolveUnattended(options = {}, { headless = false, trust = null } = {}) {
+  if (typeof options.unattended === "boolean") return options.unattended;
+  return Boolean(headless || trust?.beastOn || process.env.ASTACK_UNATTENDED === "1");
+}
+
+function resolvePendingHumanReviews(options = {}) {
+  if (typeof options.pendingHumanReviews === "number" && Number.isFinite(options.pendingHumanReviews)) {
+    return options.pendingHumanReviews;
   }
-  return null;
+  return parseEnvNonNegativeInt(process.env.ASTACK_PENDING_REVIEWS);
 }
 
 function readAxisDocs(trustDir, evidence) {
-  let critique = evidence?.critic?.attached ? evidence.critic : null;
-  let securityFindings = evidence?.security?.attached ? evidence.security : null;
+  let critique = null;
+  let securityFindings = null;
   if (trustDir) {
-    if (!critique) {
-      const critPath = path.join(trustDir, "critique.json");
-      if (fs.existsSync(critPath)) {
-        try {
-          critique = JSON.parse(fs.readFileSync(critPath, "utf8"));
-        } catch {
-          critique = {
-            attached: true,
-            stale: true,
-            position: "oppose",
-            strongestObjection: "Malformed critique.json in trustDir",
-            headSha: null,
-          };
-        }
+    const critPath = path.join(trustDir, "critique.json");
+    if (fs.existsSync(critPath)) {
+      try {
+        critique = JSON.parse(fs.readFileSync(critPath, "utf8"));
+      } catch {
+        critique = {
+          attached: true,
+          stale: true,
+          position: "oppose",
+          strongestObjection: "Malformed critique.json in trustDir",
+          headSha: null,
+        };
       }
     }
-    if (!securityFindings) {
-      const secPath = path.join(trustDir, "security-findings.json");
-      if (fs.existsSync(secPath)) {
-        try {
-          securityFindings = JSON.parse(fs.readFileSync(secPath, "utf8"));
-        } catch {
-          securityFindings = {
-            attached: true,
-            stale: true,
-            verdict: "FAIL",
-            importantCount: 1,
-            headSha: null,
-          };
-        }
+    const secPath = path.join(trustDir, "security-findings.json");
+    if (fs.existsSync(secPath)) {
+      try {
+        securityFindings = JSON.parse(fs.readFileSync(secPath, "utf8"));
+      } catch {
+        securityFindings = {
+          attached: true,
+          stale: true,
+          verdict: "FAIL",
+          importantCount: 1,
+          headSha: null,
+        };
       }
     }
+  }
+  if (!critique && evidence?.critic?.attached) {
+    critique = evidence.critic;
+  }
+  if (!securityFindings && evidence?.security?.attached) {
+    securityFindings = evidence.security;
   }
   return { critique, securityFindings };
 }
@@ -1033,6 +1032,8 @@ function synthesizeSessionAssessment({
     receipts,
     intent,
     critique,
+    securityFindings,
+    priorEvidence: evidence,
     unattended,
     pendingHumanReviews,
     action,
@@ -1103,8 +1104,10 @@ function resolveEvidenceOrSessionAssessment({
         },
       ];
     }
-    const latestProve = findLatestFreshProveTestReceipt(receipts, headSha, evidence);
-    if (latestProve?.status === "FAILED" && !(base.signals ?? []).some((s) => s.id === "prove_test_failed")) {
+    const latestProve = findLatestFreshProveTestReceipt(receipts, { headSha, priorEvidence: evidence });
+    if (latestProve?.status === "PROVEN") {
+      base.signals = (base.signals ?? []).filter((s) => s.id !== "prove_test_failed");
+    } else if (latestProve?.status === "FAILED" && !(base.signals ?? []).some((s) => s.id === "prove_test_failed")) {
       base.signals = [
         ...(base.signals ?? []),
         {
@@ -1115,16 +1118,44 @@ function resolveEvidenceOrSessionAssessment({
         },
       ];
     }
-    if (critique?.position === "oppose" && !(base.signals ?? []).some((s) => s.id === "critic_opposed")) {
-      base.signals = [
-        ...(base.signals ?? []),
-        {
-          id: "critic_opposed",
-          severity: 3,
-          weight: policy?.risk?.weights?.critic_opposed ?? 0.65,
-          evidence: `design-critic oppose: ${String(critique.strongestObjection ?? "structural objection").slice(0, 140)}`,
-        },
-      ];
+    const matchesActiveHead = (docHeadSha) =>
+      !headSha ||
+      docHeadSha === headSha ||
+      (evidence?.freshness === "fresh_rebase_patch_id" &&
+        Boolean(evidence?.headSha) &&
+        docHeadSha === evidence.headSha);
+    if (critique && matchesActiveHead(critique.headSha)) {
+      if (critique.position !== "oppose") {
+        base.signals = (base.signals ?? []).filter((s) => s.id !== "critic_opposed");
+      } else if (!(base.signals ?? []).some((s) => s.id === "critic_opposed")) {
+        base.signals = [
+          ...(base.signals ?? []),
+          {
+            id: "critic_opposed",
+            severity: 3,
+            weight: policy?.risk?.weights?.critic_opposed ?? 0.65,
+            evidence: `design-critic oppose: ${String(critique.strongestObjection ?? "structural objection").slice(0, 140)}`,
+          },
+        ];
+      }
+    }
+    if (securityFindings && matchesActiveHead(securityFindings.headSha)) {
+      if (securityFindings.verdict !== "FAIL" && countSecurityImportant(securityFindings) === 0) {
+        base.signals = (base.signals ?? []).filter((s) => s.id !== "security_failed");
+      } else if (!(base.signals ?? []).some((s) => s.id === "security_failed")) {
+        const firstImp = Array.isArray(securityFindings.findings)
+          ? securityFindings.findings.find((f) => f?.severity === "important")
+          : null;
+        base.signals = [
+          ...(base.signals ?? []),
+          {
+            id: "security_failed",
+            severity: 3,
+            weight: policy?.risk?.weights?.security_failed ?? 0.7,
+            evidence: `security-auditor ${securityFindings.verdict ?? "FAIL"}: ${String(firstImp?.summary ?? securityFindings.summary ?? "important security finding").slice(0, 140)}`,
+          },
+        ];
+      }
     }
     if (intent && changedFiles.length > 0 && !evaluateIntentScope(intent, changedFiles).inScope) {
       if (!(base.signals ?? []).some((s) => s.id === "scope_drift")) {
@@ -1311,11 +1342,8 @@ export function evaluateTrustGate(event, options = {}) {
         ? options.intent
         : readIntentCard(trustDir, event.conversationId || "default");
     const headless = options.headless ?? isHeadless();
-    const unattended = Boolean(options.unattended);
-    const pendingHumanReviews =
-      typeof options.pendingHumanReviews === "number" && Number.isFinite(options.pendingHumanReviews)
-        ? options.pendingHumanReviews
-        : null;
+    const unattended = resolveUnattended(options, { headless, trust });
+    const pendingHumanReviews = resolvePendingHumanReviews(options);
 
     if (policy?.factory?.enabled) {
       const maxPending = Number(policy.factory.maxPendingHumanReviews ?? 3);
@@ -1337,7 +1365,7 @@ export function evaluateTrustGate(event, options = {}) {
       ) {
         const absTarget = path.resolve(scope.repoRoot, event.filePath);
         const relTarget = path.relative(path.resolve(scope.repoRoot), absTarget).split(path.sep).join("/");
-        if (fs.existsSync(absTarget) && LOAD_BEARING_TEST_PATH_RE.test(relTarget)) {
+        if (fs.existsSync(absTarget) && isTestFilePath(relTarget)) {
           return {
             decision: headless ? "deny" : "force_ask",
             reason: `TESTS_ARE_LOAD_BEARING: modifying pre-existing test file ${relTarget} in an unattended factory run requires human approval.`,
@@ -1559,20 +1587,28 @@ export function evaluateStageHandoff(event, options = {}) {
     if (escalated) return { decision: "allow" };
     if (evidence?.assertionDelta?.flagged) return { decision: "allow" };
     if (detectSessionTestRegression(receipts).regressed) return { decision: "allow" };
-    const latestProve = findLatestFreshProveTestReceipt(receipts, headSha, evidence);
+    const latestProve = findLatestFreshProveTestReceipt(receipts, { headSha, priorEvidence: evidence });
     if (latestProve?.status === "FAILED") return { decision: "allow" };
-    if (evidence?.proveTest?.attached && (evidence.proveTest.status === "FAILED" || evidence.proveTest.stale)) {
+    if (!latestProve && evidence?.proveTest?.attached && (evidence.proveTest.status === "FAILED" || evidence.proveTest.stale)) {
       return { decision: "allow" };
     }
+    const isAxisDocStale = (doc) =>
+      Boolean(doc?.stale) ||
+      Boolean(
+        headSha &&
+          doc?.headSha &&
+          doc.headSha !== headSha &&
+          !(evidence?.freshness === "fresh_rebase_patch_id" && evidence?.headSha && doc.headSha === evidence.headSha),
+      );
     const axisDocs = readAxisDocs(trustDir, evidence);
-    if (axisDocs.critique && (axisDocs.critique.position === "oppose" || axisDocs.critique.stale)) {
+    if (axisDocs.critique && (axisDocs.critique.position === "oppose" || isAxisDocStale(axisDocs.critique))) {
       return { decision: "allow" };
     }
     if (
       axisDocs.securityFindings &&
       (axisDocs.securityFindings.verdict === "FAIL" ||
         countSecurityImportant(axisDocs.securityFindings) > 0 ||
-        axisDocs.securityFindings.stale)
+        isAxisDocStale(axisDocs.securityFindings))
     ) {
       return { decision: "allow" };
     }
@@ -1585,6 +1621,9 @@ export function evaluateStageHandoff(event, options = {}) {
     const freshness = computeFreshness({ receipts, headSha, priorEvidence: evidence });
     const fresh = freshness === "fresh" || freshness === "fresh_rebase_patch_id";
     const verifiedPass = hasFreshVerifierPass({ receipts, evidence, headSha });
+    const headless = options.headless ?? isHeadless();
+    const unattended = resolveUnattended(options, { headless, trust });
+    const pendingHumanReviews = resolvePendingHumanReviews(options);
 
     const riskAssessment = resolveEvidenceOrSessionAssessment({
       action: fresh && verifiedPass ? "merge" : "open_pr",
@@ -1595,6 +1634,8 @@ export function evaluateStageHandoff(event, options = {}) {
       headSha,
       changedFiles,
       requireChanges: true,
+      unattended,
+      pendingHumanReviews,
       trustDir,
     });
     if (riskAssessment?.residual === "blocked") {

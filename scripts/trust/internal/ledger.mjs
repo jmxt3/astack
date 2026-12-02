@@ -805,6 +805,34 @@ export function computeFreshness({
 }
 
 /**
+ * Returns the latest `prove_test` receipt matching `headSha` (or valid rebase patch-id)
+ * with no newer `file_write` receipt invalidating it, or `null` when none exists.
+ */
+export function findLatestFreshProveTestReceipt(
+  receipts = [],
+  { headSha = null, priorEvidence = null } = {},
+) {
+  if (!Array.isArray(receipts) || receipts.length === 0) return null;
+  for (let i = receipts.length - 1; i >= 0; i--) {
+    const r = receipts[i];
+    if (r?.kind !== "prove_test") continue;
+    if (headSha) {
+      const exact = r.headSha === headSha;
+      const rebase =
+        priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+        Boolean(priorEvidence?.headSha) &&
+        r.headSha === priorEvidence.headSha;
+      if (!exact && !rebase) continue;
+    }
+    if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) {
+      continue;
+    }
+    return r;
+  }
+  return null;
+}
+
+/**
  * Computes the remediation round state machine (`open -> fixing -> escalated | verified`).
  */
 export function evaluateRoundState({

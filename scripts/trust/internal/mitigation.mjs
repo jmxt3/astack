@@ -1,4 +1,4 @@
-import { extractCliPrActions } from "./ledger.mjs";
+import { extractCliPrActions, findLatestFreshProveTestReceipt } from "./ledger.mjs";
 import {
   collectDualViewLeafSegments,
   collectLeafSegments,
@@ -96,7 +96,7 @@ export const MITIGATION_TABLE = {
     id: "security_cleared",
     label: "Security auditor PASS with 0 important findings on HEAD",
     factor: 0.45,
-    signals: ["cross_zone_import", "dependency_changed", "public_surface_changed"],
+    signals: ["cross_zone_import", "dependency_changed", "public_surface_changed", "security_failed"],
   },
   rollback_receipt: {
     id: "rollback_receipt",
@@ -384,22 +384,9 @@ function checkMitigationSatisfied(
     return null;
   }
   if (id === "prove_test_proven") {
-    for (let i = receipts.length - 1; i >= 0; i--) {
-      const r = receipts[i];
-      if (r?.kind !== "prove_test") continue;
-      if (headSha) {
-        const matchesExact = r.headSha === headSha;
-        const matchesRebase =
-          priorEvidence?.freshness === "fresh_rebase_patch_id" &&
-          Boolean(priorEvidence?.headSha) &&
-          r.headSha === priorEvidence.headSha;
-        if (!matchesExact && !matchesRebase) continue;
-      }
-      if (hasNewerCodeWrite(receipts, r.ts)) continue;
-      if (r.ok && r.status === "PROVEN") {
-        return { id, receiptSummary: r.summary, headSha: r.headSha ?? headSha };
-      }
-      return null;
+    const r = findLatestFreshProveTestReceipt(receipts, { headSha, priorEvidence });
+    if (r?.ok && r.status === "PROVEN") {
+      return { id, receiptSummary: r.summary, headSha: r.headSha ?? headSha };
     }
     return null;
   }
@@ -493,6 +480,7 @@ export function resolveResidual(assessment, receipts = [], options = {}) {
     else if (sig.id === "cross_zone_import") requiredSet.add("arch_audit_clean");
     else if (sig.id === "prove_test_failed") requiredSet.add("prove_test_proven");
     else if (sig.id === "critic_opposed") requiredSet.add("critic_cleared");
+    else if (sig.id === "security_failed") requiredSet.add("security_cleared");
   }
   const effectiveCritique = critique ?? (priorEvidence?.critic?.attached ? priorEvidence.critic : null);
   const effectiveSecurity = securityFindings ?? (priorEvidence?.security?.attached ? priorEvidence.security : null);

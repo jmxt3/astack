@@ -1449,6 +1449,21 @@ test("validateCritiqueDocument and multi-axis compilePrDossier / buildDossierVie
       securityFindingsDoc: staleCleanAxes.securityFindingsDoc,
     });
     assert.equal(staleCleanVm.decision.mode, "stale_evidence");
+
+    recordReceipt(
+      { kind: "tool-write", workspaceDir: repo, filePath: "README.md", chunks: ["v3"] },
+      { trustDir, headSha: headSha2, now: new Date(Date.now() + 8000).toISOString() },
+    );
+    const invalidatedProve = compilePrDossier({
+      cwd: repo,
+      baseRef: "main",
+      artifactDir,
+      findingsPath,
+      critiquePath,
+      securityFindingsPath: securityPath,
+    });
+    assert.equal(invalidatedProve.evidence.proveTest.attached, true);
+    assert.equal(invalidatedProve.evidence.proveTest.stale, true);
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(artifactDir, { recursive: true, force: true });

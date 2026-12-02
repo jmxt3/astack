@@ -1,9 +1,11 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
   computeFreshness,
   evaluateRoundState,
+  findLatestFreshProveTestReceipt,
   readEvidenceSnapshot,
   readHeadShaFast,
   readMergedReceipts,
@@ -781,6 +783,7 @@ export function compilePrDossier({
   critiquePath = null,
   securityFindingsPath = null,
   pendingHumanReviews = null,
+  unattended = undefined,
   screenshots = [],
   outPath = null,
   format = "antigravity",
@@ -1078,17 +1081,20 @@ export function compilePrDossier({
           (freshness === "fresh_rebase_patch_id" && priorEvidence?.headSha === docHead)),
     );
 
-  let latestProveTestReceipt = null;
+  let rawLatestProveTest = null;
   for (let i = receipts.length - 1; i >= 0; i--) {
     if (receipts[i]?.kind === "prove_test") {
-      latestProveTestReceipt = receipts[i];
+      rawLatestProveTest = receipts[i];
       break;
     }
   }
-  const proveTestMatchesHead = latestProveTestReceipt
-    ? isHeadMatch(latestProveTestReceipt.headSha)
-    : false;
-  const proveTestStale = Boolean(latestProveTestReceipt && !proveTestMatchesHead);
+  const rebaseAwarePrior = priorEvidence ? { ...priorEvidence, freshness } : null;
+  const freshProveTest = findLatestFreshProveTestReceipt(receipts, {
+    headSha,
+    priorEvidence: rebaseAwarePrior,
+  });
+  const latestProveTestReceipt = freshProveTest ?? rawLatestProveTest;
+  const proveTestStale = Boolean(latestProveTestReceipt && !freshProveTest);
   const proveTest = latestProveTestReceipt
     ? {
         attached: true,
@@ -1172,19 +1178,26 @@ export function compilePrDossier({
         totalFindings: 0,
       };
 
+  const resolvedPendingHumanReviews =
+    typeof pendingHumanReviews === "number" && Number.isFinite(pendingHumanReviews)
+      ? pendingHumanReviews
+      : typeof process.env.ASTACK_PENDING_REVIEWS === "string" &&
+          process.env.ASTACK_PENDING_REVIEWS.trim() &&
+          Number.isInteger(Number(process.env.ASTACK_PENDING_REVIEWS)) &&
+          Number(process.env.ASTACK_PENDING_REVIEWS) >= 0
+        ? Number(process.env.ASTACK_PENDING_REVIEWS)
+        : null;
+  const resolvedUnattended =
+    typeof unattended === "boolean" ? unattended : Boolean(process.env.ASTACK_UNATTENDED === "1");
   const maxPendingHumanReviews = Number(policy?.factory?.maxPendingHumanReviews ?? 3);
   const backPressure = {
     factoryEnabled: Boolean(policy?.factory?.enabled),
-    pendingHumanReviews:
-      typeof pendingHumanReviews === "number" && Number.isFinite(pendingHumanReviews)
-        ? pendingHumanReviews
-        : null,
+    pendingHumanReviews: resolvedPendingHumanReviews,
     maxPendingHumanReviews,
     queueFull: Boolean(
       policy?.factory?.enabled &&
-        typeof pendingHumanReviews === "number" &&
-        Number.isFinite(pendingHumanReviews) &&
-        pendingHumanReviews >= maxPendingHumanReviews,
+        resolvedPendingHumanReviews !== null &&
+        resolvedPendingHumanReviews >= maxPendingHumanReviews,
     ),
   };
 
@@ -1197,6 +1210,9 @@ export function compilePrDossier({
     boundaries,
     intent: intentCard,
     critique: critiqueDoc && !criticStale ? critiqueDoc : null,
+    securityFindings: securityFindingsDoc && !securityStale ? securityFindingsDoc : null,
+    priorEvidence: rebaseAwarePrior,
+    unattended: resolvedUnattended,
     pendingHumanReviews: backPressure.pendingHumanReviews,
     action: isFresh && hasFreshVerifierPass ? "merge" : "open_pr",
     headSha,
@@ -1426,6 +1442,7 @@ const DEFECT_SIGNAL_IDS = new Set([
   "cross_zone_import",
   "prove_test_failed",
   "critic_opposed",
+  "security_failed",
 ]);
 const GATE_SIGNAL_IDS = new Set(["touches_governance"]);
 
@@ -2135,5 +2152,74 @@ export function buildDossierViewModel({
       needsRerun: anyAxisStale || !isFresh,
       rollbackCommand: rollbackPlan,
     },
+  };
+}
+
+function toDossierFileUrl(absPath, line = 1) {
+  const numericLine = Number(line);
+  const safeLine = Number.isInteger(numericLine) && numericLine >= 1 ? numericLine : 1;
+  return `${pathToFileURL(path.resolve(absPath)).href}#L${safeLine}`;
+}
+
+/**
+ * Enriches cluster/finding file links with clickable `file://` URIs and builds the dossier view model.
+ */
+export function buildEnrichedDossierViewModel({
+  workspaceDir,
+  result,
+  findingsDoc = result?.findingsDoc ?? null,
+  critiqueDoc = result?.critiqueDoc ?? null,
+  securityFindingsDoc = result?.securityFindingsDoc ?? null,
+  artifactDir = null,
+} = {}) {
+  const rootDir = path.resolve(workspaceDir || process.cwd());
+  const evidence = result?.evidence ?? {};
+  const clustersWithUris = (evidence.clusters ?? []).slice(0, 40).map((c) => ({
+    ...c,
+    fileLinks: (c.files ?? []).slice(0, 50).map((rel) => {
+      const stat = c.fileStats?.[rel] ?? {};
+      const line = c.firstLines?.[rel] ?? stat.firstLine ?? 1;
+      return {
+        path: rel,
+        line,
+        additions: Number(stat.additions ?? 0),
+        deletions: Number(stat.deletions ?? 0),
+        uri: toDossierFileUrl(path.resolve(rootDir, rel), line),
+      };
+    }),
+  }));
+  const enrichFindingsDoc = (doc) =>
+    doc
+      ? {
+          ...doc,
+          findings: Array.isArray(doc.findings)
+            ? doc.findings.slice(0, 100).map((f) => ({
+                ...f,
+                uri: f.file ? toDossierFileUrl(path.resolve(rootDir, f.file), f.line || 1) : null,
+              }))
+            : [],
+        }
+      : null;
+
+  const enrichedFindingsDoc = enrichFindingsDoc(findingsDoc);
+  const enrichedSecurityDoc = enrichFindingsDoc(securityFindingsDoc);
+  const prReviewFile = artifactDir ? path.join(artifactDir, "pr-review.md") : null;
+  const prReviewUri = prReviewFile && fs.existsSync(prReviewFile) ? toDossierFileUrl(prReviewFile, 1) : null;
+  const enrichedEvidence = { ...evidence, clusters: clustersWithUris };
+  const viewModel = buildDossierViewModel({
+    evidence: enrichedEvidence,
+    findingsDoc: enrichedFindingsDoc,
+    critiqueDoc,
+    securityFindingsDoc: enrichedSecurityDoc,
+    prReviewUri,
+  });
+
+  return {
+    evidence: enrichedEvidence,
+    findingsDoc: enrichedFindingsDoc,
+    critiqueDoc,
+    securityFindingsDoc: enrichedSecurityDoc,
+    prReviewUri,
+    viewModel,
   };
 }

@@ -200,6 +200,18 @@ export function matchesAnyGlob(relPath, globs = []) {
   return globs.some((g) => globToRegex(g).test(clean));
 }
 
+const CANONICAL_TEST_PATH_RE =
+  /(?:^|\/)(?:tests?|__tests__)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$|_test\.py$|_test\.rs$/i;
+
+/**
+ * Returns true when `relPath` identifies a test source file (excluding markdown specs and prose).
+ */
+export function isTestFilePath(relPath) {
+  const clean = String(relPath ?? "").replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  if (!clean || /\.(?:md|mdx|txt|rst)$/i.test(clean)) return false;
+  return CANONICAL_TEST_PATH_RE.test(clean);
+}
+
 function readJsonIfExists(filePath) {
   if (!fs.existsSync(filePath)) return { present: false, data: null, error: null };
   try {

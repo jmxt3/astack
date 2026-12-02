@@ -2,9 +2,11 @@ import {
   DEFAULT_RISK_POLICY,
   computeAssertionDelta,
   evaluateBoundaryViolations,
+  isTestFilePath,
   matchesAnyGlob,
   parsePorcelainPaths,
 } from "./policy.mjs";
+import { findLatestFreshProveTestReceipt } from "./ledger.mjs";
 
 export const TRUST_CATEGORIES = [
   "docs",
@@ -23,6 +25,7 @@ export const HARD_BLOCK_SIGNALS = new Set([
   "test_regression",
   "prove_test_failed",
   "critic_opposed",
+  "security_failed",
 ]);
 
 export const DEFAULT_RISK_WEIGHTS = {
@@ -32,6 +35,7 @@ export const DEFAULT_RISK_WEIGHTS = {
   test_regression: 0.65,
   prove_test_failed: 0.7,
   critic_opposed: 0.65,
+  security_failed: 0.7,
   review_queue_full: 0.55,
   scope_drift: 0.55,
   cross_zone_import: 0.45,
@@ -341,6 +345,8 @@ export function assessChange({
   boundaries = null,
   intent = null,
   critique = null,
+  securityFindings = null,
+  priorEvidence = null,
   unattended = false,
   pendingHumanReviews = null,
   action = "open_pr",
@@ -408,7 +414,7 @@ export function assessChange({
     );
   } else if (factoryEnabled && unattended && factoryCfg.testsAreLoadBearing !== false) {
     const modifiedExistingTests = [...diffFiles.values()]
-      .filter((info) => matchesAnyGlob(info.file, TEST_GLOBS) && !info.isNew && (info.removedLines.length > 0 || info.addedLines.length > 0))
+      .filter((info) => isTestFilePath(info.file) && !info.isNew && (info.removedLines.length > 0 || info.addedLines.length > 0))
       .map((info) => info.file);
     if (modifiedExistingTests.length > 0) {
       pushSignal(
@@ -420,9 +426,9 @@ export function assessChange({
   }
 
   const prodCodeFiles = files.filter(
-    (f) => CODE_FILE_RE.test(f) && !matchesAnyGlob(f, TEST_GLOBS),
+    (f) => CODE_FILE_RE.test(f) && !isTestFilePath(f),
   );
-  const touchedTestFiles = files.filter((f) => matchesAnyGlob(f, TEST_GLOBS));
+  const touchedTestFiles = files.filter((f) => isTestFilePath(f));
   const hasPassingTestReceipt = receipts.some(
     (r) =>
       r?.ok &&
@@ -537,15 +543,7 @@ export function assessChange({
     pushSignal("test_regression", 3, `previously passing test now fails: ${regressedTests[0]}`);
   }
 
-  let latestProveTest = null;
-  for (let i = receipts.length - 1; i >= 0; i--) {
-    const r = receipts[i];
-    if (r?.kind !== "prove_test") continue;
-    if (headSha && r.headSha !== headSha) continue;
-    if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) continue;
-    latestProveTest = r;
-    break;
-  }
+  const latestProveTest = findLatestFreshProveTestReceipt(receipts, { headSha, priorEvidence });
   if (latestProveTest && latestProveTest.status === "FAILED") {
     pushSignal(
       "prove_test_failed",
@@ -554,15 +552,36 @@ export function assessChange({
     );
   }
 
-  if (
-    critique &&
-    critique.position === "oppose" &&
-    (!headSha || critique.headSha === headSha)
-  ) {
+  const matchesActiveHead = (docHeadSha) =>
+    !headSha ||
+    docHeadSha === headSha ||
+    (priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+      Boolean(priorEvidence?.headSha) &&
+      docHeadSha === priorEvidence.headSha);
+
+  if (critique && critique.position === "oppose" && matchesActiveHead(critique.headSha)) {
     pushSignal(
       "critic_opposed",
       3,
       `design-critic oppose: ${String(critique.strongestObjection ?? "structural objection").slice(0, 140)}`,
+    );
+  }
+
+  const securityImportantCount = Array.isArray(securityFindings?.findings)
+    ? securityFindings.findings.filter((f) => f?.severity === "important").length
+    : Number(securityFindings?.importantCount ?? 0);
+  if (
+    securityFindings &&
+    matchesActiveHead(securityFindings.headSha) &&
+    (securityFindings.verdict === "FAIL" || securityImportantCount > 0)
+  ) {
+    const firstImp = Array.isArray(securityFindings.findings)
+      ? securityFindings.findings.find((f) => f?.severity === "important")
+      : null;
+    pushSignal(
+      "security_failed",
+      3,
+      `security-auditor ${securityFindings.verdict ?? "FAIL"}: ${String(firstImp?.summary ?? securityFindings.summary ?? "important security finding").slice(0, 140)}`,
     );
   }
 

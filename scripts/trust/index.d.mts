@@ -396,6 +396,32 @@ export function buildDossierViewModel(args: {
   readonly prReviewUri?: string | null;
 }): DossierViewModel | null;
 
+export function buildEnrichedDossierViewModel(args?: {
+  readonly workspaceDir: string;
+  readonly result?: Record<string, unknown>;
+  readonly findingsDoc?: Record<string, unknown> | null;
+  readonly critiqueDoc?: Record<string, unknown> | null;
+  readonly securityFindingsDoc?: Record<string, unknown> | null;
+  readonly artifactDir?: string | null;
+}): {
+  readonly evidence: Record<string, unknown>;
+  readonly findingsDoc: Record<string, unknown> | null;
+  readonly critiqueDoc: Record<string, unknown> | null;
+  readonly securityFindingsDoc: Record<string, unknown> | null;
+  readonly prReviewUri: string | null;
+  readonly viewModel: DossierViewModel | null;
+};
+
+export function isTestFilePath(relPath: string): boolean;
+
+export function findLatestFreshProveTestReceipt(
+  receipts?: readonly Record<string, unknown>[],
+  options?: {
+    readonly headSha?: string | null;
+    readonly priorEvidence?: Record<string, unknown> | null;
+  },
+): Record<string, unknown> | null;
+
 export type ProveTestStatus = "PROVEN" | "FAILED" | "INCONCLUSIVE" | "MISCONFIGURED";
 
 export interface ProveTestOptions {

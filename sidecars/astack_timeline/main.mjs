@@ -13,7 +13,7 @@ import {
   OUTCOME_SCORES,
   TRUST_CATEGORIES,
   applyTrustSettingsAction,
-  buildDossierViewModel,
+  buildEnrichedDossierViewModel,
   compilePrDossier,
   loadRiskPolicy,
   readHeadShaFast,
@@ -785,44 +785,16 @@ function createDossierResponder({
         artifactDir,
         writeEvidence: false,
       });
-      const clustersWithUris = (result.evidence.clusters ?? []).slice(0, 40).map((c) => ({
-        ...c,
-        fileLinks: (c.files ?? []).slice(0, 50).map((rel) => {
-          const stat = c.fileStats?.[rel] ?? {};
-          const line = c.firstLines?.[rel] ?? stat.firstLine ?? 1;
-          return {
-            path: rel,
-            line,
-            additions: Number(stat.additions ?? 0),
-            deletions: Number(stat.deletions ?? 0),
-            uri: toFileUrl(path.resolve(scope.repoRoot, rel), line),
-          };
-        }),
-      }));
-      const enrichDoc = (doc) =>
-        doc
-          ? {
-              ...doc,
-              findings: Array.isArray(doc.findings)
-                ? doc.findings.slice(0, 100).map((f) => ({
-                    ...f,
-                    uri: f.file ? toFileUrl(path.resolve(scope.repoRoot, f.file), f.line || 1) : null,
-                  }))
-                : [],
-            }
-          : null;
-      const enrichedFindingsDoc = enrichDoc(result.findingsDoc);
-      const enrichedSecurityDoc = enrichDoc(result.securityFindingsDoc);
-      const critiqueDoc = result.critiqueDoc ?? null;
-      const prReviewFile = artifactDir ? path.join(artifactDir, "pr-review.md") : null;
-      const prReviewUri = prReviewFile && fs.existsSync(prReviewFile) ? toFileUrl(prReviewFile, 1) : null;
-      const enrichedEvidence = { ...result.evidence, clusters: clustersWithUris };
-      const viewModel = buildDossierViewModel({
+      const {
         evidence: enrichedEvidence,
         findingsDoc: enrichedFindingsDoc,
         critiqueDoc,
         securityFindingsDoc: enrichedSecurityDoc,
-        prReviewUri,
+        viewModel,
+      } = buildEnrichedDossierViewModel({
+        workspaceDir: scope.repoRoot,
+        result,
+        artifactDir,
       });
       return {
         status: 200,

@@ -11,6 +11,7 @@ import {
   classifyDominantCategory,
   classifyFileCategory,
   computeNoisyOrScore,
+  evaluateStageHandoff,
   evaluateTrustGate,
   resolveResidual,
 } from "../trust/index.mjs";
@@ -518,6 +519,222 @@ test("factory policy preserves backward compatibility when disabled and enforces
       },
     );
     assert.equal(proveGate.decision, "deny");
+
+    // 1. security_failed hard-blocks open_pr and push_branch
+    const secAssess = assessChange({
+      diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1 @@\n-a\n+b\n",
+      action: "open_pr",
+      headSha: head,
+      policy: factoryPolicy,
+      securityFindings: {
+        verdict: "FAIL",
+        headSha: head,
+        summary: "SEC-001 command injection",
+        findings: [{ severity: "important", summary: "SEC-001 command injection" }],
+      },
+    });
+    assert.equal(secAssess.inherent, "critical");
+    assert.equal(secAssess.signals.some((s) => s.id === "security_failed"), true);
+    const secResidual = resolveResidual(secAssess, okReceipts, {
+      headSha: head,
+      policy: factoryPolicy,
+      securityFindings: { verdict: "FAIL", headSha: head, findings: [{ severity: "important" }] },
+    });
+    assert.equal(secResidual.residual, "blocked");
+
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 1,
+        verdict: "FAIL",
+        summary: "Critical security flaw",
+        findings: [{ id: "SEC-1", severity: "important", category: "security", file: "skills/x/SKILL.md", line: 1, claim: "c", evidence: "e", suggestedFix: "f" }],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    for (const cmd of ["gh pr create --title test --body x", "git push -u origin feat/sec"]) {
+      const blockedGate = evaluateTrustGate(
+        { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+        {
+          scope: enrolledScope,
+          policy: factoryPolicy,
+          trust: l3Trust,
+          trustDir,
+          evidence: {
+            ...baseEvidence,
+            security: { attached: true, verdict: "PASS", importantCount: 0, headSha: head, stale: false },
+          },
+          receipts: okReceipts,
+          headSha: head,
+          headless: true,
+        },
+      );
+      assert.equal(blockedGate.decision, "deny", `Expected deny for ${cmd}, got ${JSON.stringify(blockedGate)}`);
+      assert.match(blockedGate.reason, /security_failed/);
+    }
+
+    // 2. F-1: readAxisDocs prefers disk critique.json + security-findings.json over stale cached evidence.json
+    fs.writeFileSync(
+      path.join(trustDir, "critique.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 1,
+        position: "oppose",
+        strongestObjection: "Fresh disk critique opposes cached PASS",
+        assumptionsIntroduced: [],
+        maintainabilityCost: "high",
+        simplerAlternative: "simplify",
+        wouldStrangerUnderstand: false,
+        smells: [],
+      }),
+      "utf8",
+    );
+    const staleCacheShadowGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: {
+          ...baseEvidence,
+          critic: { attached: true, position: "no-objection", headSha: head, stale: false },
+          security: { attached: true, verdict: "PASS", importantCount: 0, headSha: head, stale: false },
+        },
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(staleCacheShadowGate.decision, "deny");
+
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+    fs.unlinkSync(path.join(trustDir, "critique.json"));
+
+    // 2b. Fresh disk PASS + no-objection clears stale cached security_failed/critic_opposed in evidence.riskAssessment
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 2,
+        verdict: "PASS",
+        summary: "Cleared security check on HEAD",
+        findings: [],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(trustDir, "critique.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 2,
+        position: "no-objection",
+        strongestObjection: "None",
+        assumptionsIntroduced: [],
+        maintainabilityCost: "low",
+        simplerAlternative: null,
+        wouldStrangerUnderstand: true,
+        smells: [],
+      }),
+      "utf8",
+    );
+    const clearedMergeGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: {
+          ...baseEvidence,
+          riskAssessment: {
+            ...baseEvidence.riskAssessment,
+            residual: "blocked",
+            signals: [
+              { id: "security_failed", severity: 3, weight: 0.7, evidence: "stale security fail" },
+              { id: "critic_opposed", severity: 3, weight: 0.65, evidence: "stale critic oppose" },
+            ],
+          },
+          critic: { attached: true, position: "oppose", headSha: head, stale: false },
+          security: { attached: true, verdict: "FAIL", importantCount: 1, headSha: head, stale: false },
+        },
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(clearedMergeGate.decision, "auto_approve", JSON.stringify(clearedMergeGate));
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+    fs.unlinkSync(path.join(trustDir, "critique.json"));
+
+    // 3. evaluateTrustGate derives unattended=true automatically from trust.beastOn or headless
+    const derivedUnattendedGate = evaluateTrustGate(
+      { kind: "tool-write", filePath: path.join(tmpRepo, "tests", "existing.test.mjs"), chunks: ["// edited"], workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: { ...fakeTrust, beastOn: true },
+        headless: false,
+      },
+    );
+    assert.equal(derivedUnattendedGate.decision, "force_ask");
+    assert.match(derivedUnattendedGate.reason, /TESTS_ARE_LOAD_BEARING/);
+
+    // 4. evaluateStageHandoff ignores stale evidence.proveTest when fresh HEAD prove_test PROVEN receipt exists
+    const staleHandoffBlocked = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        intent: null,
+        evidence: {
+          ...baseEvidence,
+          proveTest: { attached: true, status: "FAILED", stale: true, headSha: "0000000" },
+        },
+        receipts: okReceipts.filter((r) => r.kind !== "prove_test"),
+        headSha: head,
+        headless: false,
+      },
+    );
+    assert.equal(staleHandoffBlocked.decision, "allow");
+
+    const handoffRes = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        intent: null,
+        evidence: {
+          ...baseEvidence,
+          proveTest: { attached: true, status: "FAILED", stale: true, headSha: "0000000" },
+        },
+        receipts: [
+          ...okReceipts,
+          { kind: "file_write", path: "skills/x/SKILL.md", ts: "2026-12-01T09:50:00Z" },
+        ],
+        headSha: head,
+        headless: false,
+      },
+    );
+    assert.equal(handoffRes.decision, "continue", JSON.stringify(handoffRes));
+    assert.match(handoffRes.reason, /Stage 3 -> Stage 4/);
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }

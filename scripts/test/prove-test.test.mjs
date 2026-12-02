@@ -351,6 +351,50 @@ test("runProveTest rejects tests already failing on HEAD, supports ESM node_modu
     const parsed = JSON.parse(customCli.stdout);
     assert.equal(parsed.receipt.conversationId, "custom-conv");
     assert.equal(fs.existsSync(path.join(trustDir, "astack-trust", "receipts.custom-conv.jsonl")), true);
+
+    const specClass = classifyTestPaths(["specs/architecture.md", "tests/calc.test.mjs"]);
+    assert.deepEqual(specClass.implPaths, ["specs/architecture.md"]);
+    assert.deepEqual(specClass.testPaths, ["tests/calc.test.mjs"]);
+
+    const enoentUnit = classifyRevertFailure({
+      exitCode: 1,
+      stderr: "Error: ENOENT: no such file or directory, open '/tmp/output.json'\n",
+      revertedNewFiles: [],
+    });
+    assert.equal(enoentUnit.status, "PROVEN");
+
+    git(repo, ["checkout", "main"]);
+    writeFile(path.join(repo, "src", "emitter.mjs"), "export function emit() { return false; }\n");
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "base emitter"]);
+    git(repo, ["checkout", "-b", "feat/enoent-proof"]);
+    writeFile(
+      path.join(repo, "src", "emitter.mjs"),
+      "import fs from 'node:fs';\nimport path from 'node:path';\nexport function emit(dir) { const p = path.join(dir, 'created.txt'); fs.writeFileSync(p, 'ok'); return p; }\n",
+    );
+    writeFile(
+      path.join(repo, "tests", "emitter.test.mjs"),
+      "import assert from 'node:assert/strict';\nimport fs from 'node:fs';\nimport os from 'node:os';\nimport { emit } from '../src/emitter.mjs';\nconst out = emit(os.tmpdir());\nassert.equal(fs.readFileSync(String(out), 'utf8'), 'ok');\nfs.rmSync(String(out), { force: true });\n",
+    );
+    git(repo, ["add", "."]);
+    git(repo, ["commit", "-m", "emit file and assert existence"]);
+    const enoentRes = runProveTest({
+      cwd: repo,
+      baseRef: "main",
+      command: [process.execPath, "tests/emitter.test.mjs"],
+    });
+    assert.equal(enoentRes.status, "PROVEN", JSON.stringify(enoentRes));
+
+    const secResult = runProveTest({
+      cwd: repo,
+      baseRef: "main",
+      command: ["npm", "--version", 'foo" & echo INJECTED_MARKER & "'],
+    });
+    assert.equal(
+      /INJECTED_MARKER/.test(`${secResult.stdout}\n${secResult.stderr}`),
+      false,
+      `SEC-001 command injection marker appeared in output: ${secResult.stdout}\n${secResult.stderr}`,
+    );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

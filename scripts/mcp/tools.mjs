@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  buildDossierViewModel,
+  buildEnrichedDossierViewModel,
   compilePrDossier,
   computeFreshness,
   evaluateIntentScope,
@@ -93,6 +93,8 @@ export const TOOL_DEFINITIONS = [
         findingsPath: { type: "string", description: "Optional path to pr-verifier findings.json." },
         critiquePath: { type: "string", description: "Optional path to design-critic critique.json." },
         securityFindingsPath: { type: "string", description: "Optional path to security-auditor security-findings.json." },
+        unattended: { type: "boolean", description: "Treat the run as an unattended factory run for load-bearing test checks." },
+        pendingHumanReviews: { type: "integer", minimum: 0, description: "Number of open human-gated PRs for back-pressure assessment." },
         format: { type: "string", enum: ["antigravity", "github"], description: "Rendered dossier format." },
         screenshots: { type: "array", items: { type: "string" }, description: "Optional screenshot paths to embed." },
       },
@@ -276,54 +278,30 @@ function handleCompilePrDossier(args = {}, context = {}) {
     findingsPath: args.findingsPath || null,
     critiquePath: args.critiquePath || null,
     securityFindingsPath: args.securityFindingsPath || null,
+    unattended: typeof args.unattended === "boolean" ? args.unattended : undefined,
+    pendingHumanReviews:
+      typeof args.pendingHumanReviews === "number" && Number.isFinite(args.pendingHumanReviews)
+        ? args.pendingHumanReviews
+        : undefined,
     format: args.format || "antigravity",
     screenshots: Array.isArray(args.screenshots) ? args.screenshots : [],
     dataDir: args.dataDir ?? context.dataDir ?? null,
   });
   const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
   const findingsDoc = result.findingsDoc ?? findFindingsDoc(workspaceDir, trustDir, args.findingsPath || null);
-  const critiqueDoc = result.critiqueDoc ?? null;
-  const securityFindingsDoc = result.securityFindingsDoc ?? null;
-  const clustersWithUris = (result.evidence.clusters ?? []).slice(0, 40).map((c) => ({
-    ...c,
-    fileLinks: (c.files ?? []).slice(0, 50).map((rel) => {
-      const stat = c.fileStats?.[rel] ?? {};
-      const line = c.firstLines?.[rel] ?? stat.firstLine ?? 1;
-      return {
-        path: rel,
-        line,
-        additions: Number(stat.additions ?? 0),
-        deletions: Number(stat.deletions ?? 0),
-        uri: toFileUrl(path.resolve(workspaceDir, rel), line),
-      };
-    }),
-  }));
-  const prReviewFile = artifactDir ? path.join(artifactDir, "pr-review.md") : null;
-  const prReviewUri = prReviewFile && fs.existsSync(prReviewFile) ? toFileUrl(prReviewFile, 1) : null;
-  const enrichedEvidence = {
-    ...result.evidence,
-    clusters: clustersWithUris,
-  };
-  const enrichFindings = (doc) =>
-    doc
-      ? {
-          ...doc,
-          findings: Array.isArray(doc.findings)
-            ? doc.findings.slice(0, 100).map((f) => ({
-                ...f,
-                uri: f.file ? toFileUrl(path.resolve(workspaceDir, f.file), f.line || 1) : null,
-              }))
-            : [],
-        }
-      : null;
-  const enrichedFindingsDoc = enrichFindings(findingsDoc);
-  const enrichedSecurityDoc = enrichFindings(securityFindingsDoc);
-  const viewModel = buildDossierViewModel({
+  const {
     evidence: enrichedEvidence,
     findingsDoc: enrichedFindingsDoc,
     critiqueDoc,
     securityFindingsDoc: enrichedSecurityDoc,
-    prReviewUri,
+    viewModel,
+  } = buildEnrichedDossierViewModel({
+    workspaceDir,
+    result,
+    findingsDoc,
+    critiqueDoc: result.critiqueDoc ?? null,
+    securityFindingsDoc: result.securityFindingsDoc ?? null,
+    artifactDir,
   });
 
   return {

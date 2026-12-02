@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { sanitizeConversationId } from "./envelope.mjs";
-import { resolveBaseRef } from "./policy.mjs";
+import { isTestFilePath, resolveBaseRef } from "./policy.mjs";
 
 export const PROVE_TEST_EXIT_CODES = {
   PROVEN: 0,
@@ -12,11 +12,9 @@ export const PROVE_TEST_EXIT_CODES = {
   INCONCLUSIVE: 3,
 };
 
-const DEFAULT_TEST_PATH_RE =
-  /(?:^|\/)(?:tests?|__tests__|specs?|fixtures?|mocks?)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$|_test\.py$/i;
-
 const REVERT_LOAD_ERROR_PATTERNS = [
   /ERR_MODULE_NOT_FOUND/i,
+  /ERR_IMPORT_NOT_FOUND/i,
   /Cannot find module\b/i,
   /Cannot find package\b/i,
   /ModuleNotFoundError/i,
@@ -29,7 +27,6 @@ const REVERT_LOAD_ERROR_PATTERNS = [
   /error\[E043[23]\]/i,
   /Missing script:\s*["']?/i,
   /Could not find ['"][^'"]+['"]/i,
-  /\bENOENT\b/i,
 ];
 
 function normalizePosix(p) {
@@ -69,7 +66,7 @@ export function classifyTestPaths(changedPaths = [], explicitTestPaths = []) {
     const matchesExplicit =
       explicitSet.has(clean) ||
       [...explicitSet].some((prefix) => clean.startsWith(`${prefix.replace(/\/+$/, "")}/`));
-    if (matchesExplicit || DEFAULT_TEST_PATH_RE.test(clean)) {
+    if (matchesExplicit || isTestFilePath(clean)) {
       testPaths.push(clean);
     } else {
       implPaths.push(clean);
@@ -129,25 +126,73 @@ function buildResult(fields) {
   };
 }
 
-function quoteWinCmdArg(arg) {
-  const s = String(arg ?? "");
-  if (!/[\s"&|<>^()]/.test(s)) return s;
-  return `"${s.replace(/(["\\])/g, "\\$1")}"`;
+const WIN_PKG_RUNNER_RE = /^(?:npm|npx|pnpm|yarn)(?:\.cmd)?$/i;
+const WIN_CMD_METACHAR_RE = /["&|<>^()%!\r\n\0]/;
+
+function resolveWindowsNodePkgCli(runnerToken, env) {
+  const base = path.win32.basename(String(runnerToken ?? "").replace(/\//g, "\\")).toLowerCase().replace(/\.cmd$/, "");
+  const nodeDir = path.dirname(process.execPath);
+  if (base === "npm" || base === "npx") {
+    const bundled = path.join(nodeDir, "node_modules", "npm", "bin", `${base}-cli.js`);
+    if (fs.existsSync(bundled)) return bundled;
+  }
+  const pathVal = env?.PATH || env?.Path || process.env.PATH || "";
+  for (const dir of pathVal.split(path.delimiter).filter(Boolean)) {
+    const cmdPath = path.join(dir, `${base}.cmd`);
+    if (!fs.existsSync(cmdPath)) continue;
+    try {
+      const text = fs.readFileSync(cmdPath, "utf8");
+      const m = text.match(/%(?:~?dp0|dp0)%[\\/]+([^\s"']+\.[cm]?js)/i);
+      if (m) {
+        const candidate = path.resolve(dir, m[1].replace(/[\\/]+/g, path.sep));
+        if (fs.existsSync(candidate)) return candidate;
+      }
+    } catch {
+      // Ignore unreadable shim and keep searching PATH.
+    }
+    const siblingCandidates = [
+      path.join(dir, "node_modules", base, "bin", `${base}.cjs`),
+      path.join(dir, "node_modules", base, "bin", `${base}.js`),
+      path.join(dir, "node_modules", "npm", "bin", `${base}-cli.js`),
+    ];
+    for (const candidate of siblingCandidates) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
 }
 
 function executeWorktreeCommand(cmdArray, { useShell, cwd, timeoutMs, env }) {
-  const isWinPkgRunner =
-    !useShell && process.platform === "win32" && /^(?:npm|npx|pnpm|yarn)$/i.test(cmdArray[0]);
-  if (isWinPkgRunner) {
-    const cmdLine = cmdArray.map(quoteWinCmdArg).join(" ");
-    return spawnSync(cmdLine, [], {
-      cwd,
-      encoding: "utf8",
-      timeout: timeoutMs,
-      shell: true,
-      env,
-      maxBuffer: 16 * 1024 * 1024,
-    });
+  if (!useShell && cmdArray.some((arg) => /[\r\n\0]/.test(String(arg ?? "")))) {
+    return {
+      status: null,
+      signal: null,
+      stdout: "",
+      stderr: "",
+      error: new Error("Control characters (CR/LF/NUL) are not permitted in command arguments."),
+    };
+  }
+  if (!useShell && process.platform === "win32" && WIN_PKG_RUNNER_RE.test(cmdArray[0])) {
+    const cliJs = resolveWindowsNodePkgCli(cmdArray[0], env);
+    if (cliJs) {
+      return spawnSync(process.execPath, [cliJs, ...cmdArray.slice(1)], {
+        cwd,
+        encoding: "utf8",
+        timeout: timeoutMs,
+        shell: false,
+        env,
+        maxBuffer: 16 * 1024 * 1024,
+      });
+    }
+    if (cmdArray.some((arg) => WIN_CMD_METACHAR_RE.test(String(arg ?? "")))) {
+      return {
+        status: null,
+        signal: null,
+        stdout: "",
+        stderr: "",
+        error: new Error(`Refusing shell fallback for ${cmdArray[0]} with Windows shell metacharacters.`),
+      };
+    }
   }
   return spawnSync(cmdArray[0], cmdArray.slice(1), {
     cwd,
