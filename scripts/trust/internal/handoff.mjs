@@ -31,6 +31,8 @@ import {
   loadBoundaries,
   loadRiskPolicy,
   resolveEnrolledWorkspaceScope,
+  resolvePendingHumanReviews,
+  resolveUnattended,
   scanBacktickSubstitution,
   scanBalancedSubshell,
   splitShellPipelines,
@@ -897,24 +899,6 @@ function isPureVerificationCommand(command) {
   return hasVerifyLeaf;
 }
 
-function parseEnvNonNegativeInt(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return null;
-  const num = Number(raw);
-  return Number.isInteger(num) && num >= 0 ? num : null;
-}
-
-function resolveUnattended(options = {}, { headless = false, trust = null } = {}) {
-  if (typeof options.unattended === "boolean") return options.unattended;
-  return Boolean(headless || trust?.beastOn || process.env.ASTACK_UNATTENDED === "1");
-}
-
-function resolvePendingHumanReviews(options = {}) {
-  if (typeof options.pendingHumanReviews === "number" && Number.isFinite(options.pendingHumanReviews)) {
-    return options.pendingHumanReviews;
-  }
-  return parseEnvNonNegativeInt(process.env.ASTACK_PENDING_REVIEWS);
-}
-
 function readAxisDocs(trustDir, evidence) {
   let critique = null;
   let securityFindings = null;
@@ -927,6 +911,7 @@ function readAxisDocs(trustDir, evidence) {
         critique = {
           attached: true,
           stale: true,
+          malformed: true,
           position: "oppose",
           strongestObjection: "Malformed critique.json in trustDir",
           headSha: null,
@@ -941,6 +926,7 @@ function readAxisDocs(trustDir, evidence) {
         securityFindings = {
           attached: true,
           stale: true,
+          malformed: true,
           verdict: "FAIL",
           importantCount: 1,
           headSha: null,
@@ -1089,7 +1075,9 @@ function resolveEvidenceOrSessionAssessment({
   trustDir = null,
 }) {
   const { critique, securityFindings } = readAxisDocs(trustDir, evidence);
-  if (hasFreshEvidenceRisk(evidence, headSha, receipts)) {
+  const unattendedShadowed =
+    unattended && evidence?.riskAssessment && evidence.riskAssessment.unattended === false;
+  if (hasFreshEvidenceRisk(evidence, headSha, receipts) && !unattendedShadowed) {
     const base = structuredClone(evidence.riskAssessment);
     base.action = action;
     const reg = detectSessionTestRegression(receipts);
@@ -1124,7 +1112,7 @@ function resolveEvidenceOrSessionAssessment({
       (evidence?.freshness === "fresh_rebase_patch_id" &&
         Boolean(evidence?.headSha) &&
         docHeadSha === evidence.headSha);
-    if (critique && matchesActiveHead(critique.headSha)) {
+    if (critique && (critique.malformed === true || matchesActiveHead(critique.headSha))) {
       if (critique.position !== "oppose") {
         base.signals = (base.signals ?? []).filter((s) => s.id !== "critic_opposed");
       } else if (!(base.signals ?? []).some((s) => s.id === "critic_opposed")) {
@@ -1139,7 +1127,10 @@ function resolveEvidenceOrSessionAssessment({
         ];
       }
     }
-    if (securityFindings && matchesActiveHead(securityFindings.headSha)) {
+    if (
+      securityFindings &&
+      (securityFindings.malformed === true || matchesActiveHead(securityFindings.headSha))
+    ) {
       if (securityFindings.verdict !== "FAIL" && countSecurityImportant(securityFindings) === 0) {
         base.signals = (base.signals ?? []).filter((s) => s.id !== "security_failed");
       } else if (!(base.signals ?? []).some((s) => s.id === "security_failed")) {
@@ -1173,19 +1164,22 @@ function resolveEvidenceOrSessionAssessment({
     if (
       policy?.factory?.enabled &&
       typeof pendingHumanReviews === "number" &&
-      Number.isFinite(pendingHumanReviews) &&
-      pendingHumanReviews >= Number(policy.factory.maxPendingHumanReviews ?? 3) &&
-      !(base.signals ?? []).some((s) => s.id === "review_queue_full")
+      Number.isFinite(pendingHumanReviews)
     ) {
-      base.signals = [
-        ...(base.signals ?? []),
-        {
-          id: "review_queue_full",
-          severity: 3,
-          weight: policy?.risk?.weights?.review_queue_full ?? 0.55,
-          evidence: `pending human reviews (${pendingHumanReviews}) reached factory cap (${Number(policy.factory.maxPendingHumanReviews ?? 3)})`,
-        },
-      ];
+      const maxPending = Number(policy.factory.maxPendingHumanReviews ?? 3);
+      if (pendingHumanReviews < maxPending) {
+        base.signals = (base.signals ?? []).filter((s) => s.id !== "review_queue_full");
+      } else if (!(base.signals ?? []).some((s) => s.id === "review_queue_full")) {
+        base.signals = [
+          ...(base.signals ?? []),
+          {
+            id: "review_queue_full",
+            severity: 3,
+            weight: policy?.risk?.weights?.review_queue_full ?? 0.55,
+            evidence: `pending human reviews (${pendingHumanReviews}) reached factory cap (${maxPending})`,
+          },
+        ];
+      }
     }
     return resolveResidual(base, receipts, {
       headSha,
@@ -1342,8 +1336,8 @@ export function evaluateTrustGate(event, options = {}) {
         ? options.intent
         : readIntentCard(trustDir, event.conversationId || "default");
     const headless = options.headless ?? isHeadless();
-    const unattended = resolveUnattended(options, { headless, trust });
-    const pendingHumanReviews = resolvePendingHumanReviews(options);
+    const unattended = resolveUnattended({ unattended: options.unattended, headless, trust });
+    const pendingHumanReviews = resolvePendingHumanReviews(options.pendingHumanReviews);
 
     if (policy?.factory?.enabled) {
       const maxPending = Number(policy.factory.maxPendingHumanReviews ?? 3);
@@ -1574,6 +1568,17 @@ export function evaluateStageHandoff(event, options = {}) {
       options.intent !== undefined
         ? options.intent
         : readIntentCard(trustDir, event.conversationId || "default");
+    const headless = options.headless ?? isHeadless();
+    const unattended = resolveUnattended({ unattended: options.unattended, headless, trust });
+    const pendingHumanReviews = resolvePendingHumanReviews(options.pendingHumanReviews);
+
+    if (
+      policy?.factory?.enabled &&
+      pendingHumanReviews !== null &&
+      pendingHumanReviews >= Number(policy.factory.maxPendingHumanReviews ?? 3)
+    ) {
+      return { decision: "allow" };
+    }
 
     if (hasMergeCompleted(receipts)) {
       return { decision: "allow" };
@@ -1621,9 +1626,6 @@ export function evaluateStageHandoff(event, options = {}) {
     const freshness = computeFreshness({ receipts, headSha, priorEvidence: evidence });
     const fresh = freshness === "fresh" || freshness === "fresh_rebase_patch_id";
     const verifiedPass = hasFreshVerifierPass({ receipts, evidence, headSha });
-    const headless = options.headless ?? isHeadless();
-    const unattended = resolveUnattended(options, { headless, trust });
-    const pendingHumanReviews = resolvePendingHumanReviews(options);
 
     const riskAssessment = resolveEvidenceOrSessionAssessment({
       action: fresh && verifiedPass ? "merge" : "open_pr",

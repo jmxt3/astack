@@ -15,6 +15,7 @@ import {
 import {
   computeAssertionDelta,
   evaluateDecisionTable,
+  isTestFilePath,
   loadBoundaries,
   loadRiskPolicy,
   matchesAnyGlob,
@@ -22,6 +23,8 @@ import {
   readBaseReviewContext,
   resolveBaseRef,
   resolveEnrolledWorkspaceScope,
+  resolvePendingHumanReviews,
+  resolveUnattended,
 } from "./policy.mjs";
 import { assessChange } from "./risk.mjs";
 import { resolveResidual } from "./mitigation.mjs";
@@ -114,7 +117,8 @@ export function classifyRiskTier(files, policy) {
 function classifyClusterId(filePath) {
   const clean = filePath.replace(/\\/g, "/");
   if (
-    /(?:^|\/)(?:tests?|fixtures?|__tests__|mocks?)(?:\/|$)|\.(?:test|spec)\.[jtcm]?[jt]sx?$/i.test(clean) ||
+    isTestFilePath(clean) ||
+    /(?:^|\/)(?:fixtures?|mocks?)(?:\/|$)/i.test(clean) ||
     /(?:schema|types|contract)\b|^REVIEW\.md$|^GLOSSARY\.md$/i.test(path.posix.basename(clean))
   ) {
     return "contracts-and-tests";
@@ -1178,17 +1182,13 @@ export function compilePrDossier({
         totalFindings: 0,
       };
 
-  const resolvedPendingHumanReviews =
-    typeof pendingHumanReviews === "number" && Number.isFinite(pendingHumanReviews)
-      ? pendingHumanReviews
-      : typeof process.env.ASTACK_PENDING_REVIEWS === "string" &&
-          process.env.ASTACK_PENDING_REVIEWS.trim() &&
-          Number.isInteger(Number(process.env.ASTACK_PENDING_REVIEWS)) &&
-          Number(process.env.ASTACK_PENDING_REVIEWS) >= 0
-        ? Number(process.env.ASTACK_PENDING_REVIEWS)
-        : null;
-  const resolvedUnattended =
-    typeof unattended === "boolean" ? unattended : Boolean(process.env.ASTACK_UNATTENDED === "1");
+  const scope = resolveEnrolledWorkspaceScope(workspaceDir, { baseRef: resolvedBase });
+  const repoTrust =
+    scope.kind !== "non_repo" && scope.repoId
+      ? evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir })
+      : null;
+  const resolvedPendingHumanReviews = resolvePendingHumanReviews(pendingHumanReviews);
+  const resolvedUnattended = resolveUnattended({ unattended, trust: repoTrust });
   const maxPendingHumanReviews = Number(policy?.factory?.maxPendingHumanReviews ?? 3);
   const backPressure = {
     factoryEnabled: Boolean(policy?.factory?.enabled),
@@ -1269,11 +1269,6 @@ export function compilePrDossier({
           },
         );
 
-  const scope = resolveEnrolledWorkspaceScope(workspaceDir, { baseRef: resolvedBase });
-  const repoTrust =
-    scope.kind !== "non_repo" && scope.repoId
-      ? evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir })
-      : null;
   const category = riskAssessment.category;
   const catState = repoTrust?.categories?.[category] ?? null;
   const isGov = category === "governance";

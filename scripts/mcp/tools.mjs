@@ -35,20 +35,6 @@ function toFileUrl(absPath, line = 1) {
   return `${prefix}${normalized}#L${line}`;
 }
 
-function findFindingsDoc(workspaceDir, trustDir, findingsPath) {
-  let candidate = findingsPath ? path.resolve(workspaceDir, findingsPath) : null;
-  if (!candidate && trustDir) {
-    const p = path.join(trustDir, "findings.json");
-    if (fs.existsSync(p)) candidate = p;
-  }
-  if (!candidate || !fs.existsSync(candidate)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(candidate, "utf8"));
-  } catch {
-    return null;
-  }
-}
-
 export const UI_RESOURCES = [
   {
     uri: "ui://astack/pr-dossier.html",
@@ -238,6 +224,8 @@ export const TOOL_DEFINITIONS = [
         findingsPath: { type: "string" },
         critiquePath: { type: "string" },
         securityFindingsPath: { type: "string" },
+        unattended: { type: "boolean" },
+        pendingHumanReviews: { type: "integer", minimum: 0 },
       },
     },
     _meta: {
@@ -287,8 +275,7 @@ function handleCompilePrDossier(args = {}, context = {}) {
     screenshots: Array.isArray(args.screenshots) ? args.screenshots : [],
     dataDir: args.dataDir ?? context.dataDir ?? null,
   });
-  const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
-  const findingsDoc = result.findingsDoc ?? findFindingsDoc(workspaceDir, trustDir, args.findingsPath || null);
+  const findingsDoc = result.findingsDoc ?? null;
   const {
     evidence: enrichedEvidence,
     findingsDoc: enrichedFindingsDoc,

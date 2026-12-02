@@ -735,6 +735,105 @@ test("factory policy preserves backward compatibility when disabled and enforces
     );
     assert.equal(handoffRes.decision, "continue", JSON.stringify(handoffRes));
     assert.match(handoffRes.reason, /Stage 3 -> Stage 4/);
+
+    // 5. Malformed JSON in critique.json / security-findings.json hard-blocks open_pr and push_branch
+    fs.writeFileSync(path.join(trustDir, "security-findings.json"), "{broken json", "utf8");
+    for (const cmd of ["gh pr create --title malformed --body x", "git push -u origin feat/malformed"]) {
+      const malformedSecGate = evaluateTrustGate(
+        { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+      );
+      assert.equal(malformedSecGate.decision, "deny");
+      assert.match(malformedSecGate.reason, /security_failed/);
+    }
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+
+    fs.writeFileSync(path.join(trustDir, "critique.json"), "{broken json", "utf8");
+    for (const cmd of ["gh pr create --title malformed --body x", "git push -u origin feat/malformed"]) {
+      const malformedCritGate = evaluateTrustGate(
+        { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+      );
+      assert.equal(malformedCritGate.decision, "deny");
+      assert.match(malformedCritGate.reason, /critic_opposed/);
+    }
+    fs.unlinkSync(path.join(trustDir, "critique.json"));
+
+    // 6. Cached review_queue_full clears when pendingHumanReviews drops below cap
+    const drainedQueueGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        pendingHumanReviews: 1,
+        evidence: {
+          ...baseEvidence,
+          riskAssessment: {
+            ...baseEvidence.riskAssessment,
+            residual: "blocked",
+            signals: [{ id: "review_queue_full", severity: 3, weight: 0.55, evidence: "stale queue full" }],
+          },
+        },
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(drainedQueueGate.decision, "auto_approve", JSON.stringify(drainedQueueGate));
+
+    // 7. Cached interactive evidence (unattended: false) does not shadow unattended: true brakes
+    const interactiveEvidence = {
+      ...baseEvidence,
+      riskAssessment: {
+        ...baseEvidence.riskAssessment,
+        unattended: false,
+        residual: "low",
+        signals: [],
+      },
+    };
+    const shadowedTestGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr create --title x", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: fakeTrust,
+        trustDir,
+        evidence: interactiveEvidence,
+        receipts: [
+          ...okReceipts,
+          { kind: "file_write", paths: ["tests/existing.test.mjs"], ts: "2026-12-01T09:49:00Z" },
+        ],
+        headSha: head,
+        unattended: true,
+        headless: true,
+      },
+    );
+    assert.equal(shadowedTestGate.decision, "deny");
+    assert.match(shadowedTestGate.reason, /deletes_assertions/);
+
+    // 8. evaluateStageHandoff stops stage1_to_stage2 when pendingHumanReviews >= maxPendingHumanReviews
+    const backpressureStage1 = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-s1", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: { ...l3Trust, categories: { core: { level: 3, score: 0.96 } } },
+        trustDir,
+        intent: { approved: true, goal: "small change", affectedGlobs: ["src/**"], rollbackPlan: "git revert HEAD", category: "core" },
+        evidence: null,
+        receipts: [],
+        headSha: head,
+        pendingHumanReviews: 3,
+        headless: false,
+      },
+    );
+    assert.equal(backpressureStage1.decision, "allow");
+
+    // 9. Unified isTestFilePath handles Go/Python/Rust tests and excludes tests/README.md
+    assert.equal(classifyFileCategory("pkg/foo_test.go"), "tests");
+    assert.equal(classifyFileCategory("tests/README.md"), "docs");
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }

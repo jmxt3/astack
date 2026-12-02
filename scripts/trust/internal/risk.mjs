@@ -69,15 +69,6 @@ const CORE_GLOBS = [
   "**/security*/**",
 ];
 
-const TEST_GLOBS = [
-  "**/*.test.*",
-  "**/*.spec.*",
-  "scripts/test/**",
-  "**/tests/**",
-  "**/__tests__/**",
-  "**/fixtures/**",
-];
-
 const UI_GLOBS = [
   "sidecars/**",
   "scripts/mcp/src/**",
@@ -145,7 +136,7 @@ export function classifyFileCategory(relPath) {
   const clean = normalizePath(relPath);
   if (!clean) return "docs";
   if (matchesAnyGlob(clean, GOVERNANCE_GLOBS)) return "governance";
-  if (matchesAnyGlob(clean, TEST_GLOBS)) return "tests";
+  if (isTestFilePath(clean)) return "tests";
   if (matchesAnyGlob(clean, CORE_GLOBS)) return "core";
   if (matchesAnyGlob(clean, UI_GLOBS)) return "ui";
   if (matchesAnyGlob(clean, SKILLS_GLOBS)) return "skills";
@@ -237,7 +228,7 @@ function parseDiffFiles(diffText) {
 }
 
 function isLargeDiffExempt(file) {
-  return LOCKFILE_RE.test(file) || matchesAnyGlob(file, TEST_GLOBS) || matchesAnyGlob(file, DOCS_GLOBS);
+  return LOCKFILE_RE.test(file) || isTestFilePath(file) || matchesAnyGlob(file, DOCS_GLOBS);
 }
 
 function parseNumstatTotals(numstatText) {
@@ -413,9 +404,17 @@ export function assessChange({
       `+${assertionDelta.added}/-${assertionDelta.removed} (ratio ${assertionDelta.weakeningRatio}) in ${assertionDelta.flaggedFiles.join(", ") || "tests"}`,
     );
   } else if (factoryEnabled && unattended && factoryCfg.testsAreLoadBearing !== false) {
-    const modifiedExistingTests = [...diffFiles.values()]
-      .filter((info) => isTestFilePath(info.file) && !info.isNew && (info.removedLines.length > 0 || info.addedLines.length > 0))
-      .map((info) => info.file);
+    const modifiedExistingTests =
+      diffFiles.size > 0
+        ? [...diffFiles.values()]
+            .filter((info) => isTestFilePath(info.file) && !info.isNew && (info.removedLines.length > 0 || info.addedLines.length > 0))
+            .map((info) => info.file)
+        : String(statusText ?? "")
+            .split(/\r?\n/)
+            .map((line) => line.match(/^(?: ?M|M.)\s+(.+)$/))
+            .filter(Boolean)
+            .map((m) => normalizePath(m[1]))
+            .filter((file) => isTestFilePath(file));
     if (modifiedExistingTests.length > 0) {
       pushSignal(
         "deletes_assertions",
@@ -559,7 +558,11 @@ export function assessChange({
       Boolean(priorEvidence?.headSha) &&
       docHeadSha === priorEvidence.headSha);
 
-  if (critique && critique.position === "oppose" && matchesActiveHead(critique.headSha)) {
+  if (
+    critique &&
+    critique.position === "oppose" &&
+    (critique.malformed === true || matchesActiveHead(critique.headSha))
+  ) {
     pushSignal(
       "critic_opposed",
       3,
@@ -572,7 +575,7 @@ export function assessChange({
     : Number(securityFindings?.importantCount ?? 0);
   if (
     securityFindings &&
-    matchesActiveHead(securityFindings.headSha) &&
+    (securityFindings.malformed === true || matchesActiveHead(securityFindings.headSha)) &&
     (securityFindings.verdict === "FAIL" || securityImportantCount > 0)
   ) {
     const firstImp = Array.isArray(securityFindings.findings)
@@ -640,6 +643,7 @@ export function assessChange({
     residual,
     rollback,
     summary,
+    unattended: Boolean(unattended),
     predictedAt: now,
     headSha: headSha ?? null,
   };

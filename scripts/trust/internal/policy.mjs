@@ -93,8 +93,7 @@ export const DEFAULT_RISK_POLICY = {
   },
 };
 
-const TEST_PATH_ALLOWLIST =
-  /(?:^|[\\/])(?:tests?|fixtures?|__tests__|mocks?)(?:[\\/]|$)|\.(?:test|spec)\.[jtcm]?[jt]sx?$/i;
+const SECRET_FIXTURE_PATH_RE = /(?:^|[\\/])(?:fixtures?|mocks?)(?:[\\/]|$)/i;
 const ENV_SHELL_ACTION =
   /\b(?:git\s+add|cp|copy|scp|curl\s+[^\n;|&]*-d|cat|type|Get-Content)\b[^\n;|&]*?(?:\.env(?:\.[a-z]+)?|id_rsa|id_ed25519|\.npmrc|\.pypirc)\b/i;
 
@@ -210,6 +209,27 @@ export function isTestFilePath(relPath) {
   const clean = String(relPath ?? "").replace(/\\/g, "/").replace(/^\.\//, "").trim();
   if (!clean || /\.(?:md|mdx|txt|rst)$/i.test(clean)) return false;
   return CANONICAL_TEST_PATH_RE.test(clean);
+}
+
+/**
+ * Resolves unattended execution mode consistently from explicit override, headless mode, Beast Mode, or env.
+ */
+export function resolveUnattended({ unattended, headless = isHeadless(), trust = null } = {}) {
+  if (typeof unattended === "boolean") return unattended;
+  return Boolean(headless || trust?.beastOn || process.env.ASTACK_UNATTENDED === "1");
+}
+
+/**
+ * Resolves pending human-gated PR count from explicit numeric argument or `ASTACK_PENDING_REVIEWS`.
+ */
+export function resolvePendingHumanReviews(pendingHumanReviews = null) {
+  if (typeof pendingHumanReviews === "number" && Number.isFinite(pendingHumanReviews)) {
+    return pendingHumanReviews;
+  }
+  const raw = process.env.ASTACK_PENDING_REVIEWS;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num >= 0 ? num : null;
 }
 
 function readJsonIfExists(filePath) {
@@ -589,7 +609,7 @@ export function evaluateSecrets(payloadOrEvent, { headless } = {}) {
   const command = event.kind === "tool-command" ? event.command : "";
   const joinedChunks = chunks.join("\n");
 
-  if (filePath && TEST_PATH_ALLOWLIST.test(filePath)) {
+  if (filePath && (isTestFilePath(filePath) || SECRET_FIXTURE_PATH_RE.test(filePath))) {
     return { decision: "allow" };
   }
   if (joinedChunks.includes("astack-secret-guard: allow-fixture")) {
@@ -1950,7 +1970,7 @@ export function computeAssertionDelta(diffText, maxWeakeningRatio = 0.25) {
       }
     }
     if (!currentFile || line.startsWith("@@")) continue;
-    if (!TEST_PATH_ALLOWLIST.test(currentFile) && !/\.(?:test|spec)\./i.test(currentFile)) {
+    if (!isTestFilePath(currentFile)) {
       continue;
     }
     if (!ASSERTION_LINE_REGEX.test(line.slice(1))) continue;
