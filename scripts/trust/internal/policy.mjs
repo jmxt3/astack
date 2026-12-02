@@ -223,7 +223,11 @@ export function resolveUnattended({ unattended, headless = isHeadless(), trust =
  * Resolves pending human-gated PR count from explicit numeric argument or `ASTACK_PENDING_REVIEWS`.
  */
 export function resolvePendingHumanReviews(pendingHumanReviews = null) {
-  if (typeof pendingHumanReviews === "number" && Number.isFinite(pendingHumanReviews)) {
+  if (
+    typeof pendingHumanReviews === "number" &&
+    Number.isInteger(pendingHumanReviews) &&
+    pendingHumanReviews >= 0
+  ) {
     return pendingHumanReviews;
   }
   const raw = process.env.ASTACK_PENDING_REVIEWS;

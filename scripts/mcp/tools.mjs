@@ -220,12 +220,15 @@ export const TOOL_DEFINITIONS = [
       properties: {
         cwd: { type: "string" },
         baseRef: { type: "string" },
+        headRef: { type: "string" },
         artifactDir: { type: "string" },
         findingsPath: { type: "string" },
         critiquePath: { type: "string" },
         securityFindingsPath: { type: "string" },
         unattended: { type: "boolean" },
         pendingHumanReviews: { type: "integer", minimum: 0 },
+        format: { type: "string", enum: ["antigravity", "github"] },
+        screenshots: { type: "array", items: { type: "string" } },
       },
     },
     _meta: {

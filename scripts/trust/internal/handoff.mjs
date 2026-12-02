@@ -42,6 +42,7 @@ import {
   unwrapShellInvocation,
 } from "./policy.mjs";
 import { assessChange, classifyDominantCategory } from "./risk.mjs";
+import { validateCritiqueDocument, validateFindingsDocument } from "./dossier.mjs";
 import { evaluateRepoTrust } from "./trust-level.mjs";
 
 const READ_ONLY_VERBS = new Set([
@@ -902,35 +903,54 @@ function isPureVerificationCommand(command) {
 function readAxisDocs(trustDir, evidence) {
   let critique = null;
   let securityFindings = null;
+  const malformedCritiqueStub = (reason) => ({
+    attached: true,
+    stale: true,
+    malformed: true,
+    position: "oppose",
+    strongestObjection: reason,
+    headSha: null,
+  });
+  const malformedSecurityStub = {
+    attached: true,
+    stale: true,
+    malformed: true,
+    verdict: "FAIL",
+    importantCount: 1,
+    headSha: null,
+  };
   if (trustDir) {
     const critPath = path.join(trustDir, "critique.json");
     if (fs.existsSync(critPath)) {
       try {
-        critique = JSON.parse(fs.readFileSync(critPath, "utf8"));
+        const parsed = JSON.parse(fs.readFileSync(critPath, "utf8"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || validateCritiqueDocument(parsed).length > 0) {
+          critique = malformedCritiqueStub("Schema-invalid critique.json in trustDir");
+        } else {
+          critique = parsed;
+        }
       } catch {
-        critique = {
-          attached: true,
-          stale: true,
-          malformed: true,
-          position: "oppose",
-          strongestObjection: "Malformed critique.json in trustDir",
-          headSha: null,
-        };
+        critique = malformedCritiqueStub("Malformed critique.json in trustDir");
       }
     }
     const secPath = path.join(trustDir, "security-findings.json");
     if (fs.existsSync(secPath)) {
       try {
-        securityFindings = JSON.parse(fs.readFileSync(secPath, "utf8"));
+        const parsed = JSON.parse(fs.readFileSync(secPath, "utf8"));
+        if (
+          !parsed ||
+          typeof parsed !== "object" ||
+          Array.isArray(parsed) ||
+          validateFindingsDocument(parsed).length > 0 ||
+          typeof parsed.headSha !== "string" ||
+          !parsed.headSha.trim()
+        ) {
+          securityFindings = malformedSecurityStub;
+        } else {
+          securityFindings = parsed;
+        }
       } catch {
-        securityFindings = {
-          attached: true,
-          stale: true,
-          malformed: true,
-          verdict: "FAIL",
-          importantCount: 1,
-          headSha: null,
-        };
+        securityFindings = malformedSecurityStub;
       }
     }
   }
@@ -1075,11 +1095,71 @@ function resolveEvidenceOrSessionAssessment({
   trustDir = null,
 }) {
   const { critique, securityFindings } = readAxisDocs(trustDir, evidence);
-  const unattendedShadowed =
-    unattended && evidence?.riskAssessment && evidence.riskAssessment.unattended === false;
-  if (hasFreshEvidenceRisk(evidence, headSha, receipts) && !unattendedShadowed) {
+  if (hasFreshEvidenceRisk(evidence, headSha, receipts)) {
     const base = structuredClone(evidence.riskAssessment);
     base.action = action;
+    if (policy?.factory?.enabled && unattended && base.unattended !== true) {
+      if (
+        policy.factory.testsAreLoadBearing !== false &&
+        !(base.signals ?? []).some((s) => s.id === "deletes_assertions")
+      ) {
+        const modifiedTestSet = new Set(changedFiles.filter((f) => isTestFilePath(f)));
+        if (Array.isArray(evidence?.clusters)) {
+          for (const cl of evidence.clusters) {
+            for (const [rel, stat] of Object.entries(cl?.fileStats ?? {})) {
+              if (isTestFilePath(rel) && Number(stat?.deletions ?? 0) > 0) {
+                modifiedTestSet.add(rel);
+              }
+            }
+          }
+        }
+        const modifiedTests = [...modifiedTestSet];
+        if (modifiedTests.length > 0) {
+          base.signals = [
+            ...(base.signals ?? []),
+            {
+              id: "deletes_assertions",
+              severity: 3,
+              weight: policy?.risk?.weights?.deletes_assertions ?? 0.6,
+              evidence: `TESTS_ARE_LOAD_BEARING: pre-existing test modified in unattended run (${modifiedTests.slice(0, 4).join(", ")})`,
+            },
+          ];
+        }
+      }
+      if (
+        !(base.signals ?? []).some((s) => s.id === "large_diff") &&
+        Array.isArray(evidence?.clusters)
+      ) {
+        const seenFiles = new Set();
+        let nonExemptLines = 0;
+        for (const cl of evidence.clusters) {
+          for (const [rel, stat] of Object.entries(cl?.fileStats ?? {})) {
+            if (seenFiles.has(rel)) continue;
+            seenFiles.add(rel);
+            const isExempt =
+              /(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$/i.test(rel) ||
+              isTestFilePath(rel) ||
+              /\.md$|\.txt$|^docs\//i.test(rel);
+            if (!isExempt) {
+              nonExemptLines += Number(stat?.additions ?? 0) + Number(stat?.deletions ?? 0);
+            }
+          }
+        }
+        const maxUnattendedLines = Number(policy.factory.maxUnattendedChangedLines ?? 400);
+        if (nonExemptLines > maxUnattendedLines) {
+          base.signals = [
+            ...(base.signals ?? []),
+            {
+              id: "large_diff",
+              severity: 2,
+              weight: policy?.risk?.weights?.large_diff ?? 0.22,
+              evidence: `${nonExemptLines} non-lockfile lines changed exceeds factory unattended cap (${maxUnattendedLines})`,
+            },
+          ];
+        }
+      }
+      base.unattended = true;
+    }
     const reg = detectSessionTestRegression(receipts);
     if (reg.regressed && !(base.signals ?? []).some((s) => s.id === "test_regression")) {
       base.signals = [
@@ -1598,12 +1678,12 @@ export function evaluateStageHandoff(event, options = {}) {
       return { decision: "allow" };
     }
     const isAxisDocStale = (doc) =>
-      Boolean(doc?.stale) ||
+      Boolean(doc?.stale || doc?.malformed) ||
       Boolean(
         headSha &&
-          doc?.headSha &&
-          doc.headSha !== headSha &&
-          !(evidence?.freshness === "fresh_rebase_patch_id" && evidence?.headSha && doc.headSha === evidence.headSha),
+          (!doc?.headSha ||
+            (doc.headSha !== headSha &&
+              !(evidence?.freshness === "fresh_rebase_patch_id" && evidence?.headSha && doc.headSha === evidence.headSha))),
       );
     const axisDocs = readAxisDocs(trustDir, evidence);
     if (axisDocs.critique && (axisDocs.critique.position === "oppose" || isAxisDocStale(axisDocs.critique))) {
@@ -1793,6 +1873,9 @@ export function evaluateStageContext(event, options = {}) {
     const fresh = freshness === "fresh" || freshness === "fresh_rebase_patch_id";
     const verifiedPass = hasFreshVerifierPass({ receipts, evidence, headSha });
     const merged = hasMergeCompleted(receipts);
+    const headless = options.headless ?? isHeadless();
+    const unattended = resolveUnattended({ unattended: options.unattended, headless, trust });
+    const pendingHumanReviews = resolvePendingHumanReviews(options.pendingHumanReviews);
 
     const stage = merged
       ? "4. Ship"
@@ -1811,6 +1894,9 @@ export function evaluateStageContext(event, options = {}) {
       headSha,
       changedFiles,
       requireChanges: true,
+      unattended,
+      pendingHumanReviews,
+      trustDir,
     });
     const category =
       riskAssessment?.category ??

@@ -645,7 +645,7 @@ test("factory policy preserves backward compatibility when disabled and enforces
         strongestObjection: "None",
         assumptionsIntroduced: [],
         maintainabilityCost: "low",
-        simplerAlternative: null,
+        simplerAlternative: "None",
         wouldStrangerUnderstand: true,
         smells: [],
       }),
@@ -834,6 +834,109 @@ test("factory policy preserves backward compatibility when disabled and enforces
     // 9. Unified isTestFilePath handles Go/Python/Rust tests and excludes tests/README.md
     assert.equal(classifyFileCategory("pkg/foo_test.go"), "tests");
     assert.equal(classifyFileCategory("tests/README.md"), "docs");
+
+    // 10. SEC-R3-001: unattended overlay preserves cached diff-derived hard blocks even with zero file_write receipts
+    const cachedHardBlockEvidence = {
+      ...baseEvidence,
+      riskAssessment: {
+        ...baseEvidence.riskAssessment,
+        category: "core",
+        unattended: false,
+        residual: "blocked",
+        signals: [
+          { id: "bundled_sidecar_permissions", severity: 3, weight: 0.75, evidence: "permission keys added in sidecars/a/sidecar.json" },
+          { id: "touches_governance", severity: 3, weight: 0.55, evidence: "REVIEW.md" },
+        ],
+      },
+    };
+    const coreL3Trust = { ...l3Trust, categories: { core: { level: 3, score: 0.96 } } };
+    const preservedHardGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: coreL3Trust,
+        trustDir,
+        intent: null,
+        evidence: cachedHardBlockEvidence,
+        receipts: okReceipts,
+        headSha: head,
+        unattended: true,
+        headless: true,
+      },
+    );
+    assert.equal(preservedHardGate.decision, "deny", JSON.stringify(preservedHardGate));
+    assert.match(preservedHardGate.reason, /bundled_sidecar_permissions/);
+    const preservedHandoff = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-r3", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: coreL3Trust,
+        trustDir,
+        intent: null,
+        evidence: cachedHardBlockEvidence,
+        receipts: okReceipts,
+        headSha: head,
+        unattended: true,
+        headless: false,
+      },
+    );
+    assert.equal(preservedHandoff.decision, "allow");
+
+    // 11. SEC-R3-002: schema-invalid parseable JSON ("{}" and "null") in axis docs fails closed
+    for (const payload of ["{}", "null"]) {
+      fs.writeFileSync(path.join(trustDir, "security-findings.json"), payload, "utf8");
+      for (const cmd of ["gh pr create --title schema --body x", "git push -u origin feat/schema"]) {
+        const schemaSecGate = evaluateTrustGate(
+          { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+          { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+        );
+        assert.equal(schemaSecGate.decision, "deny", `Expected deny for security payload ${payload} on ${cmd}`);
+        assert.match(schemaSecGate.reason, /security_failed/);
+      }
+      const schemaSecHandoff = evaluateStageHandoff(
+        { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-sec-schema", fullyIdle: true, terminationReason: "model_stop" },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, intent: null, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: false },
+      );
+      assert.equal(schemaSecHandoff.decision, "allow");
+      fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+
+      fs.writeFileSync(path.join(trustDir, "critique.json"), payload, "utf8");
+      for (const cmd of ["gh pr create --title schema --body x", "git push -u origin feat/schema"]) {
+        const schemaCritGate = evaluateTrustGate(
+          { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+          { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+        );
+        assert.equal(schemaCritGate.decision, "deny", `Expected deny for critique payload ${payload} on ${cmd}`);
+        assert.match(schemaCritGate.reason, /critic_opposed/);
+      }
+      const schemaCritHandoff = evaluateStageHandoff(
+        { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-crit-schema", fullyIdle: true, terminationReason: "model_stop" },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, intent: null, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: false },
+      );
+      assert.equal(schemaCritHandoff.decision, "allow");
+      fs.unlinkSync(path.join(trustDir, "critique.json"));
+    }
+
+    // 12. Invalid direct pendingHumanReviews (-1, 1.5) is ignored cleanly
+    for (const invalidCount of [-1, 1.5]) {
+      const invalidQueueRes = evaluateTrustGate(
+        { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+        {
+          scope: enrolledScope,
+          policy: factoryPolicy,
+          trust: l3Trust,
+          trustDir,
+          pendingHumanReviews: invalidCount,
+          evidence: baseEvidence,
+          receipts: okReceipts,
+          headSha: head,
+          headless: true,
+        },
+      );
+      assert.equal(invalidQueueRes.decision, "auto_approve", JSON.stringify(invalidQueueRes));
+    }
   } finally {
     fs.rmSync(tmpRepo, { recursive: true, force: true });
   }
