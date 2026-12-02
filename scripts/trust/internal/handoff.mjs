@@ -1438,7 +1438,9 @@ export function evaluateTrustGate(event, options = {}) {
         event.filePath
       ) {
         const absTarget = path.resolve(scope.repoRoot, event.filePath);
-        const relTarget = path.relative(path.resolve(scope.repoRoot), absTarget).split(path.sep).join("/");
+        const realRepoRoot = resolveRealPathBestEffort(scope.repoRoot);
+        const realTarget = resolveRealPathBestEffort(absTarget);
+        const relTarget = path.relative(realRepoRoot, realTarget).split(path.sep).join("/");
         if (fs.existsSync(absTarget) && isTestFilePath(relTarget)) {
           return {
             decision: headless ? "deny" : "force_ask",

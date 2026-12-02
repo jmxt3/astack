@@ -235,6 +235,17 @@ function assertNotSymlink(filePath) {
  * Proves a targeted test fails when non-test changes from `<baseRef>...<headRef>` are reverted,
  * executing strictly inside a disposable temp git worktree so the main working tree is never mutated.
  */
+function realpathSafe(p) {
+  const resolved = path.resolve(String(p ?? ""));
+  try {
+    return typeof fs.realpathSync.native === "function"
+      ? fs.realpathSync.native(resolved)
+      : fs.realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
 export function runProveTest({
   cwd = process.cwd(),
   baseRef = null,
@@ -259,7 +270,7 @@ export function runProveTest({
     });
   }
 
-  const workspaceDir = path.resolve(cwd);
+  const workspaceDir = realpathSafe(cwd);
   const repoRootRaw = tryGit(workspaceDir, ["rev-parse", "--show-toplevel"]);
   if (!repoRootRaw) {
     return buildResult({
@@ -269,8 +280,18 @@ export function runProveTest({
       durationMs: Date.now() - startedAt,
     });
   }
-  const repoRoot = repoRootRaw.trim();
-  const relCwdRaw = path.relative(repoRoot, workspaceDir);
+  const repoRoot = realpathSafe(repoRootRaw.trim());
+  const prefixRaw = tryGit(workspaceDir, ["rev-parse", "--show-prefix"]);
+  const cleanPrefix =
+    prefixRaw && prefixRaw.trim()
+      ? prefixRaw
+          .trim()
+          .replace(/^\/+|\/+$/g, "")
+          .split("/")
+          .filter(Boolean)
+          .join(path.sep)
+      : "";
+  const relCwdRaw = cleanPrefix || path.relative(repoRoot, workspaceDir);
   const relCwd =
     relCwdRaw && !relCwdRaw.startsWith("..") && !path.isAbsolute(relCwdRaw) ? relCwdRaw : "";
 

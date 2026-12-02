@@ -318,6 +318,19 @@ test("runProveTest rejects tests already failing on HEAD, supports ESM node_modu
       "repo node_modules must remain intact after junction cleanup",
     );
 
+    const linkedSub = path.join(tmp, "linked-sub");
+    fs.symlinkSync(
+      path.join(repo, "packages", "sub"),
+      linkedSub,
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const provenLinkedSub = runProveTest({
+      cwd: linkedSub,
+      baseRef: "main",
+      command: [process.execPath, "tests/calc.test.mjs"],
+    });
+    assert.equal(provenLinkedSub.status, "PROVEN", JSON.stringify(provenLinkedSub));
+
     const missingScript = classifyRevertFailure({
       exitCode: 1,
       stderr: 'npm error Missing script: "test"\n',
