@@ -970,6 +970,7 @@ function createAppJsTestHarness({
   workspaceUris = ["file:///repo"],
   fetchImpl,
   createLivingRail = null,
+  sidecarUi = null,
   extraGlobals = {},
 }) {
   let now = 0;
@@ -1234,6 +1235,7 @@ function createAppJsTestHarness({
       getWorkspaceUris: async () => workspaceUris,
       onWorkspaceChange: () => () => {},
       fetch: fetchImpl,
+      ...(sidecarUi ? { ui: sidecarUi } : {}),
     },
   };
   if (createLivingRail) sandbox.createLivingRail = createLivingRail;
@@ -3863,6 +3865,200 @@ test("app.js renders Single Fix risk card with copyable prompt tray, progressive
     assert.match(secDrawer.textContent, /\/pre-pr/);
     assert.match(secDrawer.textContent, /\/blast-radius/);
     assert.match(secDrawer.textContent, /\/deslop/);
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("app.js opens subagent conversation on click without interfering with /btw or non-ready subagents", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-subopen-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  try {
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    const conv0 = "aaaa1111-2222-3333-4444-555555555555";
+    const conv1 = "bbbb1111-2222-3333-4444-555555555555";
+    const convPlan = "cccc1111-2222-3333-4444-555555555555";
+
+    const makeSubagentSnap = () => {
+      const snap = makeFakeSnapshot("etag-subopen");
+      snap.trust.beastOn = true;
+      snap.stages[0].status = "done";
+      snap.stages[0].railState = "done";
+      snap.stages[1].status = "active";
+      snap.stages[1].railState = "running";
+      snap.activity.agentsWorkingCount = 2;
+      snap.activity.agentsTotalCount = 4;
+      snap.activity.runningSubagentsCount = 2;
+      snap.activity.totalSubagentsCount = 4;
+      snap.activity.doneSubagentsCount = 1;
+      snap.activity.subagents = [
+        {
+          id: "sa-0",
+          type: "self",
+          role: "Adversarial Design Critic Round 3",
+          task: "Reading dossier.mjs",
+          workspace: "branch",
+          stageId: "build",
+          childConvId: conv0,
+          startedAt: "2026-12-01T20:00:00Z",
+          completedAt: null,
+          status: "running",
+        },
+        {
+          id: "sa-1",
+          type: "security-auditor",
+          role: "Independent Security Auditor Round 2",
+          task: "Round 2 independent security audit complete",
+          workspace: null,
+          stageId: "build",
+          childConvId: conv1,
+          startedAt: "2026-12-01T19:50:00Z",
+          completedAt: "2026-12-01T19:54:03Z",
+          status: "done",
+        },
+        {
+          id: "sa-2",
+          type: "research",
+          role: "Pending Helper",
+          task: "Queued before spawn",
+          workspace: null,
+          stageId: "build",
+          childConvId: null,
+          startedAt: "2026-12-01T20:01:00Z",
+          completedAt: "2026-12-01T20:01:02Z",
+          status: "failed",
+        },
+        {
+          id: "sa-plan-0",
+          type: "research",
+          role: "Plan Explorer",
+          task: "Mapping subagent UI",
+          workspace: null,
+          stageId: "plan",
+          childConvId: convPlan,
+          startedAt: "2026-12-01T19:45:00Z",
+          completedAt: null,
+          status: "running",
+        },
+      ];
+      return snap;
+    };
+
+    const findByClass = (rootNode, cls) => {
+      const out = [];
+      const walk = (node) => {
+        if (typeof node.className === "string" && node.className.split(/\s+/).includes(cls)) {
+          out.push(node);
+        }
+        for (const ch of node.children || []) walk(ch);
+      };
+      walk(rootNode);
+      return out;
+    };
+
+    const openedConvs = [];
+    const harness = createAppJsTestHarness({
+      appJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => makeSubagentSnap(),
+      }),
+      sidecarUi: {
+        toggleConversation: async (id) => {
+          openedConvs.push(id);
+        },
+      },
+    });
+    await harness.advanceBy(100);
+
+    const timelineEl = harness.byId.get("timeline");
+    const row0 = timelineEl.findByTestId("subagent-row-sa-0");
+    const row1 = timelineEl.findByTestId("subagent-row-sa-1");
+    const row2 = timelineEl.findByTestId("subagent-row-sa-2");
+    assert.ok(row0?.classList.contains("is-clickable"));
+    assert.ok(row1?.classList.contains("is-clickable"));
+    assert.ok(row2 && !row2.classList.contains("is-clickable"), "Subagent without childConvId must stay non-clickable");
+    assert.equal(timelineEl.findByTestId("subagent-open-sa-2"), null);
+
+    await timelineEl.findByTestId("subagent-open-sa-0").click();
+    await timelineEl.findByTestId("subagent-open-sa-1").click();
+    assert.deepEqual(openedConvs, [conv0, conv1]);
+
+    const askBtns = findByClass(row0, "row-ask-btn");
+    assert.equal(askBtns.length, 1);
+    askBtns[0].click();
+    assert.equal(harness.byId.get("astk-btw").value, "What is Adversarial Design Critic Round 3 finding?");
+    assert.deepEqual(openedConvs, [conv0, conv1], "Clicking /btw button must not open subagent conversation");
+
+    const planStep = timelineEl.findByTestId("timeline-step-plan");
+    const planStepBtns = findByClass(planStep, "step-btn");
+    assert.equal(planStepBtns.length, 1);
+    planStepBtns[0].click();
+    const beastAgentBtn = timelineEl.findByTestId("stage-agent-open-plan");
+    assert.ok(beastAgentBtn, "Beast Mode live agent row with childConvId must be clickable");
+    await beastAgentBtn.click();
+    assert.deepEqual(openedConvs, [conv0, conv1, convPlan]);
+
+    const copiedNoUi = [];
+    const fallbackHarness = createAppJsTestHarness({
+      appJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => makeSubagentSnap(),
+      }),
+      extraGlobals: {
+        navigator: {
+          platform: "Win32",
+          userAgent: "node",
+          clipboard: {
+            writeText: async (text) => {
+              copiedNoUi.push(text);
+            },
+          },
+        },
+      },
+    });
+    await fallbackHarness.advanceBy(100);
+    fallbackHarness.byId.get("timeline").findByTestId("subagent-open-sa-0").click();
+    await fallbackHarness.advanceBy(0);
+    assert.deepEqual(copiedNoUi, [`conversation://${conv0}`]);
+    assert.match(fallbackHarness.byId.get("toast").textContent, /Copied Adversarial Design Critic Round 3 link/);
+
+    const copiedReject = [];
+    const rejectHarness = createAppJsTestHarness({
+      appJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => makeSubagentSnap(),
+      }),
+      sidecarUi: {
+        toggleConversation: async () => {
+          throw new Error("Host unavailable");
+        },
+      },
+      extraGlobals: {
+        navigator: {
+          platform: "Win32",
+          userAgent: "node",
+          clipboard: {
+            writeText: async (text) => {
+              copiedReject.push(text);
+            },
+          },
+        },
+      },
+    });
+    await rejectHarness.advanceBy(100);
+    rejectHarness.byId.get("timeline").findByTestId("subagent-open-sa-1").click();
+    await rejectHarness.advanceBy(0);
+    assert.deepEqual(copiedReject, [`conversation://${conv1}`]);
+    assert.match(rejectHarness.byId.get("toast").textContent, /Copied Independent Security Auditor Round 2 link/);
   } finally {
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });

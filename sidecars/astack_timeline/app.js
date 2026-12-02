@@ -589,6 +589,28 @@
     }
   }
 
+  async function openSubagentConversation(childConvId, label) {
+    const convId = typeof childConvId === "string" ? childConvId.trim() : "";
+    if (!convId) {
+      showToast(`${label || "Subagent"} conversation is not ready yet`);
+      return false;
+    }
+    if (typeof window.sidecar?.ui?.toggleConversation === "function") {
+      try {
+        await window.sidecar.ui.toggleConversation(convId);
+        return true;
+      } catch {
+      }
+    }
+    const ok = await writeClipboard(`conversation://${convId}`);
+    showToast(
+      ok
+        ? `Copied ${label || "subagent"} link · open in Antigravity`
+        : `${label || "Subagent"}: ${convId}`,
+    );
+    return false;
+  }
+
   async function copyCommand(itemOrText, buttonEl, promptToastMode = false) {
     const displayCmd = String(typeof itemOrText === "string" ? itemOrText : itemOrText?.command ?? "").trim();
     const payload = String(typeof itemOrText === "string" ? itemOrText : itemOrText?.copyText ?? displayCmd).trim();
@@ -1500,8 +1522,17 @@
 
     if (isOpen) {
       const ul = el("ul", "sub-accordion-list");
-      for (const a of stageSubagents) {
-        const li = el("li", "sub-row is-subagent");
+      stageSubagents.forEach((a, idx) => {
+        const rowKey = a.id || `${stageId}-${idx}`;
+        const childConvId = typeof a.childConvId === "string" ? a.childConvId.trim() : "";
+        const displayName = String(a.role || a.type || "Subagent").trim();
+        const desc = String(a.task || "").trim();
+        const hasDesc = Boolean(desc && desc.toLowerCase() !== displayName.toLowerCase());
+
+        const li = el("li", childConvId ? "sub-row is-subagent is-clickable" : "sub-row is-subagent");
+        li.dataset.testid = `subagent-row-${rowKey}`;
+        if (childConvId) li.dataset.childConvId = childConvId;
+
         const head = el("div", "sub-row-head");
         const dw = el("span", "sub-row-dot-wrap");
         if (a.status === "done") {
@@ -1515,37 +1546,55 @@
         } else {
           dw.appendChild(el("span", "sub-row-dot active"));
         }
-        head.appendChild(dw);
 
-        const displayName = String(a.role || a.type || "Subagent").trim();
         const titleEl = el("span", "sub-row-title", displayName);
-        titleEl.title = displayName;
-        head.appendChild(titleEl);
-
-        if (a.type && a.type !== "self" && a.type.toLowerCase() !== displayName.toLowerCase()) {
-          head.appendChild(el("span", "sub-row-badge", a.type));
-        }
-        if (a.workspace && a.workspace !== "inherit") {
-          head.appendChild(el("span", "sub-row-badge", a.workspace));
-        }
+        if (!childConvId) titleEl.title = displayName;
 
         const timerEl = el("span", "sub-row-timer", formatElapsedText(a.startedAt, a.completedAt));
         if (a.status === "running" && a.startedAt) {
           timerEl.dataset.timerKind = "elapsed";
           timerEl.dataset.startedAt = a.startedAt;
         }
-        head.appendChild(timerEl);
+
+        const rowTarget = childConvId ? el("button", "sub-row-open-btn") : head;
+        if (childConvId) {
+          rowTarget.type = "button";
+          rowTarget.dataset.testid = `subagent-open-${rowKey}`;
+          rowTarget.setAttribute("aria-label", `Open subagent ${displayName}`);
+          rowTarget.title = hasDesc ? `${displayName}\n${desc}\nClick to open` : `Open ${displayName}`;
+          rowTarget.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            openSubagentConversation(childConvId, displayName);
+          });
+        }
+
+        rowTarget.appendChild(dw);
+        rowTarget.appendChild(titleEl);
+        if (a.type && a.type !== "self" && a.type.toLowerCase() !== displayName.toLowerCase()) {
+          rowTarget.appendChild(el("span", "sub-row-badge", a.type));
+        }
+        if (a.workspace && a.workspace !== "inherit") {
+          rowTarget.appendChild(el("span", "sub-row-badge", a.workspace));
+        }
+        rowTarget.appendChild(timerEl);
+
+        if (childConvId) {
+          const chev = svgIcon("chevron", 10);
+          chev.classList.add("sub-row-chev");
+          rowTarget.appendChild(chev);
+          head.appendChild(rowTarget);
+        }
+
         appendAskButton(head, `What is ${displayName} finding?`, `Ask /btw about ${displayName}`);
         li.appendChild(head);
 
-        const desc = String(a.task || "").trim();
-        if (desc && desc.toLowerCase() !== displayName.toLowerCase()) {
+        if (hasDesc) {
           const descEl = el("div", "sub-row-desc", desc);
-          descEl.title = desc;
+          if (!childConvId) descEl.title = desc;
           li.appendChild(descEl);
         }
         ul.appendChild(li);
-      }
+      });
       wrap.appendChild(ul);
     }
 
@@ -2115,7 +2164,20 @@
       ? (act.subagents || []).find((a) => a.status === "running" && a.stageId === stage.id)
       : null;
     if (liveSub) {
-      const aRow = el("div", "stage-agent-row");
+      const liveConvId = typeof liveSub.childConvId === "string" ? liveSub.childConvId.trim() : "";
+      const liveName = String(liveSub.role || liveSub.type || "Subagent").trim();
+      const aRow = el(liveConvId ? "button" : "div", liveConvId ? "stage-agent-row is-clickable" : "stage-agent-row");
+      if (liveConvId) {
+        aRow.type = "button";
+        aRow.dataset.testid = `stage-agent-open-${stage.id}`;
+        aRow.dataset.childConvId = liveConvId;
+        aRow.setAttribute("aria-label", `Open subagent ${liveName}`);
+        aRow.title = `Open ${liveName}`;
+        aRow.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openSubagentConversation(liveConvId, liveName);
+        });
+      }
       aRow.appendChild(el("span", "stage-agent-avatar", (liveSub.type || "A").charAt(0).toUpperCase()));
       const aCopy = el("span", "stage-agent-copy");
       aCopy.appendChild(el("strong", "", `${liveSub.type} `));
@@ -2126,6 +2188,11 @@
         tmr.dataset.timerKind = "elapsed";
         tmr.dataset.startedAt = liveSub.startedAt;
         aRow.appendChild(tmr);
+      }
+      if (liveConvId) {
+        const chev = svgIcon("chevron", 10);
+        chev.classList.add("sub-row-chev");
+        aRow.appendChild(chev);
       }
       detail.appendChild(aRow);
     }

@@ -1158,6 +1158,61 @@ h4.md-heading { font-size: 13px; }
   border-radius: 6px;
 }
 
+.sub-row.is-subagent.is-clickable {
+  position: relative;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.sub-row.is-subagent.is-clickable:hover {
+  background: var(--tl-hover);
+}
+
+.sub-row.is-subagent.is-clickable:has(.sub-row-open-btn:focus-visible) {
+  outline: 2px solid var(--tl-primary);
+  outline-offset: -1px;
+  background: var(--tl-hover);
+}
+
+.sub-row-open-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.sub-row-open-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+}
+
+.sub-row-chev {
+  flex: none;
+  color: var(--tl-fg-faint);
+  opacity: 0.45;
+  transition: opacity 0.12s ease, color 0.12s ease, transform 0.12s ease;
+}
+
+.sub-row.is-subagent.is-clickable:hover .sub-row-chev,
+.sub-row-open-btn:focus-visible .sub-row-chev,
+.stage-agent-row.is-clickable:hover .sub-row-chev,
+.stage-agent-row.is-clickable:focus-visible .sub-row-chev {
+  opacity: 1;
+  color: var(--tl-fg);
+  transform: translateX(1px);
+}
+
 .sub-row-head {
   display: flex;
   align-items: center;
@@ -1207,6 +1262,8 @@ h4.md-heading { font-size: 13px; }
 }
 
 .row-ask-btn {
+  position: relative;
+  z-index: 1;
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -3949,7 +4006,7 @@ h4.md-heading { font-size: 13px; }
   .pick-chip, .btw-submit, .copy-inline-btn, .back-btn, .refresh-btn, .artifact-raw-link, .meta-btn, .artifact-btn,
   .chip, .row-ask-btn, .audit-file-btn, .dossier-cluster-sum, .risk-card-rollback-sum, .status-banner-action,
   .risk-card-copy-btn, .risk-card-files-btn, .risk-card-footer-toggle, .risk-card-sec-copy,
-  .run-mode-btn {
+  .run-mode-btn, .stage-agent-row.is-clickable {
     min-height: 44px;
     height: auto;
   }
@@ -3967,7 +4024,7 @@ h4.md-heading { font-size: 13px; }
   .sub-accordion-btn, .delegate-menu-row, .row-ask-btn, .focus-chip,
   .guide-acc-btn, .guide-cmd-chip, .guide-cmd-drawer-btn, .pick-chip, .copy-inline-btn, .refresh-btn, .status-banner-action,
   .risk-card-files-btn, .risk-card-copy-btn, .risk-card-copy-ic, .risk-card-footer-toggle, .risk-card-footer-chev, .risk-card-sec-copy,
-  .run-mode-btn, .cr-step-icon {
+  .run-mode-btn, .cr-step-icon, .sub-row.is-subagent.is-clickable, .sub-row-chev, .stage-agent-row.is-clickable {
     transition: none;
   }
 }
@@ -4470,6 +4527,37 @@ h4.md-heading { font-size: 13px; }
   gap: 7px;
   font-size: 11.5px;
   color: var(--tl-fg);
+}
+
+.stage-agent-row.is-clickable {
+  width: calc(100% + 12px);
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.stage-agent-row.is-clickable:hover {
+  background: var(--tl-hover);
+}
+
+.stage-agent-row.is-clickable:focus-visible {
+  outline: 2px solid var(--tl-primary);
+  outline-offset: -1px;
+  background: var(--tl-hover);
+}
+
+.stage-agent-row.is-clickable .stage-agent-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stage-agent-avatar {
