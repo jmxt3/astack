@@ -10,17 +10,18 @@ Run $N$ independent tasks concurrently using Antigravity `invoke_subagent` witho
 > [!NOTE]
 > AStack names this lightweight runner **`/fanout`** so it never shadows Antigravity's built-in **`/swarm`**. See [`swarm-coordination.md`](../astack-mode/references/swarm-coordination.md) for the full tier matrix (`invoke_subagent`, `/boost`, native `/swarm`, `/teamwork`).
 
-## When to Use `/fanout` vs Native `/swarm`
+## Automatic Scale Routing
 
-| Use `/fanout` (`invoke_subagent`) | Graduate to Native `/swarm` |
+Start with `/fanout` regardless of batch size; never ask the user to count items or pick between subagents and Python pipelines manually:
+
+| Observed Batch Facts | Automatic Route |
 |---|---|
-| 2 to 5 independent read-only investigations (`TypeName: "research"`, `/how`, `/why`, audit sweeps). | Broad multi-package or multi-PR changes needing named workers posting progress to a shared board. |
-| Disjoint quick edits or declared race arms with no mid-flight peer coordination. | Multi-worker delivery needing an independent **`@verifier`** sign-off gate and `@monitor`. |
-| Coverage matrices where one parent collects and aggregates results directly. | Complex multi-step coordination requiring real-time steering on the board. |
+| `1` item | Execute directly in one focused worker (`invoke_subagent`) without fan-out overhead. |
+| `2` to `9` independent items | Launch parallel `invoke_subagent` workers in one turn (`Workspace: "inherit"`, `"share"`, or `"branch"`). |
+| `10` or more independent items | Automatically load `run-workflow` and invoke `run_workflow` on [`scripts/workflows/fanout-audit.py`](./scripts/workflows/fanout-audit.py) (`Args={"files": [...], "criteria": "..."}`) to keep the main context clean. |
+| Dependent items needing peer handoffs or `@verifier` | Graduate automatically to native Antigravity `/swarm` per [`swarm-coordination.md`](../astack-mode/references/swarm-coordination.md). |
 
 If the problem is *hard and tightly coupled* rather than cleanly divisible (race conditions, deep algorithmic defects, coupled refactors), use **`/boost`** instead of parallel fan-out.
-
-When auditing a large file list or needing schema-enforced `PASS`/`ISSUES` aggregation across slices, run [`scripts/workflows/fanout-audit.py`](./scripts/workflows/fanout-audit.py) via `run_workflow(ScriptPath=..., Args={"files": [...], "criteria": "..."})`.
 
 ## 1. Frame
 
