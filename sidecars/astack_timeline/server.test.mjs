@@ -4064,3 +4064,66 @@ test("app.js opens subagent conversation on click without interfering with /btw 
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("GET /api/timeline exposes Visual Captures variants and /api/artifact serves each image variant", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-visual-variants-"));
+  const brainDir = path.join(root, "brain");
+  const gitRepo = path.join(root, "repo");
+  const convId = "77777777-8888-9999-aaaa-bbbbbbbbbbbb";
+  fs.mkdirSync(gitRepo, { recursive: true });
+  fs.mkdirSync(path.join(brainDir, convId), { recursive: true });
+  execFileSync("git", ["init", "-b", "main"], { cwd: gitRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: gitRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "T"], { cwd: gitRepo, stdio: "ignore" });
+  writeText(path.join(gitRepo, "index.js"), "export const x = 1;\n");
+  execFileSync("git", ["add", "."], { cwd: gitRepo, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: gitRepo, stdio: "ignore" });
+
+  writeText(
+    path.join(brainDir, convId, "walkthrough.md"),
+    "![Dark](review_mcp_dossier_dark.png)\n![Light](review_mcp_dossier_light.png)\n",
+  );
+  const pngStub = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  fs.writeFileSync(path.join(brainDir, convId, "review_mcp_dossier_dark.png"), pngStub);
+  fs.writeFileSync(path.join(brainDir, convId, "review_mcp_dossier_light.png"), pngStub);
+
+  const srv = await createTimelineServer({
+    brainDir,
+    workspaceDir: gitRepo,
+    conversationId: convId,
+    token: "vis-tok",
+    port: 0,
+  });
+  try {
+    const headers = { "X-Sidecar-Token": "vis-tok" };
+    const tl = await (await fetch(`${srv.url}api/timeline?conversationId=${convId}`, { headers })).json();
+    const buildArts = tl.stages[1].artifacts;
+    const visual = buildArts.find((a) => a.id === "extra-visual-captures");
+    assert.ok(visual);
+    assert.equal(visual.label, "MCP Dossier");
+    assert.equal(visual.badge, "2 views");
+    assert.deepEqual(
+      visual.variants.map((v) => v.variantLabel),
+      ["Dark", "Light"],
+    );
+
+    for (const v of visual.variants) {
+      const res = await fetch(`${srv.url}api/artifact?conversationId=${convId}&name=${encodeURIComponent(v.name)}&raw=1`, { headers });
+      assert.equal(res.status, 200);
+      assert.equal(res.headers.get("content-type"), "image/png");
+      const bytes = Buffer.from(await res.arrayBuffer());
+      assert.equal(bytes.length, pngStub.length);
+    }
+
+    const appJsText = await (await fetch(`${srv.url}app.js`)).text();
+    assert.match(appJsText, /artifact-variant-bar/);
+    assert.match(appJsText, /artifact-open-in-editor/);
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+

@@ -10,35 +10,45 @@ import {
   recordVerifierReceipt,
   resolveBaseRef,
   resolveTrustDir,
+  resolveWorkspaceScope,
+  validateCritiqueDocument,
   validateFindingsDocument,
   validatePrBodyContract,
 } from "../../../scripts/trust/index.mjs";
 
+const REPORT_TARGETS = Object.freeze({
+  findings: { fileName: "findings.json", validate: validateFindingsDocument },
+  critique: { fileName: "critique.json", validate: validateCritiqueDocument },
+  security: { fileName: "security-findings.json", validate: validateFindingsDocument },
+});
+
 const USAGE = `Usage: node skills/pre-pr/scripts/pr-dossier.mjs [options]
 
 Options:
-  --base <ref>             Base git ref (defaults to origin/main, main, or HEAD~1)
-  --head <ref>             Head git ref (defaults to HEAD)
-  --cwd <dir>              Repository working directory (defaults to cwd)
-  --data-dir <dir>         Optional trust plugin data directory override
-  --artifact-dir <dir>     Conversation artifact directory for receipts & evidence.json
-  --findings <path>        Optional path to pr-verifier findings.json
-  --critique <path>        Optional path to design-critic critique.json
-  --security-findings <p>  Optional path to security-auditor security-findings.json
-  --unattended             Treat run as unattended factory execution
-  --pending-human-reviews <n>  Pending human-gated PR count for back-pressure check
-  --record-verifier        Append a verifier receipt from --findings before compiling evidence.json
-  --screenshots <paths>    Comma-separated screenshot paths to embed in carousel (antigravity mode)
-  --format <mode>          Output format: antigravity (default) or github
-  --proof-manifest <path>  Optional path to proof-manifest.json
-  --statechart <path>      Optional path to Mermaid stateDiagram-v2 (.mmd)
-  --feature-map <dir>      Optional path to verify-<app>/features directory
-  --repo-url <url>         Optional GitHub repository URL override
-  --merge-body <path>      Optional existing PR body Markdown file for idempotent updates
-  --check-pr-body <path>   Validate a PR body file (or '-' for stdin) and exit 0/1
-  --out <path>             Output Markdown path for compiled dossier or PR body
-  --json                   Emit machine-readable JSON output
-  -h, --help               Show this help text and exit 0`;
+  --base <ref>                  Base git ref (defaults to origin/main, main, or HEAD~1)
+  --head <ref>                  Head git ref (defaults to HEAD)
+  --cwd <dir>                   Repository working directory (defaults to cwd)
+  --data-dir <dir>              Optional trust plugin data directory override
+  --artifact-dir <dir>          Conversation artifact directory for receipts & evidence.json
+  --findings <path>             Optional path to pr-verifier findings.json
+  --critique <path>             Optional path to design-critic critique.json
+  --security-findings <path>    Optional path to security-auditor security-findings.json
+  --unattended                  Treat run as unattended factory execution
+  --pending-human-reviews <n>   Pending human-gated PR count for back-pressure check
+  --record-report <kind>        Validate and save findings|critique|security JSON into astack-trust/
+  --input <path|->              Input JSON file (or '-' for stdin) used with --record-report
+  --record-verifier             Append a verifier receipt from --findings before compiling evidence.json
+  --screenshots <paths>         Comma-separated screenshot paths to embed in carousel (antigravity mode)
+  --format <mode>               Output format: antigravity (default) or github
+  --proof-manifest <path>       Optional path to proof-manifest.json
+  --statechart <path>           Optional path to Mermaid stateDiagram-v2 (.mmd)
+  --feature-map <dir>           Optional path to verify-<app>/features directory
+  --repo-url <url>              Optional GitHub repository URL override
+  --merge-body <path>           Optional existing PR body Markdown file for idempotent updates
+  --check-pr-body <path>        Validate a PR body file (or '-' for stdin) and exit 0/1
+  --out <path>                  Output Markdown path for compiled dossier or PR body
+  --json                        Emit machine-readable JSON output
+  -h, --help                    Show this help text and exit 0`;
 
 function main() {
   const { values } = parseArgs({
@@ -53,6 +63,8 @@ function main() {
       "security-findings": { type: "string" },
       unattended: { type: "boolean" },
       "pending-human-reviews": { type: "string" },
+      "record-report": { type: "string" },
+      input: { type: "string" },
       "record-verifier": { type: "boolean", default: false },
       screenshots: { type: "string" },
       format: { type: "string", default: "antigravity" },
@@ -100,6 +112,57 @@ function main() {
     : [];
 
   const cwd = values.cwd ?? process.cwd();
+  if (values["record-report"] !== undefined) {
+    const kind = String(values["record-report"]).trim();
+    const spec = REPORT_TARGETS[kind];
+    if (!spec) {
+      throw new Error(`Invalid --record-report kind "${kind}": expected findings, critique, or security`);
+    }
+    const workspaceDir = path.resolve(cwd);
+    const scope = resolveWorkspaceScope(workspaceDir, { checkEnrollment: false });
+    if (scope.kind === "non_repo") {
+      throw new Error("--record-report requires an active git repository");
+    }
+    const src = values.input ?? "-";
+    const rawJson =
+      src === "-"
+        ? fs.readFileSync(0, "utf8")
+        : fs.readFileSync(path.resolve(workspaceDir, src), "utf8");
+    const doc = JSON.parse(rawJson);
+    const errs = spec.validate(doc);
+    if (errs.length > 0) {
+      throw new Error(`Invalid ${spec.fileName}: ${errs.join("; ")}`);
+    }
+    const trustDir = resolveTrustDir({ workspaceDir, artifactDir: values["artifact-dir"] ?? null });
+    if (!trustDir) {
+      throw new Error("Could not resolve active trust directory");
+    }
+    fs.mkdirSync(trustDir, { recursive: true });
+    const targetPath = path.join(trustDir, spec.fileName);
+    const tmpPath = path.join(
+      trustDir,
+      `${spec.fileName}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
+    );
+    fs.writeFileSync(tmpPath, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+    fs.renameSync(tmpPath, targetPath);
+    if (kind === "findings") {
+      recordVerifierReceipt({
+        trustDir,
+        conversationId: "pr-verifier",
+        headSha: doc.headSha?.trim() || readHeadShaFast(workspaceDir),
+        verdict: doc.verdict,
+        findingsPath: targetPath,
+      });
+    }
+    const status = kind === "critique" ? doc.position : doc.verdict;
+    if (values.json) {
+      process.stdout.write(`${JSON.stringify({ ok: true, kind, status, targetPath }, null, 2)}\n`);
+    } else {
+      process.stdout.write(`Recorded ${spec.fileName} (${status}) at ${targetPath}\n`);
+    }
+    return;
+  }
+
   if (values["record-verifier"] && values.findings) {
     const absFindings = path.resolve(cwd, values.findings);
     const findingsDoc = JSON.parse(fs.readFileSync(absFindings, "utf8"));

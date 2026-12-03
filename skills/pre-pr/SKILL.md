@@ -22,7 +22,7 @@ node "<skill-dir>/scripts/pr-dossier.mjs" \
 
 For GitHub PR descriptions, pass `--format github` (with optional `--proof-manifest`, `--statechart`, `--feature-map`, `--repo-url`, and `--merge-body`) to emit a `PASS`/`FAIL`/`SKIP`/`UNREACHABLE` verification table and a single-line bot metadata comment inside `<!-- astack:pr-proof:start/end -->` markers, plus an earned `stateDiagram-v2` statechart when changing state machines, protocols, or formal verifiers. Validate any PR body file or stdin stream with `--check-pr-body <file|->`.
 
-If UI screenshots were captured outside `<artifact-dir>`, copy them into `<artifact-dir>` with `write_file` (`UserFacing: true`, `RequestFeedback: false`) so the user can drag-select regions and leave visual image comments directly inside Antigravity (`screenshots.md`).
+If UI screenshots were captured outside `<artifact-dir>`, keep intermediate/debug theme captures inside `<artifact-dir>/scratch/` and copy only curated proof screenshots into `<artifact-dir>/` (`write_file`, `UserFacing: true`, `RequestFeedback: false`) when embedding them in `pr-review.md` or `walkthrough.md` so the Timeline collapses them into a single `Visual Captures` gallery without cluttering the step list.
 
 ## 2. Parallel Stage 5 Multi-Axis Fan-Out
 
@@ -34,17 +34,17 @@ Run the independent read-only Stage 5 evaluators in parallel (`Workspace: "inher
    - When non-test implementation changes have targeted tests, run disposable-worktree mutation proof:
      `node skills/pre-pr/scripts/prove-test.mjs --base origin/main --record --artifact-dir "<artifact-dir>" --json -- <targeted-test-command>`
      (`prove-test.mjs` executes inside a disposable temp git worktree, never mutating the main working tree, so parallel readers never race.)
-   - Save validated output to `<artifact-dir>/astack-trust/findings.json`.
+   - Persist validated output via `record_review_report` (MCP) or `--record-report findings --input -` (CLI) — **never** call `write_file` directly on `<artifact-dir>/astack-trust/*.json`.
 2. **Adversarial architecture critic (`design-critic`):**
    - Spawn `design-critic` (`agents/design-critic.md`) with the base ref and `skills/pre-pr/scripts/critique-schema.json`.
    - Keep `design-critic` strictly orthogonal: it hunts assumption propagation, abstraction bloat, hidden behavior shifts behind green tests, blast radius, and comprehension debt without re-running tests or emitting style nits.
-   - Save validated output to `<artifact-dir>/astack-trust/critique.json`.
+   - Persist validated output via `record_review_report` (`kind: "critique"`) or `--record-report critique --input -`.
 3. **Conditional security auditor (`security-auditor`):**
    - Spawn `security-auditor` (`agents/security-auditor.md`) whenever the diff touches auth, crypto, untrusted parsing/network/shell boundaries, hooks, `scripts/trust/**`, `.agents/**`, `REVIEW.md`, `sidecar.json`, `mcp_config.json`, dependencies, secrets, or Tier 2/3 files.
-   - Save validated output to `<artifact-dir>/astack-trust/security-findings.json`.
+   - Persist validated output via `record_review_report` (`kind: "security"`) or `--record-report security --input -`.
 4. **Re-compile multi-axis dossier (no score merging):**
    - Confirm `git status --short` in the parent workspace remains clean of auditor edits.
-   - Re-run `compile_pr_dossier` in the parent conversation and `pr-dossier.mjs` passing `--findings "<artifact-dir>/astack-trust/findings.json"`, `--critique "<artifact-dir>/astack-trust/critique.json"`, and (when run) `--security-findings "<artifact-dir>/astack-trust/security-findings.json"`. Each axis renders separately without merging or reranking verdicts; `critic.position === "oppose"`, `prove-test: FAILED`, or any `security` `important` finding blocks `autoMergeEligible`.
+   - Re-run `compile_pr_dossier` in the parent conversation (rendering the unified multi-axis Review Findings PR Dossier card inline while the `AStack` sidecar Dossier view reflects all attached reports) and `pr-dossier.mjs` passing `--findings`, `--critique`, and (when run) `--security-findings`. Each axis renders separately without merging or reranking verdicts; `critic.position === "oppose"`, `prove-test: FAILED`, or any `security` `important` finding blocks `autoMergeEligible`.
 
 ## 3. Remediation Loop (3-Round Cap)
 

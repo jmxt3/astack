@@ -840,30 +840,116 @@ const EXTRA_ARTIFACT_SKIP = new Set([
   "task.md",
   "decisions.tsv",
 ]);
+const PRIMARY_EXTRA_ARTIFACT_RE = /\.(?:md|svg|html|pdf)$/i;
+const RASTER_CAPTURE_RE = /\.(?:png|jpe?g|webp)$/i;
+const CAPTURE_ACRONYMS = new Map([
+  ["mcp", "MCP"],
+  ["ui", "UI"],
+  ["pr", "PR"],
+  ["tla", "TLA+"],
+  ["api", "API"],
+]);
+const CAPTURE_VARIANT_TOKENS = new Set(["dark", "light", "desktop", "mobile", "tablet", "wide", "narrow"]);
+
+function formatExtraToken(token) {
+  const lower = token.toLowerCase();
+  if (CAPTURE_ACRONYMS.has(lower)) return CAPTURE_ACRONYMS.get(lower);
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
 
 function formatArtifactLabel(filename) {
   const stem = filename.replace(/\.[^.]+$/, "");
   return stem
     .split(/[-_]+/)
     .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .map((w) => formatExtraToken(w))
     .join(" ");
 }
 
-function collectExtraBrainArtifacts(brainConvDir) {
+function parseCaptureMetadata(filename) {
+  const stem = filename.replace(/\.[^.]+$/, "");
+  const tokens = stem.split(/[-_]+/).filter(Boolean);
+  const subjectTokens = [];
+  const variantTokens = [];
+  for (const tok of tokens) {
+    const lower = tok.toLowerCase();
+    if (CAPTURE_VARIANT_TOKENS.has(lower) || /^\d+x\d+$/i.test(lower)) {
+      variantTokens.push(formatExtraToken(tok));
+    } else {
+      subjectTokens.push(tok);
+    }
+  }
+  if (subjectTokens.length > 1 && subjectTokens[0].toLowerCase() === "review") {
+    subjectTokens.shift();
+  }
+  const subject = subjectTokens.length > 0
+    ? subjectTokens.map((t) => formatExtraToken(t)).join(" ")
+    : "Visual Captures";
+  const variantOnly = variantTokens.join(" ") || formatArtifactLabel(filename);
+  return {
+    subject,
+    variantOnly,
+    fullLabel: variantTokens.length > 0 ? `${subject} · ${variantTokens.join(" ")}` : subject,
+  };
+}
+
+function extractEmbeddedImageNames(brainConvDir) {
+  const names = new Set();
+  for (const docName of ["walkthrough.md", "pr-review.md"]) {
+    const docPath = path.join(brainConvDir, docName);
+    if (!fs.existsSync(docPath)) continue;
+    let raw = "";
+    try {
+      raw = fs.readFileSync(docPath, "utf8");
+    } catch {
+      continue;
+    }
+    const re = /!\[[^\]]*\]\(([^)\r\n]+)\)/g;
+    let match;
+    while ((match = re.exec(raw)) !== null) {
+      const target = match[1].trim().replace(/^<|>$/g, "").split(/[?#]/)[0];
+      const base = path.posix.basename(target.replace(/\\/g, "/")).toLowerCase();
+      if (base && RASTER_CAPTURE_RE.test(base)) {
+        names.add(base);
+      }
+    }
+  }
+  return names;
+}
+
+function collectExtraBrainArtifacts(brainConvDir, { cycleStart = null, embeddedImages = null } = {}) {
   if (!brainConvDir || !fs.existsSync(brainConvDir)) return [];
-  const out = [];
   let entries = [];
   try {
     entries = fs.readdirSync(brainConvDir, { withFileTypes: true });
   } catch {
-    return out;
+    return [];
   }
-  const names = entries
-    .filter((e) => e.isFile() && !e.name.startsWith(".") && !EXTRA_ARTIFACT_SKIP.has(e.name) && /\.(?:md|png|svg|html|pdf)$/i.test(e.name))
+  const candidates = entries
+    .filter(
+      (e) =>
+        e.isFile() &&
+        !e.name.startsWith(".") &&
+        !EXTRA_ARTIFACT_SKIP.has(e.name) &&
+        (PRIMARY_EXTRA_ARTIFACT_RE.test(e.name) || RASTER_CAPTURE_RE.test(e.name)),
+    )
     .map((e) => e.name)
+    .filter((name) => {
+      if (!cycleStart) return true;
+      try {
+        const mtimeIso = fs.statSync(path.join(brainConvDir, name)).mtime.toISOString();
+        return !isTimestampBeforeCycle(mtimeIso, cycleStart);
+      } catch {
+        return false;
+      }
+    })
     .sort();
-  for (const name of names) {
+
+  const primaryNames = candidates.filter((name) => PRIMARY_EXTRA_ARTIFACT_RE.test(name));
+  const rasterNames = candidates.filter((name) => RASTER_CAPTURE_RE.test(name));
+
+  const out = [];
+  for (const name of primaryNames) {
     const uri = resolveSafeArtifactUri(brainConvDir, name);
     if (!uri) continue;
     out.push({
@@ -878,6 +964,50 @@ function collectExtraBrainArtifacts(brainConvDir) {
     });
     if (out.length >= 3) break;
   }
+
+  if (rasterNames.length > 0) {
+    const embeddedSet = embeddedImages instanceof Set ? embeddedImages : extractEmbeddedImageNames(brainConvDir);
+    const referenced = embeddedSet.size > 0
+      ? rasterNames.filter((name) => embeddedSet.has(name.toLowerCase()))
+      : [];
+    const selectedRasters = referenced.length > 0 ? referenced : rasterNames;
+    const rawVariants = [];
+    for (const name of selectedRasters) {
+      const uri = resolveSafeArtifactUri(brainConvDir, name);
+      if (!uri) continue;
+      const meta = parseCaptureMetadata(name);
+      rawVariants.push({
+        name,
+        label: meta.fullLabel,
+        subject: meta.subject,
+        variantOnly: meta.variantOnly,
+        uri,
+      });
+    }
+    if (rawVariants.length > 0) {
+      const subjects = new Set(rawVariants.map((v) => v.subject));
+      const singleSubject = subjects.size === 1 ? rawVariants[0].subject : null;
+      const variants = rawVariants.map((v) => ({
+        name: v.name,
+        label: v.label,
+        subject: v.subject,
+        variantLabel: singleSubject ? v.variantOnly : v.label,
+        uri: v.uri,
+      }));
+      out.push({
+        id: "extra-visual-captures",
+        key: "visual-captures",
+        name: variants[0].name,
+        label: singleSubject || "Visual Captures",
+        uri: variants[0].uri,
+        status: "done",
+        badge: variants.length > 1 ? `${variants.length} views` : "",
+        kind: "file",
+        variants,
+      });
+    }
+  }
+
   return out;
 }
 
@@ -2424,6 +2554,97 @@ function mergeChildTranscriptSignals(sig, brainDir, workspaceDir, parentConvId) 
   return sig;
 }
 
+function readJsonSafe(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    return JSON.parse(fs.readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function readTimelineReviewSummary({ brainConvDir, workspaceDir, evidence, headSha }) {
+  const convTrustDir = brainConvDir ? resolveTrustDir({ artifactDir: brainConvDir }) : null;
+  const repoTrustDir = workspaceDir ? resolveTrustDir({ workspaceDir }) : null;
+  const readAxisDoc = (fileName) =>
+    (convTrustDir ? readJsonSafe(path.join(convTrustDir, fileName)) : null) ??
+    (repoTrustDir && repoTrustDir !== convTrustDir ? readJsonSafe(path.join(repoTrustDir, fileName)) : null);
+
+  const findingsDoc = readAxisDoc("findings.json");
+  const critiqueDoc = readAxisDoc("critique.json");
+  const securityDoc = readAxisDoc("security-findings.json");
+  const isStale = (docHead, fallbackStale) => {
+    if (docHead) return Boolean(headSha && docHead !== headSha);
+    return Boolean(fallbackStale);
+  };
+
+  const verRaw = findingsDoc ?? (evidence?.verifier?.verdict ? evidence.verifier : null);
+  const verAttached = Boolean(verRaw);
+  const verVerdict = verAttached ? verRaw.verdict ?? null : null;
+  const verStale = isStale(findingsDoc?.headSha?.trim() || null, evidence?.verifier?.stale);
+  const verImportant = findingsDoc
+    ? (Array.isArray(findingsDoc.findings) ? findingsDoc.findings.filter((f) => f.severity === "important").length : 0)
+    : Number(evidence?.verifier?.importantCount ?? 0);
+  const verTotal = findingsDoc
+    ? (Array.isArray(findingsDoc.findings) ? findingsDoc.findings.length : 0)
+    : verImportant;
+  const verTone = !verAttached
+    ? "neutral"
+    : verVerdict === "FAIL" || verImportant > 0
+      ? "err"
+      : verStale
+        ? "warn"
+        : verVerdict === "PASS" || verVerdict === "PASS_WITH_NOTES"
+          ? "ok"
+          : "warn";
+
+  const critRaw = critiqueDoc ?? (evidence?.critic?.attached ? evidence.critic : null);
+  const critAttached = Boolean(critRaw);
+  const critPos = critAttached ? critRaw.position ?? null : null;
+  const critStale = isStale(critiqueDoc?.headSha?.trim() || null, evidence?.critic?.stale);
+  const critSmells = Array.isArray(critRaw?.smells) ? critRaw.smells.length : Number(evidence?.critic?.smellsCount ?? 0);
+  const critBlocking = critAttached && critPos === "oppose" ? Math.max(1, critSmells) : 0;
+  const critTone = !critAttached
+    ? "neutral"
+    : critPos === "oppose"
+      ? "err"
+      : critStale
+        ? "warn"
+        : critPos === "no-objection"
+          ? "ok"
+          : "warn";
+
+  const secRaw = securityDoc ?? (evidence?.security?.attached ? evidence.security : null);
+  const secAttached = Boolean(secRaw);
+  const secVerdict = secAttached ? secRaw.verdict ?? null : null;
+  const secStale = isStale(securityDoc?.headSha?.trim() || null, evidence?.security?.stale);
+  const secImportant = securityDoc
+    ? (Array.isArray(securityDoc.findings) ? securityDoc.findings.filter((f) => f.severity === "important").length : 0)
+    : Number(evidence?.security?.importantCount ?? 0);
+  const secTotal = securityDoc
+    ? (Array.isArray(securityDoc.findings) ? securityDoc.findings.length : 0)
+    : Number(evidence?.security?.totalFindings ?? secImportant);
+  const secTone = !secAttached
+    ? "neutral"
+    : secVerdict === "FAIL" || secImportant > 0
+      ? "err"
+      : secStale
+        ? "warn"
+        : secVerdict === "PASS" || secVerdict === "PASS_WITH_NOTES"
+          ? "ok"
+          : "warn";
+
+  const axes = [
+    { key: "verifier", label: "Verifier", attached: verAttached, status: verVerdict || "PENDING", tone: verTone, blockingCount: verImportant, totalCount: verTotal, stale: verStale },
+    { key: "critic", label: "Critique", attached: critAttached, status: critPos || "PENDING", tone: critTone, blockingCount: critBlocking, totalCount: critSmells, stale: critStale },
+    { key: "security", label: "Security", attached: secAttached, status: secVerdict || "OPTIONAL", tone: secTone, blockingCount: secImportant, totalCount: secTotal, stale: secStale },
+  ];
+  const attachedCount = axes.filter((a) => a.attached).length;
+  if (attachedCount === 0) return null;
+  const blockingCount = verImportant + critBlocking + secImportant;
+  return { attachedCount, blockingCount, axes };
+}
+
 function loadConversationTrust(brainConvDir, workspaceDir, conversationId, childConvIds, headSha, sig) {
   const convTrustDir = brainConvDir ? resolveTrustDir({ artifactDir: brainConvDir }) : null;
   const repoTrustDir = workspaceDir ? resolveTrustDir({ workspaceDir }) : null;
@@ -3314,7 +3535,7 @@ function buildStageStats(stage, {
   return { agents, prs, artifacts, tasks };
 }
 
-function buildStageArtifacts(stage, { diagnosisArtifact, planArtifact, walkthroughArtifact, reviewArtifact, brainConvDir, pr, prs, shipped }) {
+function buildStageArtifacts(stage, { diagnosisArtifact, planArtifact, walkthroughArtifact, reviewArtifact, brainConvDir, cycleStart = null, pr, prs, shipped }) {
   if (stage.id === "plan") {
     const out = [];
     if (diagnosisArtifact) {
@@ -3349,7 +3570,7 @@ function buildStageArtifacts(stage, { diagnosisArtifact, planArtifact, walkthrou
         kind: "file",
       });
     }
-    return [...out, ...collectExtraBrainArtifacts(brainConvDir)];
+    return [...out, ...collectExtraBrainArtifacts(brainConvDir, { cycleStart })];
   }
   if (stage.id === "review") {
     if (!reviewArtifact) return [];
@@ -4228,6 +4449,18 @@ export function evaluateTimelineSnapshot({
     shipped,
   });
   const buildInProgress = buildStage.status === "active" || buildStage.status === "stale";
+  const reviewSummary = readTimelineReviewSummary({
+    brainConvDir,
+    workspaceDir,
+    evidence,
+    headSha: setup.headSha,
+  });
+  if (buildInProgress && reviewSummary && reviewSummary.blockingCount > 0) {
+    buildStage.remediationBanner = {
+      blockingCount: reviewSummary.blockingCount,
+      label: `Fixing ${reviewSummary.blockingCount} Stage-5 ${reviewSummary.blockingCount === 1 ? "blocker" : "blockers"}`,
+    };
+  }
   const reviewStage = buildReviewStage({
     buildStatus: buildStage.status,
     reviewStarted,
@@ -4241,6 +4474,9 @@ export function evaluateTimelineSnapshot({
     prVerifierRunning,
     reviewAfterShip,
   });
+  if (reviewSummary) {
+    reviewStage.reviewSummary = reviewSummary;
+  }
   const hasPriorPrs = sig.priorCycles.some((c) => c.prs.length > 0);
   const mergedPrNumbers = sig.prs.size > 0 || hasPriorPrs ? readMergedPrNumbersFast(workspaceDir) : new Set();
   const STATE_RANK = { open: 0, merged: 1, closed: 2 };
@@ -4406,6 +4642,7 @@ export function evaluateTimelineSnapshot({
       walkthroughArtifact,
       reviewArtifact,
       brainConvDir,
+      cycleStart,
       pr: sig.pr,
       prs: prItems,
       shipped,
