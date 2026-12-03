@@ -199,6 +199,7 @@ export function recordOutcomeWithTrustSync(args: {
   readonly dedupeOutcomes?: readonly TrustOutcome[] | null;
   readonly now?: string;
   readonly dataDir?: string | null;
+  readonly conversationId?: string | null;
 }): {
   readonly duplicate: boolean;
   readonly entry: LedgerEntry;
@@ -207,23 +208,74 @@ export function recordOutcomeWithTrustSync(args: {
   readonly trust: Record<string, unknown>;
 };
 
+export interface ConversationMode {
+  readonly schemaVersion: 1;
+  readonly conversationId: string | null;
+  readonly beastOn: boolean;
+  readonly updatedAt: string | null;
+}
+
+export function resolveConversationModePath(
+  repoId: string,
+  conversationId: string | null | undefined,
+  options?: { readonly dataDir?: string | null }
+): {
+  readonly storeDir: string;
+  readonly sessionsDir: string;
+  readonly safeId: string;
+  readonly modePath: string;
+} | null;
+
+export function readConversationMode(
+  repoId: string,
+  conversationId: string | null | undefined,
+  options?: { readonly dataDir?: string | null }
+): {
+  readonly present: boolean;
+  readonly parseError: string | null;
+  readonly conversationId: string | null;
+  readonly modePath: string | null;
+  readonly mode: ConversationMode;
+};
+
+export function writeConversationModeAtomic(
+  repoId: string,
+  conversationId: string,
+  patch: { readonly beastOn?: boolean },
+  options?: {
+    readonly dataDir?: string | null;
+    readonly now?: string;
+    readonly alreadyLocked?: boolean;
+  }
+): {
+  readonly mode: ConversationMode;
+  readonly modePath: string;
+};
+
 export function applyTrustSettingsAction(args: {
   readonly repoId: string;
+  readonly conversationId?: string | null;
   readonly policy?: Record<string, unknown>;
   readonly action: Record<string, unknown>;
   readonly dataDir?: string | null;
   readonly now?: string;
 }): {
+  readonly settings: Record<string, unknown>;
   readonly settingsPath: string;
+  readonly mode?: ConversationMode;
+  readonly modePath?: string;
   readonly trust: Record<string, unknown>;
 };
 
 export function evaluateRepoTrust(args: {
   readonly repoId: string;
+  readonly conversationId?: string | null;
   readonly policy?: Record<string, unknown>;
   readonly dataDir?: string | null;
   readonly nowMs?: number;
 }): {
+  readonly conversationId: string | null;
+  readonly modePath: string | null;
   readonly chainValid: boolean;
   readonly frozen: boolean;
   readonly beastOn: boolean;

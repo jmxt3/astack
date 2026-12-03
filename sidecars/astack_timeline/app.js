@@ -3914,7 +3914,7 @@
     );
 
     const picker = el("section", "delegate-picker");
-    picker.appendChild(el("span", "delegate-picker-label", "Autonomy & Promotion Settings (local plugin data, protected from agent writes)"));
+    picker.appendChild(el("span", "delegate-picker-label", "Autonomy & Promotion Settings (Auto Mode is per chat; promotion and ceilings are per repo)"));
     const row1 = el("div", "delegate-pick-chips");
     for (const [val, lbl] of [[false, "Auto Mode: Off"], [true, "Auto Mode: On"]]) {
       const b = el("button", "pick-chip", lbl);
@@ -4952,6 +4952,13 @@
       state.reviewPrExpandedIntent = null;
       state.reviewPrMoreOpen = false;
       state.riskCardExpanded = { files: false, more: false, rollback: false, outcome: false };
+      state.beastDrawerOpen = false;
+      clearBeastTimers();
+      state.beast.initialized = false;
+      state.beast.igniting = false;
+      state.beast.haloMode = "none";
+      state.beast.prevOn = false;
+      state.beast.pendingOn = false;
       resetExpansionState();
       clearCompletionFadeTimer();
       state.completion.initialized = false;
@@ -5451,7 +5458,7 @@
         beastDrawer.classList.remove("hidden");
 
         const r1 = el("div", "beast-ctrl-row");
-        r1.appendChild(el("span", "beast-ctrl-label", "Auto Mode (run up to earned level)"));
+        r1.appendChild(el("span", "beast-ctrl-label", "Auto Mode (this chat)"));
         const g1 = el("div", "beast-seg-group");
         for (const [val, lbl] of [[false, "Off"], [true, "On"]]) {
           const b = el("button", "subcmd-pill is-sans", lbl);

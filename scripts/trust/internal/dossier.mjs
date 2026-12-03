@@ -797,6 +797,7 @@ export function compilePrDossier({
   repoUrl = null,
   mergeBodyPath = null,
   dataDir = null,
+  conversationId = null,
   writeEvidence = true,
 } = {}) {
   if (format !== "antigravity" && format !== "github") {
@@ -1185,7 +1186,7 @@ export function compilePrDossier({
   const scope = resolveEnrolledWorkspaceScope(workspaceDir, { baseRef: resolvedBase });
   const repoTrust =
     scope.kind !== "non_repo" && scope.repoId
-      ? evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir })
+      ? evaluateRepoTrust({ repoId: scope.repoId, conversationId, policy, dataDir })
       : null;
   const resolvedPendingHumanReviews = resolvePendingHumanReviews(pendingHumanReviews);
   const resolvedUnattended = resolveUnattended({ unattended, trust: repoTrust });

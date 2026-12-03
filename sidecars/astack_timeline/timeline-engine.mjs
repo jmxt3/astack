@@ -4487,7 +4487,12 @@ export function evaluateTimelineSnapshot({
     (sig.changedFiles.size > 0 ? classifyDominantCategory([...sig.changedFiles]) : "ui");
   const repoTrust =
     workspaceScope.kind === "enrolled_repo"
-      ? evaluateRepoTrust({ repoId: workspaceScope.repoId, policy: policyResult.policy, dataDir })
+      ? evaluateRepoTrust({
+          repoId: workspaceScope.repoId,
+          conversationId: conversationId || null,
+          policy: policyResult.policy,
+          dataDir,
+        })
       : null;
   const activeCatState = repoTrust?.categories?.[activeCategory] ?? null;
   let promoBanner = null;

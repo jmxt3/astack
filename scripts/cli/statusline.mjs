@@ -160,8 +160,10 @@ export function readCliPipelineState(rawPayload) {
       : null;
   let trustLevel = null;
   let beastOn = false;
+  const rawConv = payload.conversation_id ?? payload.conversationId ?? payload.session_id ?? payload.sessionId;
+  const conversationId = typeof rawConv === "string" && rawConv.trim() ? rawConv.trim() : null;
   if (enrolledScope) {
-    const repoTrust = evaluateRepoTrust({ repoId: enrolledScope.repoId, policy: enrolledPolicy });
+    const repoTrust = evaluateRepoTrust({ repoId: enrolledScope.repoId, conversationId, policy: enrolledPolicy });
     beastOn = repoTrust.beastOn;
     if (!activeCategory || !Object.hasOwn(repoTrust.categories, activeCategory)) {
       const best = [...repoTrust.categoryList].sort(
