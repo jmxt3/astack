@@ -299,17 +299,17 @@ test("live AStack repo validates cleanly and enforces UI/Orchestrator and agent 
   }
 });
 
-test("live repo matches scripts/catalog.json manualOnlySkills (38 manual-only, 29 auto-invocable)", () => {
+test("live repo matches scripts/catalog.json manualOnlySkills (51 manual-only, 18 auto-invocable) and 6-agent budget", () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(DEFAULT_ROOT_DIR, "scripts", "catalog.json"), "utf8"));
   const manualSet = new Set(catalog.manualOnlySkills);
-  assert.equal(manualSet.size, 38);
+  assert.equal(manualSet.size, 51);
 
   const skillDirs = fs
     .readdirSync(path.join(DEFAULT_ROOT_DIR, "skills"), { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
-  assert.equal(skillDirs.length, 67);
+  assert.equal(skillDirs.length, 69);
 
   let manualCount = 0;
   let autoCount = 0;
@@ -325,8 +325,87 @@ test("live repo matches scripts/catalog.json manualOnlySkills (38 manual-only, 2
       autoCount++;
     }
   }
-  assert.equal(manualCount, 38);
-  assert.equal(autoCount, 29);
+  assert.equal(manualCount, 51);
+  assert.equal(autoCount, 18);
+
+  const live = validateAStack(DEFAULT_ROOT_DIR, { withAgy: false });
+  assert.equal(live.stats.agents, 6);
+  assert.equal(live.stats.subagents, 5);
+  assert.ok(
+    live.stats.subagentDescriptionBytes <= 900,
+    `Expected permanent subagent description bytes <= 900, got ${live.stats.subagentDescriptionBytes}`,
+  );
+});
+
+test("validateAStack enforces maxSubagents, maxSubagentDescriptionBytes, and competing-workflow leak guards with complementary allowlist", () => {
+  const tmp = makeTempDir("astack-subagent-leak-test-");
+  try {
+    writeFile(path.join(tmp, "plugin.json"), JSON.stringify({ name: "astack", author: { name: "João Machete" } }));
+    writeFile(path.join(tmp, "LICENSE"), "Lauren Tan\nJoão Machete\n");
+    writeFile(
+      path.join(tmp, "scripts", "catalog.json"),
+      JSON.stringify({
+        maxAutoInvokeSkills: 20,
+        maxAutoInvokeDescriptionBytes: 5500,
+        maxSubagents: 1,
+        maxSubagentDescriptionBytes: 50,
+        manualOnlySkills: [],
+      }),
+    );
+    writeFile(
+      path.join(tmp, "CREDITS.md"),
+      "# Credits\n\nInspired by agent-skills, planning-and-task-breakdown, and test-driven-development.\n",
+    );
+    writeFile(
+      path.join(tmp, "docs", "guide", "01-setup.md"),
+      "# Setup\n\nDisable agent-skills globally. Keep chrome-devtools-plugin, chrome-devtools-mcp, a11y-debugging, playwright, and github-mcp-server enabled.\n",
+    );
+    writeFile(
+      path.join(tmp, "skills", "clean-skill", "SKILL.md"),
+      "---\nname: clean-skill\ndescription: Works with chrome-devtools-plugin, playwright, and github-mcp-server.\n---\n\nUse chrome-devtools-mcp and a11y-debugging.\n",
+    );
+    writeFile(
+      path.join(tmp, "agents", "primary.md"),
+      "---\nname: primary\ndescription: Primary orchestrator excluded from subagent cap because subagent is false even when description is very long.\nmainAgent: true\nsubagent: false\nmodel: inherit\n---\n\n# Primary\n",
+    );
+    writeFile(
+      path.join(tmp, "agents", "sub-one.md"),
+      "---\nname: sub-one\ndescription: Short subagent description\nmainAgent: false\nsubagent: true\nmodel: inherit\n---\n\n# Sub One\n",
+    );
+
+    const clean = validateAStack(tmp, { withAgy: false });
+    assert.equal(clean.ok, true, JSON.stringify(clean.errors));
+    assert.equal(clean.stats.subagents, 1);
+
+    writeFile(
+      path.join(tmp, "agents", "sub-two.md"),
+      "---\nname: sub-two\ndescription: Second subagent pushing count and description bytes over cap.\nmainAgent: false\nsubagent: true\nmodel: inherit\n---\n\n# Sub Two\n",
+    );
+    writeFile(
+      path.join(tmp, "skills", "leaky-skill", "SKILL.md"),
+      "---\nname: leaky-skill\ndescription: Calls planning-and-task-breakdown and agent-skills.\n---\n\nRun spec-driven-development and using-agent-skills.\n",
+    );
+    writeFile(
+      path.join(tmp, "skills", "url-leak-skill", "SKILL.md"),
+      "---\nname: url-leak-skill\ndescription: Links to competing workflow pack.\n---\n\nSee https://github.com/addyosmani/agent-skills/tree/main/skills/planning-and-task-breakdown\n",
+    );
+
+    const broken = validateAStack(tmp, { withAgy: false });
+    assert.equal(broken.ok, false);
+    const msgs = broken.errors.map((e) => `${e.file}: ${e.message}`).join("\n");
+    assert.match(msgs, /Permanent subagent count 2 exceeds maxSubagents \(1\)/);
+    assert.match(msgs, /Permanent subagent description bytes \d+ exceeds maxSubagentDescriptionBytes \(50\)/);
+    assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-planning-and-task-breakdown/);
+    assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-spec-driven-development/);
+    assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-using-agent-skills/);
+    assert.match(msgs, /skills\/leaky-skill\/SKILL\.md:.*competing-agent-skills/);
+    assert.match(msgs, /skills\/url-leak-skill\/SKILL\.md:.*competing-planning-and-task-breakdown/);
+    assert.match(msgs, /skills\/url-leak-skill\/SKILL\.md:.*competing-agent-skills/);
+    assert.doesNotMatch(msgs, /CREDITS\.md:/);
+    assert.doesNotMatch(msgs, /docs\/guide\/01-setup\.md:/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
 
 test("validateAStack rejects hook script gaps, drifted matchers, trust/internal imports, and pr-verifier tools", () => {
@@ -337,6 +416,14 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
     writeFile(
       path.join(tmp, "agents", "pr-verifier.md"),
       "---\nname: pr-verifier\ndescription: verifier\ntools:\n  - read_file\n---\n\n# Verifier\n",
+    );
+    writeFile(
+      path.join(tmp, "agents", "design-critic.md"),
+      "---\nname: design-critic\ndescription: critic\ntools:\n  - read_file\n---\n\n# Critic\n",
+    );
+    writeFile(
+      path.join(tmp, "agents", "security-auditor.md"),
+      "---\nname: security-auditor\ndescription: security\ntools:\n  - read_file\n---\n\n# Security\n",
     );
     writeFile(
       path.join(tmp, "hooks.json"),
@@ -384,6 +471,8 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
 
     const msgs = validateAStack(tmp, { withAgy: false }).errors.map((e) => e.message).join("\n");
     assert.match(msgs, /agents\/pr-verifier\.md must omit tools:/);
+    assert.match(msgs, /agents\/design-critic\.md must omit tools:/);
+    assert.match(msgs, /agents\/security-auditor\.md must omit tools:/);
     assert.match(msgs, /astack-secret-guard PreToolUse matcher drifted from TOOL_MATCHERS/);
     assert.match(msgs, /astack-secret-guard references missing hook script: scripts\/hooks\/does-not-exist\.mjs/);
     assert.match(msgs, /Direct import of scripts\/trust\/internal\/\* is forbidden/);
@@ -395,7 +484,7 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
   }
 });
 
-test("all 20 bundled CLI entrypoints exit 0 on --help and -h with zero module-type warnings", () => {
+test("all 21 bundled CLI entrypoints exit 0 on --help and -h with zero module-type warnings", () => {
   const clis = [
     "scripts/validate-astack.mjs",
     "scripts/upstream-watch.mjs",
@@ -415,6 +504,7 @@ test("all 20 bundled CLI entrypoints exit 0 on --help and -h with zero module-ty
     "skills/security-audit/scripts/validate-findings.cjs",
     "skills/security-audit/scripts/validate-coverage-ledger.cjs",
     "skills/pre-pr/scripts/pr-dossier.mjs",
+    "skills/pre-pr/scripts/prove-test.mjs",
     "skills/audit-architecture/scripts/arch-audit.mjs",
     "sidecars/astack_timeline/main.mjs",
   ];

@@ -26,42 +26,42 @@ export const PIPELINE_STAGES = [
     number: 1,
     gate: "AUTO",
     title: "Understand & Align",
-    tools: ["/how", "/why", "base REVIEW.md", "GLOSSARY.md"],
+    tools: ["research", "/triage", "/how", "/why", "base REVIEW.md", "GLOSSARY.md", ".out-of-scope/"],
   },
   {
     id: "plan",
     number: 2,
     gate: "HUMAN GATE",
     title: "Implementation Plan",
-    tools: ["implementation_plan.md", "Proceed"],
+    tools: ["/plan", "/slice-plan", "/grill-me", "implementation_plan.md", "Proceed"],
   },
   {
     id: "build",
     number: 3,
     gate: "AUTO",
     title: "Build & Guard",
-    tools: ["astack-agent", "/swarm", "/tdd", "receipt-ledger", "guards"],
+    tools: ["astack-agent", "/swarm", "/tdd", "TESTS_ARE_LOAD_BEARING", "receipt-ledger", "guards"],
   },
   {
     id: "clean",
     number: 4,
     gate: "AUTO",
     title: "Clean & Harden",
-    tools: ["/deslop", "/no-comments", "re-verify tests"],
+    tools: ["/deslop", "/no-comments (comment-sicko)", "re-verify tests"],
   },
   {
     id: "verify",
     number: 5,
     gate: "AUTO",
     title: "Live Proof & AI Review",
-    tools: ["verify-<app>", "control-ui", "control-cli", "pr-dossier", "pr-verifier (<=3 rounds)"],
+    tools: ["verify-<app>", "control-ui", "control-cli", "pr-verifier + prove-test", "design-critic", "security-auditor"],
   },
   {
     id: "pr-review",
     number: 6,
     gate: "HUMAN GATE",
     title: "Visual PR Review & Merge",
-    tools: ["pr-review.md", "Antigravity Review pane", "risk-policy"],
+    tools: ["multi-axis pr-dossier", "Earned Trust L0-L3", "Antigravity Review pane", "risk-policy"],
   },
 ];
 
@@ -194,13 +194,13 @@ const READ_ONLY_SKIP_VERBS = new Set([
   "command",
 ]);
 const DIRECT_TEST_RUNNERS = new Set(["vitest", "jest", "pytest", "mocha", "ava", "tap", "rspec", "phpunit", "ctest"]);
-const DIRECT_VERIFY_RUNNERS = new Set(["pr-dossier", "statechart", "control-ui", "control-cli"]);
+const DIRECT_VERIFY_RUNNERS = new Set(["pr-dossier", "prove-test", "statechart", "control-ui", "control-cli"]);
 const DIRECT_LINT_RUNNERS = new Set(["eslint", "oxlint", "biome", "ruff", "mypy", "pyright", "flake8", "shellcheck", "hadolint"]);
 const SCRIPT_RUNNERS = new Set(["node", "tsx", "ts-node", "deno", "bun", "python", "python3", "py", "bash", "sh", "pwsh", "powershell"]);
 const PKG_TEST_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
 const EXEC_WRAPPERS = new Set(["npx", "pnpx", "bunx", "uv", "uvx"]);
 const NODE_VALUE_FLAGS = new Set(["-r", "--require", "--import", "--loader", "--env-file", "-C", "--conditions", "--title"]);
-const VERIFY_SCRIPT_RE = /^(?:pr-dossier|statechart|verify-[\w-]+|pr-verify-loop|run-eval|risk-backtest)\.(?:[cm]?[jt]sx?|py|sh)$/i;
+const VERIFY_SCRIPT_RE = /^(?:pr-dossier|prove-test|statechart|verify-[\w-]+|pr-verify-loop|run-eval|risk-backtest)\.(?:[cm]?[jt]sx?|py|sh)$/i;
 const LINT_SCRIPT_RE = /^(?:validate-astack|arch-audit)\.(?:[cm]?[jt]s)$/i;
 const TEST_FILE_RE = /\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 
@@ -802,6 +802,34 @@ export function computeFreshness({
     return "fresh_rebase_patch_id";
   }
   return "stale_sha";
+}
+
+/**
+ * Returns the latest `prove_test` receipt matching `headSha` (or valid rebase patch-id)
+ * with no newer `file_write` receipt invalidating it, or `null` when none exists.
+ */
+export function findLatestFreshProveTestReceipt(
+  receipts = [],
+  { headSha = null, priorEvidence = null } = {},
+) {
+  if (!Array.isArray(receipts) || receipts.length === 0) return null;
+  for (let i = receipts.length - 1; i >= 0; i--) {
+    const r = receipts[i];
+    if (r?.kind !== "prove_test") continue;
+    if (headSha) {
+      const exact = r.headSha === headSha;
+      const rebase =
+        priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+        Boolean(priorEvidence?.headSha) &&
+        r.headSha === priorEvidence.headSha;
+      if (!exact && !rebase) continue;
+    }
+    if (r.ts && receipts.some((w) => w?.kind === "file_write" && String(w.ts ?? "") > String(r.ts))) {
+      continue;
+    }
+    return r;
+  }
+  return null;
 }
 
 /**

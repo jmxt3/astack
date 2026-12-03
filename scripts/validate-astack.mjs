@@ -37,6 +37,7 @@ const ALLOWED_AGENT_KEYS = new Set([
   "inheritCustomizations",
 ]);
 const BOOLEAN_AGENT_KEYS = ["mainAgent", "subagent", "inheritMcp", "inheritCustomizations"];
+const READ_ONLY_AGENTS = new Set(["pr-verifier", "design-critic", "security-auditor"]);
 const ALLOWED_RULE_TRIGGERS = new Set(["always_on", "model_decision", "glob", "manual"]);
 
 const VALID_COMMAND_MODES = new Set(["run", "load", "contract", "recommend"]);
@@ -82,6 +83,28 @@ const INSPIRATION_LEAK_PATTERNS = [
   { id: "inspiration-security-audit-skill", regex: /\b(?:cloudflare\/)?security-audit-skill\b/gi },
 ];
 
+const COMPETING_WORKFLOW_LEAK_PATTERNS = [
+  { id: "competing-planning-and-task-breakdown", regex: /\bplanning-and-task-breakdown\b/gi },
+  { id: "competing-spec-driven-development", regex: /\bspec-driven-development\b/gi },
+  { id: "competing-test-driven-development", regex: /\btest-driven-development\b/gi },
+  { id: "competing-code-review-and-quality", regex: /\bcode-review-and-quality\b/gi },
+  { id: "competing-using-agent-skills", regex: /\busing-agent-skills\b/gi },
+  { id: "competing-incremental-implementation", regex: /\bincremental-implementation\b/gi },
+  { id: "competing-debugging-and-error-recovery", regex: /\bdebugging-and-error-recovery\b/gi },
+  { id: "competing-frontend-ui-engineering", regex: /\bfrontend-ui-engineering\b/gi },
+  { id: "competing-code-simplification", regex: /\bcode-simplification\b/gi },
+  { id: "competing-security-and-hardening", regex: /\bsecurity-and-hardening\b/gi },
+  { id: "competing-accessibility-engineering", regex: /\baccessibility-engineering\b/gi },
+  { id: "competing-context-engineering", regex: /\bcontext-engineering\b/gi },
+  { id: "competing-git-workflow-and-versioning", regex: /\bgit-workflow-and-versioning\b/gi },
+  { id: "competing-api-and-interface-design", regex: /\bapi-and-interface-design\b/gi },
+  { id: "competing-ci-cd-and-automation", regex: /\bci-cd-and-automation\b/gi },
+  { id: "competing-shipping-and-launch", regex: /\bshipping-and-launch\b/gi },
+];
+
+const COMPETING_PLUGIN_PACK_REGEX = /\bagent-skills\b/gi;
+const COMPETING_PLUGIN_PACK_EXEMPT = new Set(["CREDITS.md", "docs/guide/01-setup.md"]);
+
 function checkInspirationLeaks(rel, content, errors) {
   for (const { id, regex } of INSPIRATION_LEAK_PATTERNS) {
     regex.lastIndex = 0;
@@ -89,6 +112,30 @@ function checkInspirationLeaks(rel, content, errors) {
       errors.push({
         file: rel,
         message: `Inspiration reference leak matched (${id}); keep upstream attribution in README.md or CREDITS.md`,
+      });
+    }
+  }
+}
+
+function checkCompetingWorkflowLeaks(rel, content, errors) {
+  if (rel === "CREDITS.md") return;
+  for (const { id, regex } of COMPETING_WORKFLOW_LEAK_PATTERNS) {
+    regex.lastIndex = 0;
+    if (regex.test(content)) {
+      errors.push({
+        file: rel,
+        message: `Competing workflow skill leak matched (${id}); use AStack's native skills and keep attribution in CREDITS.md`,
+      });
+    }
+  }
+  if (!COMPETING_PLUGIN_PACK_EXEMPT.has(rel)) {
+    const withoutUsingSlug = content.replace(/\busing-agent-skills\b/gi, "");
+    COMPETING_PLUGIN_PACK_REGEX.lastIndex = 0;
+    if (COMPETING_PLUGIN_PACK_REGEX.test(withoutUsingSlug)) {
+      errors.push({
+        file: rel,
+        message:
+          "Competing workflow plugin leak matched (competing-agent-skills); mention agent-skills only in CREDITS.md or docs/guide/01-setup.md",
       });
     }
   }
@@ -748,10 +795,11 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
     }
   }
 
+  let catalog = null;
   const catalogFile = path.join(rootDir, "scripts", "catalog.json");
   if (fs.existsSync(catalogFile)) {
     try {
-      const catalog = loadCatalog(rootDir);
+      catalog = loadCatalog(rootDir);
       if (typeof catalog.maxAutoInvokeSkills === "number" && autoInvokeSkills.length > catalog.maxAutoInvokeSkills) {
         const top = [...autoInvokeSkills]
           .sort((a, b) => b.bytes - a.bytes)
@@ -784,6 +832,8 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
 
   const agentsRoot = path.join(rootDir, "agents");
   let agentCount = 0;
+  const subagents = [];
+  let subagentDescriptionBytes = 0;
   if (fs.existsSync(agentsRoot)) {
     for (const entry of fs.readdirSync(agentsRoot, { withFileTypes: true })) {
       if (!entry.isFile() || !entry.name.endsWith(".md")) continue;
@@ -816,12 +866,40 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
           });
         }
       }
-      if (expectedName === "pr-verifier" && keyMap.tools !== undefined) {
+      if (keyMap.subagent !== "false") {
+        const descBytes = Buffer.byteLength(keyMap.description ?? "", "utf8");
+        subagents.push({ name: expectedName, bytes: descBytes });
+        subagentDescriptionBytes += descBytes;
+      }
+      if (READ_ONLY_AGENTS.has(expectedName) && keyMap.tools !== undefined) {
         errors.push({
           file: rel,
-          message: "agents/pr-verifier.md must omit tools: to avoid Antigravity App/CLI tool-validation hangs",
+          message: `agents/${expectedName}.md must omit tools: to avoid Antigravity App/CLI tool-validation hangs`,
         });
       }
+    }
+  }
+
+  if (catalog) {
+    if (typeof catalog.maxSubagents === "number" && subagents.length > catalog.maxSubagents) {
+      const names = subagents.map((s) => `${s.name}(${s.bytes}B)`).join(", ");
+      errors.push({
+        file: "scripts/catalog.json",
+        message: `Permanent subagent count ${subagents.length} exceeds maxSubagents (${catalog.maxSubagents}); registered: ${names}`,
+      });
+    }
+    if (
+      typeof catalog.maxSubagentDescriptionBytes === "number" &&
+      subagentDescriptionBytes > catalog.maxSubagentDescriptionBytes
+    ) {
+      const largest = [...subagents]
+        .sort((a, b) => b.bytes - a.bytes)
+        .map((s) => `${s.name}(${s.bytes}B)`)
+        .join(", ");
+      errors.push({
+        file: "scripts/catalog.json",
+        message: `Permanent subagent description bytes ${subagentDescriptionBytes} exceeds maxSubagentDescriptionBytes (${catalog.maxSubagentDescriptionBytes}); breakdown: ${largest}`,
+      });
     }
   }
 
@@ -1020,6 +1098,7 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
     if (rel !== "README.md" && rel !== "CREDITS.md") {
       checkInspirationLeaks(rel, content, errors);
     }
+    checkCompetingWorkflowLeaks(rel, content, errors);
 
     const seenUnknownPrinciples = new Set();
     PRINCIPLE_REF_REGEX.lastIndex = 0;
@@ -1129,7 +1208,9 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
   for (const rel of runtimeLeakTargets) {
     const abs = path.join(rootDir, ...rel.split("/"));
     if (fs.existsSync(abs)) {
-      checkInspirationLeaks(rel, fs.readFileSync(abs, "utf8"), errors);
+      const text = fs.readFileSync(abs, "utf8");
+      checkInspirationLeaks(rel, text, errors);
+      checkCompetingWorkflowLeaks(rel, text, errors);
     }
   }
 
@@ -1143,6 +1224,8 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
       autoInvokeSkills: autoInvokeSkills.length,
       autoInvokeDescriptionBytes,
       agents: agentCount,
+      subagents: subagents.length,
+      subagentDescriptionBytes,
       rules: ruleCount,
       sidecars: sidecarCount,
       mcpServers: mcpServerCount,

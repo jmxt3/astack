@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AStack Adversarial Design Critique",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "headSha",
+    "baseSha",
+    "position",
+    "strongestObjection",
+    "assumptionsIntroduced",
+    "maintainabilityCost",
+    "simplerAlternative",
+    "wouldStrangerUnderstand",
+    "smells"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "headSha": {
+      "type": "string",
+      "minLength": 1
+    },
+    "baseSha": {
+      "type": "string",
+      "minLength": 1
+    },
+    "position": {
+      "type": "string",
+      "enum": ["no-objection", "concerns", "oppose"]
+    },
+    "strongestObjection": {
+      "type": "string",
+      "minLength": 1
+    },
+    "assumptionsIntroduced": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "maintainabilityCost": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "simplerAlternative": {
+      "type": "string",
+      "minLength": 1
+    },
+    "wouldStrangerUnderstand": {
+      "type": "boolean"
+    },
+    "smells": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "file", "detail"],
+        "properties": {
+          "kind": { "type": "string", "minLength": 1 },
+          "file": { "type": "string", "minLength": 1 },
+          "line": { "type": "integer", "minimum": 1 },
+          "detail": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

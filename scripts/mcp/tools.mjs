@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  buildDossierViewModel,
+  buildEnrichedDossierViewModel,
   compilePrDossier,
   computeFreshness,
   evaluateIntentScope,
@@ -33,20 +33,6 @@ function toFileUrl(absPath, line = 1) {
   const normalized = path.resolve(absPath).replace(/\\/g, "/");
   const prefix = normalized.startsWith("/") ? "file://" : "file:///";
   return `${prefix}${normalized}#L${line}`;
-}
-
-function findFindingsDoc(workspaceDir, trustDir, findingsPath) {
-  let candidate = findingsPath ? path.resolve(workspaceDir, findingsPath) : null;
-  if (!candidate && trustDir) {
-    const p = path.join(trustDir, "findings.json");
-    if (fs.existsSync(p)) candidate = p;
-  }
-  if (!candidate || !fs.existsSync(candidate)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(candidate, "utf8"));
-  } catch {
-    return null;
-  }
 }
 
 export const UI_RESOURCES = [
@@ -91,6 +77,10 @@ export const TOOL_DEFINITIONS = [
         headRef: { type: "string", description: "Head git ref (defaults to HEAD)." },
         artifactDir: { type: "string", description: "Optional conversation artifact directory containing receipts and findings.json." },
         findingsPath: { type: "string", description: "Optional path to pr-verifier findings.json." },
+        critiquePath: { type: "string", description: "Optional path to design-critic critique.json." },
+        securityFindingsPath: { type: "string", description: "Optional path to security-auditor security-findings.json." },
+        unattended: { type: "boolean", description: "Treat the run as an unattended factory run for load-bearing test checks." },
+        pendingHumanReviews: { type: "integer", minimum: 0, description: "Number of open human-gated PRs for back-pressure assessment." },
         format: { type: "string", enum: ["antigravity", "github"], description: "Rendered dossier format." },
         screenshots: { type: "array", items: { type: "string" }, description: "Optional screenshot paths to embed." },
       },
@@ -230,8 +220,15 @@ export const TOOL_DEFINITIONS = [
       properties: {
         cwd: { type: "string" },
         baseRef: { type: "string" },
+        headRef: { type: "string" },
         artifactDir: { type: "string" },
         findingsPath: { type: "string" },
+        critiquePath: { type: "string" },
+        securityFindingsPath: { type: "string" },
+        unattended: { type: "boolean" },
+        pendingHumanReviews: { type: "integer", minimum: 0 },
+        format: { type: "string", enum: ["antigravity", "github"] },
+        screenshots: { type: "array", items: { type: "string" } },
       },
     },
     _meta: {
@@ -270,47 +267,31 @@ function handleCompilePrDossier(args = {}, context = {}) {
     headRef: args.headRef || "HEAD",
     artifactDir,
     findingsPath: args.findingsPath || null,
+    critiquePath: args.critiquePath || null,
+    securityFindingsPath: args.securityFindingsPath || null,
+    unattended: typeof args.unattended === "boolean" ? args.unattended : undefined,
+    pendingHumanReviews:
+      typeof args.pendingHumanReviews === "number" && Number.isFinite(args.pendingHumanReviews)
+        ? args.pendingHumanReviews
+        : undefined,
     format: args.format || "antigravity",
     screenshots: Array.isArray(args.screenshots) ? args.screenshots : [],
     dataDir: args.dataDir ?? context.dataDir ?? null,
   });
-  const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
-  const findingsDoc = findFindingsDoc(workspaceDir, trustDir, args.findingsPath || null);
-  const clustersWithUris = (result.evidence.clusters ?? []).slice(0, 40).map((c) => ({
-    ...c,
-    fileLinks: (c.files ?? []).slice(0, 50).map((rel) => {
-      const stat = c.fileStats?.[rel] ?? {};
-      const line = c.firstLines?.[rel] ?? stat.firstLine ?? 1;
-      return {
-        path: rel,
-        line,
-        additions: Number(stat.additions ?? 0),
-        deletions: Number(stat.deletions ?? 0),
-        uri: toFileUrl(path.resolve(workspaceDir, rel), line),
-      };
-    }),
-  }));
-  const prReviewFile = artifactDir ? path.join(artifactDir, "pr-review.md") : null;
-  const prReviewUri = prReviewFile && fs.existsSync(prReviewFile) ? toFileUrl(prReviewFile, 1) : null;
-  const enrichedEvidence = {
-    ...result.evidence,
-    clusters: clustersWithUris,
-  };
-  const enrichedFindingsDoc = findingsDoc
-    ? {
-        ...findingsDoc,
-        findings: Array.isArray(findingsDoc.findings)
-          ? findingsDoc.findings.slice(0, 100).map((f) => ({
-              ...f,
-              uri: f.file ? toFileUrl(path.resolve(workspaceDir, f.file), f.line || 1) : null,
-            }))
-          : [],
-      }
-    : null;
-  const viewModel = buildDossierViewModel({
+  const findingsDoc = result.findingsDoc ?? null;
+  const {
     evidence: enrichedEvidence,
     findingsDoc: enrichedFindingsDoc,
-    prReviewUri,
+    critiqueDoc,
+    securityFindingsDoc: enrichedSecurityDoc,
+    viewModel,
+  } = buildEnrichedDossierViewModel({
+    workspaceDir,
+    result,
+    findingsDoc,
+    critiqueDoc: result.critiqueDoc ?? null,
+    securityFindingsDoc: result.securityFindingsDoc ?? null,
+    artifactDir,
   });
 
   return {
@@ -320,6 +301,8 @@ function handleCompilePrDossier(args = {}, context = {}) {
       evidencePath: result.evidencePath,
       evidence: enrichedEvidence,
       findingsDoc: enrichedFindingsDoc,
+      critiqueDoc,
+      securityFindingsDoc: enrichedSecurityDoc,
       viewModel,
     },
   };

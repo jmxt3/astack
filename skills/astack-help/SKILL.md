@@ -1,6 +1,7 @@
 ---
 name: astack-help
 description: Guides users through AStack setup, /astack-mode, Antigravity Subagents, /boost, /swarm, /teamwork, and picking the right skill, playbook, or principle. Invoke with /astack-help and a question.
+disable-model-invocation: true
 ---
 
 # AStack Help
@@ -40,7 +41,7 @@ See [README](../../README.md), [User Guide](../../docs/user-guide.md), [Architec
 
 | Problem Shape | Recommended Mode | What Runs |
 |---|---|---|
-| Focused side task (research, UI check, test run) | `invoke_subagent` / `/fanout` | Built into `/astack-mode`: `astack-agent`, `research`, `browser`, `comment-sicko`, or 2-5 `/fanout` slices. |
+| Focused side task (research, UI check, Stage 5 review) | `invoke_subagent` / `/fanout` | Built into `/astack-mode`: `astack-agent`, `comment-sicko`, `pr-verifier`, `design-critic`, `security-auditor`, built-ins `research` & `browser`, or 2-5 `/fanout` slices. |
 | Same task across many files or staged pipeline | `/run-workflow` | Native `run_workflow` Python `parallel()` / `pipeline()` orchestration (`run` mode). |
 | Hard, coupled bug, race, or optimization | `/boost` | Multi-round challenge -> fix -> verify alongside `astack-mode` playbooks. |
 | Broad parallel sweep across files or PRs | Native `/swarm` | Live message board, `workspace: "share"`, and independent `@verifier` gates. |
@@ -58,6 +59,7 @@ Default to `/astack-mode`, which invokes supporting skills automatically. Pick a
 |---|---|
 | End-to-end engineering playbook & principles | [`/astack-mode`](../astack-mode/SKILL.md) |
 | Restate goal clearly before work | [`/in-your-own-words`](../in-your-own-words/SKILL.md) |
+| Triage GitHub issues & PRs with `.out-of-scope/` memory | [`/triage`](../triage/SKILL.md) |
 | Diagnose root cause read-only before planning | [`/investigate`](../investigate/SKILL.md) |
 | Rewrite a prompt deeper before running | [`/sharpen`](../sharpen/SKILL.md) |
 | Trace how code works now | [`/how`](../how/SKILL.md) |
@@ -69,6 +71,7 @@ Default to `/astack-mode`, which invokes supporting skills automatically. Pick a
 | Prove what a diff can break externally | [`/blast-radius`](../blast-radius/SKILL.md) |
 | Security audit, threat modeling & PR-diff boundary checks | [`/security-audit`](../security-audit/SKILL.md) |
 | Explore parallel designs across boundaries | [`/architect`](../architect/SKILL.md) |
+| Break a spec into `<= 5`-file vertical tasks & Mermaid DAG | [`/slice-plan`](../slice-plan/SKILL.md) |
 | Audit module boundaries and shallow modules | [`/audit-architecture`](../audit-architecture/SKILL.md) |
 | Race K candidates & graft best design | [`/arena`](../arena/SKILL.md) |
 | Lightweight N-way subagent fan-out | [`/fanout`](../fanout/SKILL.md) |

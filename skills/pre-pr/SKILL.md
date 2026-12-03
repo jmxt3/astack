@@ -1,16 +1,16 @@
 ---
 name: pre-pr
-description: "Compile a visual Markdown, Mermaid, and carousel Pre-PR proof dossier with Blast-Radius Risk Tiers (0-3), commentable screenshot artifacts, and an isolated read-only pr-verifier pass capped at 3 rounds before opening or updating a PR. Use for /pre-pr."
+description: "Compile a visual multi-axis Pre-PR proof dossier (Blast-Radius Risk Tiers 0-3, screenshots, pr-verifier + worktree prove-test, design-critic, conditional security-auditor) capped at 3 rounds before opening or updating a PR. Use for /pre-pr."
 disable-model-invocation: true
 ---
 
 # Pre-PR Check Workbench (`/pre-pr`)
 
-Compile a deterministic visual review dossier in Markdown, Mermaid, and screenshot carousels paired with Antigravity's native Review pane and an isolated fresh-context `pr-verifier`. Never generate HTML dashboards or sidecar servers.
+Compile a deterministic multi-axis visual review dossier in Markdown, Mermaid, and screenshot carousels paired with Antigravity's native Review pane and parallel read-only Stage 5 auditors (`pr-verifier` + disposable-worktree `prove-test.mjs`, `design-critic`, and conditional `security-auditor`). Never generate throwaway HTML dashboards or sidecar servers.
 
-## 1. Compile Evidence and Visual Dossier
+## 1. Compile Initial Evidence and Visual Dossier
 
-When the bundled `astack_trust` MCP server is connected, the **parent** conversation (never `pr-verifier`) calls `compile_pr_dossier` directly, which renders the interactive PR Dossier card inline in Antigravity App (while the `AStack` sidecar panel's Dossier view lets reviewers inspect clusters and findings anytime) and returns plain Markdown in CLI. Otherwise, or when producing GitHub PR bodies, run [`scripts/pr-dossier.mjs`](./scripts/pr-dossier.mjs) against the target branch and base ref (pass `--screenshots` for any UI images captured during `control-ui` or `design-audit`):
+When the bundled `astack_trust` MCP server is connected, the **parent** conversation (never a read-only subagent) calls `compile_pr_dossier` directly, which renders the interactive PR Dossier card inline in Antigravity App (while the `AStack` sidecar panel's Dossier view lets reviewers inspect clusters and multi-axis verdicts anytime) and returns plain Markdown in CLI. Otherwise, or when producing GitHub PR bodies, run [`scripts/pr-dossier.mjs`](./scripts/pr-dossier.mjs) against the target branch and base ref (pass `--screenshots` for any UI images captured during `control-ui` or `design-audit`):
 
 ```bash
 node "<skill-dir>/scripts/pr-dossier.mjs" \
@@ -24,23 +24,38 @@ For GitHub PR descriptions, pass `--format github` (with optional `--proof-manif
 
 If UI screenshots were captured outside `<artifact-dir>`, copy them into `<artifact-dir>` with `write_file` (`UserFacing: true`, `RequestFeedback: false`) so the user can drag-select regions and leave visual image comments directly inside Antigravity (`screenshots.md`).
 
-## 2. Run Fresh-Context `pr-verifier`
+## 2. Parallel Stage 5 Multi-Axis Fan-Out
 
-1. Read `REVIEW.md` and `GLOSSARY.md` strictly from the base ref (`git show <base>:REVIEW.md`).
-2. Spawn `pr-verifier` (`agents/pr-verifier.md`) with `Workspace: "branch"` (or via cross-family `/swarm` when distinct model families have quota). Pass the base ref, `evidence.json` path, and `skills/pre-pr/scripts/findings-schema.json`. Keep `pr-verifier` strictly headless (it must not call `compile_pr_dossier`, `audit_architecture`, `doctor_workspace`, or `ask_question`).
-3. Validate the emitted JSON against `findings-schema.json` and save it to `<artifact-dir>/astack-trust/findings.json`. Confirm `git status --short` in the parent workspace remains clean of verifier edits.
-4. Re-run `compile_pr_dossier` in the parent conversation (when `astack_trust` is connected, rendering the updated PR Dossier card inline while the `AStack` sidecar Dossier view reflects the new `findings.json`) and `pr-dossier.mjs` with `--findings "<artifact-dir>/astack-trust/findings.json"` so `<artifact-dir>/pr-review.md` embeds the `Important`, `Nit`, `Pre-existing`, and `Dropped` sections alongside the Mermaid blast-radius graph, ````carousel```` strip, and clickable `file:///` links into Antigravity's Review pane.
+Run the independent read-only Stage 5 evaluators in parallel (`Workspace: "inherit"`, flat delegation `depth <= 1`, strictly headless — none may edit repo files or call interactive MCP App tools):
+
+1. **Empirical verifier (`pr-verifier`) + disposable-worktree `prove-test.mjs`:**
+   - Read `REVIEW.md` and `GLOSSARY.md` strictly from the base ref (`git show <base>:REVIEW.md`).
+   - Spawn `pr-verifier` (`agents/pr-verifier.md`) with the base ref, `evidence.json` path, and `skills/pre-pr/scripts/findings-schema.json`.
+   - When non-test implementation changes have targeted tests, run disposable-worktree mutation proof:
+     `node skills/pre-pr/scripts/prove-test.mjs --base origin/main --record --artifact-dir "<artifact-dir>" --json -- <targeted-test-command>`
+     (`prove-test.mjs` executes inside a disposable temp git worktree, never mutating the main working tree, so parallel readers never race.)
+   - Save validated output to `<artifact-dir>/astack-trust/findings.json`.
+2. **Adversarial architecture critic (`design-critic`):**
+   - Spawn `design-critic` (`agents/design-critic.md`) with the base ref and `skills/pre-pr/scripts/critique-schema.json`.
+   - Keep `design-critic` strictly orthogonal: it hunts assumption propagation, abstraction bloat, hidden behavior shifts behind green tests, blast radius, and comprehension debt without re-running tests or emitting style nits.
+   - Save validated output to `<artifact-dir>/astack-trust/critique.json`.
+3. **Conditional security auditor (`security-auditor`):**
+   - Spawn `security-auditor` (`agents/security-auditor.md`) whenever the diff touches auth, crypto, untrusted parsing/network/shell boundaries, hooks, `scripts/trust/**`, `.agents/**`, `REVIEW.md`, `sidecar.json`, `mcp_config.json`, dependencies, secrets, or Tier 2/3 files.
+   - Save validated output to `<artifact-dir>/astack-trust/security-findings.json`.
+4. **Re-compile multi-axis dossier (no score merging):**
+   - Confirm `git status --short` in the parent workspace remains clean of auditor edits.
+   - Re-run `compile_pr_dossier` in the parent conversation and `pr-dossier.mjs` passing `--findings "<artifact-dir>/astack-trust/findings.json"`, `--critique "<artifact-dir>/astack-trust/critique.json"`, and (when run) `--security-findings "<artifact-dir>/astack-trust/security-findings.json"`. Each axis renders separately without merging or reranking verdicts; `critic.position === "oppose"`, `prove-test: FAILED`, or any `security` `important` finding blocks `autoMergeEligible`.
 
 ## 3. Remediation Loop (3-Round Cap)
 
-- If `verdict` is `FAIL`, fix verified `important` findings, rerun verification, and re-run `/pre-pr` up to `maxReviewRounds` (default `3`).
-- At round 3 failure, stop autonomous retries (`roundState: "escalated"`) and escalate to the human reviewer with `<artifact-dir>/pr-review.md`.
+- If `pr-verifier` reports `FAIL`, `design-critic` returns `oppose`, `prove-test` returns `FAILED`, or `security-auditor` reports an `important` finding, fix the verified issue, rerun verification, and re-run `/pre-pr` up to `maxReviewRounds` (default `3`).
+- At round 3 failure (or after two disproven hypotheses), stop autonomous retries (`roundState: "escalated"`) and escalate to the human reviewer with `<artifact-dir>/pr-review.md`.
 
 ## 4. Human Review Gate
 
-Present the Risk Tier (`Tier 0..3`), `Freshness`, `Auto-Merge Eligible` flag, and a direct link to `<artifact-dir>/pr-review.md`. Handle interactive and autonomous runs explicitly:
+Present the Risk Tier (`Tier 0..3`), `Freshness`, orthogonal multi-axis verdicts (`Verifier | Prove-Test | Critic | Security`), `Auto-Merge Eligible` flag, and a direct link to `<artifact-dir>/pr-review.md`. Handle interactive and autonomous runs explicitly:
 
 - **Interactive mode (default, Tier 1–3 PRs or Tier 0 without opt-in auto-merge):** Write `<artifact-dir>/pr-review.md` with `UserFacing: true, RequestFeedback: true`, then call native `ask_question` (`questions.length === 1`, unnumbered choices with `(Recommended)` first, e.g. proceed to open/merge PR, fix remaining findings first, or inspect a specific cluster) in the main conversation so Antigravity natively pauses, displays its pending-input indicator, and fires desktop/Remote Control notifications.
-- **Full-autonomy / Beast Mode (`/goal`, `autopilot-full`, `autopilot-stack`, Beast Mode full automation, or Tier 0 when `.agents/risk-policy.json` sets `allowTier0AutoMerge: true` and `humanGates.prReview: "tier0-auto"` with all proof checks green):** Never block. Update `compile_pr_dossier` non-blockingly, write `<artifact-dir>/pr-review.md` with `UserFacing: true, RequestFeedback: false`, skip `ask_question`, and proceed automatically when `verdict` is `PASS` or `PASS_WITH_NOTES` (pausing only on `roundState: "escalated"` or an unauthorized irreversible action).
+- **Full-autonomy / Beast Mode (`/goal`, `autopilot-full`, `autopilot-stack`, Beast Mode full automation, or Tier 0 when `.agents/risk-policy.json` sets `allowTier0AutoMerge: true` and `humanGates.prReview: "tier0-auto"` with all proof checks green):** Never block. Update `compile_pr_dossier` non-blockingly, write `<artifact-dir>/pr-review.md` with `UserFacing: true, RequestFeedback: false`, skip `ask_question`, and proceed automatically when all axes pass (pausing on `roundState: "escalated"`, `critic: oppose`, `prove-test: FAILED`, `security: important`, or an unauthorized irreversible action).
 
 When the AStack Timeline sidecar is enabled in an Antigravity App session and the pill has not yet appeared in this conversation, close with `[AStack Timeline](sidecar://astack/astack_timeline/)` on its own line.

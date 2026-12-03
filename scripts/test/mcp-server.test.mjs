@@ -157,8 +157,46 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
         assert.match(content.text, /Could not compile PR dossier\./);
         assert.match(content.text, /Review First/);
         assert.match(content.text, /Checked & ruled out/);
+        assert.match(content.text, /axis-grid/);
+        assert.match(content.text, /tabular-nums/);
+        assert.match(content.text, /Adversarial Design Critic/);
       }
     }
+
+    const headSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: tmpRepo, encoding: "utf8" }).trim();
+    const trustDir = path.join(artifactDir, "astack-trust");
+    fs.mkdirSync(trustDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(trustDir, "critique.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha,
+        baseSha: headSha,
+        position: "concerns",
+        strongestObjection: "Adds duplicate parsing branch",
+        assumptionsIntroduced: ["Callers pass normalized paths"],
+        maintainabilityCost: "low",
+        simplerAlternative: "Share existing helper",
+        wouldStrangerUnderstand: true,
+        smells: [],
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha,
+        baseSha: headSha,
+        round: 1,
+        verdict: "PASS",
+        summary: "No trust-boundary issues found",
+        findings: [],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
 
     const dossier = await client.request("tools/call", {
       name: "compile_pr_dossier",
@@ -170,7 +208,13 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
     assert.ok(Array.isArray(dossier.result.structuredContent.viewModel?.guardrails));
     assert.ok(dossier.result.structuredContent.viewModel?.reading);
     assert.ok(dossier.result.structuredContent.viewModel?.verifier);
+    assert.equal(dossier.result.structuredContent.viewModel?.critic?.position, "concerns");
+    assert.equal(dossier.result.structuredContent.viewModel?.security?.verdict, "PASS");
+    assert.ok(dossier.result.structuredContent.viewModel?.proveTest);
+    assert.ok(dossier.result.structuredContent.viewModel?.backPressure);
     assert.match(dossier.result.content[0].text, /Visual PR Review Dossier/);
+    assert.match(dossier.result.content[0].text, /Adversarial Design Critic Report/);
+    assert.match(dossier.result.content[0].text, /Independent Security Auditor Report/);
 
     const audit = await client.request("tools/call", {
       name: "audit_architecture",

@@ -956,13 +956,13 @@ function inferTaskStageId(text, { hasWorkspaceWrite = false, investigating = fal
   if (/\bwatch-pr\b|\bgh\s+pr\s+(?:create|merge|checks|view|edit|comment)\b|\bgit\s+push\b|\bbabysit\b/i.test(str)) {
     return "ship";
   }
-  if (/\bpr-dossier\b|\bpre-pr\b|\bpr-verifier\b/i.test(str)) {
+  if (/\bpr-dossier\b|\bpre-pr\b|\bpr-verifier\b|\bprove-test\b|\bdesign-critic\b|\bsecurity-auditor\b/i.test(str)) {
     return "review";
   }
   if (
     !hasWorkspaceWrite &&
     (investigating ||
-      /\b(?:plan|grill-me|investigat|diagnos|root[- ]?cause|repro|gh\s+run|git\s+(?:log|blame|bisect)|forensic|trace|profile)\b/i.test(str))
+      /\b(?:plan|slice-plan|triage|grill-me|investigat|diagnos|root[- ]?cause|repro|gh\s+run|git\s+(?:log|blame|bisect)|forensic|trace|profile)\b/i.test(str))
   ) {
     return "plan";
   }
@@ -971,7 +971,12 @@ function inferTaskStageId(text, { hasWorkspaceWrite = false, investigating = fal
 
 function inferSubagentStageId(subType, roleText, promptText, hasWorkspaceWrite, { investigating = false } = {}) {
   const combined = `${subType} ${roleText} ${promptText}`;
-  if (subType === "pr-verifier" || /\bpr[- ]?verifier\b|\bpre[- ]?pr\b|\bpr[- ]?dossier\b/i.test(combined)) {
+  if (
+    subType === "pr-verifier" ||
+    subType === "design-critic" ||
+    subType === "security-auditor" ||
+    /\bpr[- ]?verifier\b|\bdesign[- ]?critic\b|\bsecurity[- ]?auditor\b|\bprove[- ]?test\b|\bpre[- ]?pr\b|\bpr[- ]?dossier\b/i.test(combined)
+  ) {
     return "review";
   }
   if (
@@ -1891,9 +1896,12 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
           }
           if (/\/skills\/setup-astack\/SKILL\.md$/i.test(p)) sig.setupAt = latestMarker(sig.setupAt, marker);
           else if (/\/skills\/investigate\/SKILL\.md$/i.test(p)) sig.investigateCmdAt = latestMarker(sig.investigateCmdAt, marker);
-          else if (/\/skills\/(?:how|why|teach|recall)\/SKILL\.md$/i.test(p)) {
+          else if (/\/skills\/(?:how|why|teach|recall|triage)\/SKILL\.md$/i.test(p)) {
             sig.investigateReadAt = latestMarker(sig.investigateReadAt, marker);
-          } else if (/\/skills\/astack-mode\/references\/plan-contract\.md$/i.test(p)) sig.planContractAt = latestMarker(sig.planContractAt, marker);
+          } else if (
+            /\/skills\/astack-mode\/references\/plan-contract\.md$/i.test(p) ||
+            /\/skills\/slice-plan\/SKILL\.md$/i.test(p)
+          ) sig.planContractAt = latestMarker(sig.planContractAt, marker);
           else if (/\/skills\/astack-mode\/SKILL\.md$/i.test(p)) sig.astackModeAt = latestMarker(sig.astackModeAt, marker);
           else if (/\/skills\/interrogate\/SKILL\.md$/i.test(p)) sig.interrogateAt = latestMarker(sig.interrogateAt, marker);
           else if (/\/skills\/(?:deslop|no-comments)\/SKILL\.md$/i.test(p)) sig.cleanAt = latestMarker(sig.cleanAt, marker);
@@ -2159,6 +2167,10 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
           sig.reviewPrAt = latestMarker(sig.reviewPrAt, marker);
           sig.detected.add("pr-dossier.mjs");
         }
+        if (/\bprove-test\.mjs\b/i.test(cmd)) {
+          sig.reviewPrAt = latestMarker(sig.reviewPrAt, marker);
+          sig.detected.add("prove-test.mjs");
+        }
         if (/\bwatch-pr\.mjs\b/i.test(cmd)) {
           sig.babysitAt = latestMarker(sig.babysitAt, marker);
           sig.detected.add("watch-pr.mjs");
@@ -2212,6 +2224,12 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
     } else if (sa.type === "pr-verifier") {
       sig.reviewPrAt = latestMarker(sig.reviewPrAt, saMarker);
       sig.detected.add("pr-verifier");
+    } else if (sa.type === "design-critic") {
+      sig.reviewPrAt = latestMarker(sig.reviewPrAt, saMarker);
+      sig.detected.add("design-critic");
+    } else if (sa.type === "security-auditor") {
+      sig.reviewPrAt = latestMarker(sig.reviewPrAt, saMarker);
+      sig.detected.add("security-auditor");
     } else if (sa.type === "browser") {
       if (sa.stageId !== "plan") {
         sig.verifyRunAt = latestMarker(sig.verifyRunAt, saMarker);
@@ -4158,7 +4176,11 @@ export function evaluateTimelineSnapshot({
     downstreamProgressed &&
       (!sig.planWrittenAt || !latestDownstreamMarker || !isMarkerAfter(sig.planWrittenAt, latestDownstreamMarker)),
   );
-  const prVerifierRunning = sig.subagents.some((sa) => sa.type === "pr-verifier" && sa.status === "running");
+  const prVerifierRunning = sig.subagents.some(
+    (sa) =>
+      (sa.type === "pr-verifier" || sa.type === "design-critic" || sa.type === "security-auditor") &&
+      sa.status === "running",
+  );
   const reviewAfterShip = Boolean(sig.reviewPrAt && latestPushMarker && isMarkerAfter(sig.reviewPrAt, latestPushMarker));
 
   const setupState = buildSetupReadiness(setup, sig);
@@ -4166,6 +4188,9 @@ export function evaluateTimelineSnapshot({
   if (setup.verifySkills.some((s) => s.endsWith("-formal"))) sig.detected.add("/create-formal-verification-skill");
   if (evidence) sig.detected.add("pr-dossier.mjs");
   if (evidence?.verifier?.verdict) sig.detected.add("pr-verifier");
+  if (evidence?.proveTest?.attached) sig.detected.add("prove-test.mjs");
+  if (evidence?.critic?.attached) sig.detected.add("design-critic");
+  if (evidence?.security?.attached) sig.detected.add("security-auditor");
   Object.assign(
     setupState,
     buildStageSubCommands("setup", sig.detected, new Set((setupState.commands || []).map((c) => c.command))),

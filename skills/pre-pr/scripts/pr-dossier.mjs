@@ -23,6 +23,10 @@ Options:
   --data-dir <dir>         Optional trust plugin data directory override
   --artifact-dir <dir>     Conversation artifact directory for receipts & evidence.json
   --findings <path>        Optional path to pr-verifier findings.json
+  --critique <path>        Optional path to design-critic critique.json
+  --security-findings <p>  Optional path to security-auditor security-findings.json
+  --unattended             Treat run as unattended factory execution
+  --pending-human-reviews <n>  Pending human-gated PR count for back-pressure check
   --record-verifier        Append a verifier receipt from --findings before compiling evidence.json
   --screenshots <paths>    Comma-separated screenshot paths to embed in carousel (antigravity mode)
   --format <mode>          Output format: antigravity (default) or github
@@ -45,6 +49,10 @@ function main() {
       "data-dir": { type: "string" },
       "artifact-dir": { type: "string" },
       findings: { type: "string" },
+      critique: { type: "string" },
+      "security-findings": { type: "string" },
+      unattended: { type: "boolean" },
+      "pending-human-reviews": { type: "string" },
       "record-verifier": { type: "boolean", default: false },
       screenshots: { type: "string" },
       format: { type: "string", default: "antigravity" },
@@ -111,12 +119,28 @@ function main() {
     }
   }
 
+  const rawPendingReviews = values["pending-human-reviews"];
+  const pendingHumanReviews =
+    typeof rawPendingReviews === "string" && rawPendingReviews.trim() !== ""
+      ? Number(rawPendingReviews)
+      : null;
+  if (
+    pendingHumanReviews !== null &&
+    (!Number.isInteger(pendingHumanReviews) || pendingHumanReviews < 0)
+  ) {
+    throw new Error(`Invalid --pending-human-reviews "${rawPendingReviews}": expected non-negative integer`);
+  }
+
   const result = compilePrDossier({
     cwd,
     baseRef: values.base,
     headRef: values.head,
     artifactDir: values["artifact-dir"] ?? null,
     findingsPath: values.findings ?? null,
+    critiquePath: values.critique ?? null,
+    securityFindingsPath: values["security-findings"] ?? null,
+    unattended: typeof values.unattended === "boolean" ? values.unattended : undefined,
+    pendingHumanReviews,
     screenshots,
     outPath: values.out ?? null,
     format: values.format,

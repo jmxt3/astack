@@ -294,3 +294,142 @@ test("scaffoldRepoPolicies creates defaults idempotently and supports --dry-run 
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("runWorkspaceDoctor detects competing agent-skills in global and workspace plugin dirs while allowing complementary plugins", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-doctor-plugins-"));
+  try {
+    const workspaceDir = path.join(tmp, "app");
+    const homeDir = path.join(tmp, "home");
+    const pluginRoot = path.join(tmp, "plugin");
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    writeFile(path.join(pluginRoot, "hooks.json"), JSON.stringify({}));
+    writeFile(
+      path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"),
+      "---\nname: verify-app\ndescription: app\n---\n",
+    );
+
+    writeFile(
+      path.join(homeDir, ".gemini", "config", "plugins", "chrome-devtools-plugin", "plugin.json"),
+      JSON.stringify({ name: "chrome-devtools-plugin" }),
+    );
+    writeFile(
+      path.join(workspaceDir, ".agents", "plugins", "playwright", "plugin.json"),
+      JSON.stringify({ name: "playwright" }),
+    );
+
+    const complementaryOnly = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(complementaryOnly.ok, true);
+    assert.equal(
+      complementaryOnly.checks.find((c) => c.id === "competing-plugins")?.status,
+      "pass",
+    );
+
+    writeFile(
+      path.join(homeDir, ".gemini", "config", "plugins", "agent-skills", "plugin.json"),
+      JSON.stringify({ name: "agent-skills" }),
+    );
+    writeFile(
+      path.join(workspaceDir, ".agents", "plugins", "custom-copy", "plugin.json"),
+      JSON.stringify({ name: "agent-skills" }),
+    );
+
+    const withCompeting = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(withCompeting.ok, false);
+    const check = withCompeting.checks.find((c) => c.id === "competing-plugins");
+    assert.equal(check?.status, "warn");
+    assert.match(check?.detail ?? "", /~\/\.gemini\/config\/plugins\/agent-skills/);
+    assert.match(check?.detail ?? "", /\.agents\/plugins\/custom-copy/);
+    assert.match(check?.detail ?? "", /Antigravity Settings -> Plugins/);
+
+    fs.rmSync(path.join(homeDir, ".gemini", "config", "plugins", "agent-skills"), { recursive: true, force: true });
+    fs.rmSync(path.join(workspaceDir, ".agents", "plugins", "custom-copy"), { recursive: true, force: true });
+    const linkedSrc = path.join(tmp, "linked-agent-skills");
+    writeFile(path.join(linkedSrc, "plugin.json"), JSON.stringify({ name: "agent-skills" }));
+    fs.symlinkSync(
+      linkedSrc,
+      path.join(homeDir, ".gemini", "config", "plugins", "agent-skills"),
+      process.platform === "win32" ? "junction" : "dir",
+    );
+    const withLinked = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(withLinked.checks.find((c) => c.id === "competing-plugins")?.status, "warn");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("scaffoldRepoPolicies --preset factory scaffolds .out-of-scope/README.md and runWorkspaceDoctor checks factory-readiness against global hooks.json", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-factory-preset-"));
+  try {
+    const workspaceDir = path.join(tmp, "factory-repo");
+    const homeDir = path.join(tmp, "home");
+    const pluginRoot = path.join(tmp, "plugin");
+    fs.mkdirSync(homeDir, { recursive: true });
+    writeFile(
+      path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"),
+      "---\nname: verify-app\ndescription: app\n---\n",
+    );
+
+    const first = JSON.parse(
+      execFileSync(
+        process.execPath,
+        [initPolicyScript, "--cwd", workspaceDir, "--preset", "factory", "--json"],
+        { encoding: "utf8" },
+      ),
+    );
+    assert.equal(first.preset, "factory");
+    assert.deepEqual(first.created, [
+      ".agents/risk-policy.json",
+      ".agents/boundaries.json",
+      "REVIEW.md",
+      "GLOSSARY.md",
+      ".out-of-scope/README.md",
+    ]);
+
+    const riskPolicy = JSON.parse(
+      fs.readFileSync(path.join(workspaceDir, ".agents", "risk-policy.json"), "utf8"),
+    );
+    assert.equal(riskPolicy.factory.enabled, true);
+    assert.equal(riskPolicy.factory.requireProveTest, true);
+    assert.equal(riskPolicy.autonomy.ceilings.governance, 2);
+
+    const rerun = scaffoldRepoPolicies({ cwd: workspaceDir, preset: "factory" });
+    assert.deepEqual(rerun.created, []);
+    assert.equal(rerun.skipped.length, 5);
+
+    writeFile(
+      path.join(pluginRoot, "hooks.json"),
+      JSON.stringify({
+        "astack-receipt-ledger": { enabled: true, PostToolUse: [] },
+        "astack-trust-gate": { enabled: false, PreToolUse: [] },
+        "astack-evidence-gate": { enabled: true, PreToolUse: [] },
+      }),
+    );
+    const warned = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(warned.ok, false);
+    const readyWarn = warned.checks.find((c) => c.id === "factory-readiness");
+    assert.equal(readyWarn?.status, "warn");
+    assert.match(readyWarn?.detail ?? "", /astack-trust-gate/);
+
+    writeFile(
+      path.join(pluginRoot, "hooks.json"),
+      JSON.stringify({
+        "astack-receipt-ledger": { enabled: true, PostToolUse: [] },
+        "astack-trust-gate": { enabled: true, PreToolUse: [] },
+        "astack-evidence-gate": { enabled: true, PreToolUse: [] },
+      }),
+    );
+    const ready = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(ready.ok, true);
+    assert.equal(ready.checks.find((c) => c.id === "factory-readiness")?.status, "pass");
+
+    const missingHooks = runWorkspaceDoctor({
+      cwd: workspaceDir,
+      homeDir,
+      pluginRoot: path.join(tmp, "no-hooks-plugin"),
+    });
+    assert.equal(missingHooks.ok, false);
+    assert.equal(missingHooks.checks.find((c) => c.id === "factory-readiness")?.status, "warn");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -2,9 +2,11 @@ import {
   DEFAULT_RISK_POLICY,
   computeAssertionDelta,
   evaluateBoundaryViolations,
+  isTestFilePath,
   matchesAnyGlob,
   parsePorcelainPaths,
 } from "./policy.mjs";
+import { findLatestFreshProveTestReceipt } from "./ledger.mjs";
 
 export const TRUST_CATEGORIES = [
   "docs",
@@ -21,6 +23,9 @@ export const HARD_BLOCK_SIGNALS = new Set([
   "bundled_sidecar_permissions",
   "scope_drift",
   "test_regression",
+  "prove_test_failed",
+  "critic_opposed",
+  "security_failed",
 ]);
 
 export const DEFAULT_RISK_WEIGHTS = {
@@ -28,6 +33,10 @@ export const DEFAULT_RISK_WEIGHTS = {
   bundled_sidecar_permissions: 0.75,
   deletes_assertions: 0.6,
   test_regression: 0.65,
+  prove_test_failed: 0.7,
+  critic_opposed: 0.65,
+  security_failed: 0.7,
+  review_queue_full: 0.55,
   scope_drift: 0.55,
   cross_zone_import: 0.45,
   public_surface_changed: 0.3,
@@ -58,15 +67,6 @@ const CORE_GLOBS = [
   "**/*payment*",
   "**/*migration*",
   "**/security*/**",
-];
-
-const TEST_GLOBS = [
-  "**/*.test.*",
-  "**/*.spec.*",
-  "scripts/test/**",
-  "**/tests/**",
-  "**/__tests__/**",
-  "**/fixtures/**",
 ];
 
 const UI_GLOBS = [
@@ -136,7 +136,7 @@ export function classifyFileCategory(relPath) {
   const clean = normalizePath(relPath);
   if (!clean) return "docs";
   if (matchesAnyGlob(clean, GOVERNANCE_GLOBS)) return "governance";
-  if (matchesAnyGlob(clean, TEST_GLOBS)) return "tests";
+  if (isTestFilePath(clean)) return "tests";
   if (matchesAnyGlob(clean, CORE_GLOBS)) return "core";
   if (matchesAnyGlob(clean, UI_GLOBS)) return "ui";
   if (matchesAnyGlob(clean, SKILLS_GLOBS)) return "skills";
@@ -228,7 +228,7 @@ function parseDiffFiles(diffText) {
 }
 
 function isLargeDiffExempt(file) {
-  return LOCKFILE_RE.test(file) || matchesAnyGlob(file, TEST_GLOBS) || matchesAnyGlob(file, DOCS_GLOBS);
+  return LOCKFILE_RE.test(file) || isTestFilePath(file) || matchesAnyGlob(file, DOCS_GLOBS);
 }
 
 function parseNumstatTotals(numstatText) {
@@ -335,11 +335,18 @@ export function assessChange({
   receipts = [],
   boundaries = null,
   intent = null,
+  critique = null,
+  securityFindings = null,
+  priorEvidence = null,
+  unattended = false,
+  pendingHumanReviews = null,
   action = "open_pr",
   headSha = null,
   now = new Date().toISOString(),
 } = {}) {
   const effectivePolicy = policy ?? DEFAULT_RISK_POLICY;
+  const factoryCfg = effectivePolicy?.factory ?? DEFAULT_RISK_POLICY.factory;
+  const factoryEnabled = Boolean(factoryCfg?.enabled);
   const weights = {
     ...DEFAULT_RISK_WEIGHTS,
     ...(effectivePolicy?.risk?.weights ?? {}),
@@ -396,12 +403,31 @@ export function assessChange({
       3,
       `+${assertionDelta.added}/-${assertionDelta.removed} (ratio ${assertionDelta.weakeningRatio}) in ${assertionDelta.flaggedFiles.join(", ") || "tests"}`,
     );
+  } else if (factoryEnabled && unattended && factoryCfg.testsAreLoadBearing !== false) {
+    const modifiedExistingTests =
+      diffFiles.size > 0
+        ? [...diffFiles.values()]
+            .filter((info) => isTestFilePath(info.file) && !info.isNew && (info.removedLines.length > 0 || info.addedLines.length > 0))
+            .map((info) => info.file)
+        : String(statusText ?? "")
+            .split(/\r?\n/)
+            .map((line) => line.match(/^(?: ?M|M.)\s+(.+)$/))
+            .filter(Boolean)
+            .map((m) => normalizePath(m[1]))
+            .filter((file) => isTestFilePath(file));
+    if (modifiedExistingTests.length > 0) {
+      pushSignal(
+        "deletes_assertions",
+        3,
+        `TESTS_ARE_LOAD_BEARING: pre-existing test modified in unattended run (${modifiedExistingTests.slice(0, 4).join(", ")})`,
+      );
+    }
   }
 
   const prodCodeFiles = files.filter(
-    (f) => CODE_FILE_RE.test(f) && !matchesAnyGlob(f, TEST_GLOBS),
+    (f) => CODE_FILE_RE.test(f) && !isTestFilePath(f),
   );
-  const touchedTestFiles = files.filter((f) => matchesAnyGlob(f, TEST_GLOBS));
+  const touchedTestFiles = files.filter((f) => isTestFilePath(f));
   const hasPassingTestReceipt = receipts.some(
     (r) =>
       r?.ok &&
@@ -459,7 +485,11 @@ export function assessChange({
     pushSignal("cross_zone_import", 2, boundaryHits[0]);
   }
 
-  const largeDiffThreshold = Number(effectivePolicy?.risk?.largeDiffThreshold ?? 400);
+  const baseLargeDiffThreshold = Number(effectivePolicy?.risk?.largeDiffThreshold ?? 400);
+  const largeDiffThreshold =
+    factoryEnabled && unattended && Number.isFinite(Number(factoryCfg.maxUnattendedChangedLines))
+      ? Math.min(baseLargeDiffThreshold, Math.max(1, Number(factoryCfg.maxUnattendedChangedLines)))
+      : baseLargeDiffThreshold;
   const diffChangedLines =
     numstatInfo.files.length > 0
       ? numstatInfo.nonLockLines
@@ -512,6 +542,65 @@ export function assessChange({
     pushSignal("test_regression", 3, `previously passing test now fails: ${regressedTests[0]}`);
   }
 
+  const latestProveTest = findLatestFreshProveTestReceipt(receipts, { headSha, priorEvidence });
+  if (latestProveTest && latestProveTest.status === "FAILED") {
+    pushSignal(
+      "prove_test_failed",
+      3,
+      latestProveTest.reason || latestProveTest.summary || "prove-test FAILED: targeted test still passed after reverting fix",
+    );
+  }
+
+  const matchesActiveHead = (docHeadSha) =>
+    !headSha ||
+    docHeadSha === headSha ||
+    (priorEvidence?.freshness === "fresh_rebase_patch_id" &&
+      Boolean(priorEvidence?.headSha) &&
+      docHeadSha === priorEvidence.headSha);
+
+  if (
+    critique &&
+    critique.position === "oppose" &&
+    (critique.malformed === true || matchesActiveHead(critique.headSha))
+  ) {
+    pushSignal(
+      "critic_opposed",
+      3,
+      `design-critic oppose: ${String(critique.strongestObjection ?? "structural objection").slice(0, 140)}`,
+    );
+  }
+
+  const securityImportantCount = Array.isArray(securityFindings?.findings)
+    ? securityFindings.findings.filter((f) => f?.severity === "important").length
+    : Number(securityFindings?.importantCount ?? 0);
+  if (
+    securityFindings &&
+    (securityFindings.malformed === true || matchesActiveHead(securityFindings.headSha)) &&
+    (securityFindings.verdict === "FAIL" || securityImportantCount > 0)
+  ) {
+    const firstImp = Array.isArray(securityFindings.findings)
+      ? securityFindings.findings.find((f) => f?.severity === "important")
+      : null;
+    pushSignal(
+      "security_failed",
+      3,
+      `security-auditor ${securityFindings.verdict ?? "FAIL"}: ${String(firstImp?.summary ?? securityFindings.summary ?? "important security finding").slice(0, 140)}`,
+    );
+  }
+
+  if (
+    factoryEnabled &&
+    typeof pendingHumanReviews === "number" &&
+    Number.isFinite(pendingHumanReviews) &&
+    pendingHumanReviews >= Number(factoryCfg.maxPendingHumanReviews ?? 3)
+  ) {
+    pushSignal(
+      "review_queue_full",
+      3,
+      `pending human reviews (${pendingHumanReviews}) reached factory cap (${Number(factoryCfg.maxPendingHumanReviews ?? 3)})`,
+    );
+  }
+
   const category = classifyDominantCategory(files);
   const pathTier = deriveTierFromPolicy(files, effectivePolicy);
   const hasHardSignal = signals.some((s) => HARD_BLOCK_SIGNALS.has(s.id));
@@ -554,6 +643,7 @@ export function assessChange({
     residual,
     rollback,
     summary,
+    unattended: Boolean(unattended),
     predictedAt: now,
     headSha: headSha ?? null,
   };

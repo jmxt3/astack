@@ -6,10 +6,13 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  DEFAULT_RISK_POLICY,
   assessChange,
   classifyDominantCategory,
   classifyFileCategory,
   computeNoisyOrScore,
+  evaluateStageHandoff,
+  evaluateTrustGate,
   resolveResidual,
 } from "../trust/index.mjs";
 import { runRiskBacktest, runRiskFixtureCases } from "../eval/risk-backtest.mjs";
@@ -247,4 +250,694 @@ test("assessChange still fires untested_change when a newer file_write invalidat
     ],
   });
   assert.equal(fresh.signals.some((s) => s.id === "untested_change"), false);
+});
+
+test("factory policy preserves backward compatibility when disabled and enforces unattended caps, load-bearing tests, and orthogonal signals when enabled", () => {
+  const head = "d".repeat(40);
+  const existingTestDiff = [
+    "diff --git a/tests/app.test.mjs b/tests/app.test.mjs",
+    "--- a/tests/app.test.mjs",
+    "+++ b/tests/app.test.mjs",
+    "@@ -1,2 +1,2 @@",
+    "-assert.equal(a, 1);",
+    "+assert.equal(a, 1); // comment",
+    "diff --git a/src/app.mjs b/src/app.mjs",
+    "--- a/src/app.mjs",
+    "+++ b/src/app.mjs",
+    "@@ -1 +1,2 @@",
+    " export const x = 1;",
+    "+export const y = 2;",
+  ].join("\n");
+
+  const defaultOff = assessChange({
+    diffText: existingTestDiff,
+    numstat: "200\t10\tsrc/app.mjs\n1\t1\ttests/app.test.mjs\n",
+    policy: DEFAULT_RISK_POLICY,
+    unattended: true,
+    pendingHumanReviews: 5,
+    headSha: head,
+  });
+  assert.equal(defaultOff.signals.some((s) => s.id === "large_diff"), false);
+  assert.equal(defaultOff.signals.some((s) => s.id === "deletes_assertions"), false);
+  assert.equal(defaultOff.signals.some((s) => s.id === "review_queue_full"), false);
+
+  const factoryPolicy = {
+    ...DEFAULT_RISK_POLICY,
+    factory: {
+      ...DEFAULT_RISK_POLICY.factory,
+      enabled: true,
+      maxUnattendedChangedLines: 150,
+      maxPendingHumanReviews: 3,
+      testsAreLoadBearing: true,
+      requireProveTest: true,
+    },
+  };
+  const factoryOn = assessChange({
+    diffText: existingTestDiff,
+    numstat: "200\t10\tsrc/app.mjs\n1\t1\ttests/app.test.mjs\n",
+    policy: factoryPolicy,
+    unattended: true,
+    pendingHumanReviews: 3,
+    headSha: head,
+    receipts: [
+      { kind: "prove_test", status: "FAILED", ok: false, headSha: head, ts: "2026-12-01T10:00:00Z", reason: "test passed after revert" },
+    ],
+    critique: {
+      schemaVersion: 1,
+      headSha: head,
+      position: "oppose",
+      strongestObjection: "Silently drops fallback behavior",
+    },
+  });
+  const sigIds = new Set(factoryOn.signals.map((s) => s.id));
+  assert.ok(sigIds.has("large_diff"));
+  assert.ok(sigIds.has("deletes_assertions"));
+  assert.ok(sigIds.has("review_queue_full"));
+  assert.ok(sigIds.has("prove_test_failed"));
+  assert.ok(sigIds.has("critic_opposed"));
+  assert.equal(factoryOn.residual, "blocked");
+
+  const cleanChange = assessChange({
+    diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1,2 @@\n export const x = 1;\n+export const y = 2;\n",
+    numstat: "2\t0\tsrc/app.mjs\n",
+    policy: factoryPolicy,
+    headSha: head,
+    receipts: [
+      { kind: "command", category: "test", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "node --test" },
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T10:01:00Z", summary: "prove-test PROVEN" },
+    ],
+  });
+  const resolved = resolveResidual(
+    cleanChange,
+    [
+      { kind: "command", category: "test", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "node --test" },
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T10:01:00Z", summary: "prove-test PROVEN" },
+    ],
+    {
+      headSha: head,
+      policy: factoryPolicy,
+      critique: { headSha: head, position: "no-objection" },
+      securityFindings: { headSha: head, verdict: "PASS", findings: [] },
+    },
+  );
+  const satIds = new Set(resolved.satisfied.map((s) => s.id));
+  assert.ok(satIds.has("prove_test_proven"));
+  assert.ok(satIds.has("critic_cleared"));
+  assert.ok(satIds.has("security_cleared"));
+
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-factory-gate-"));
+  try {
+    fs.mkdirSync(path.join(tmpRepo, "tests"), { recursive: true });
+    fs.writeFileSync(path.join(tmpRepo, "tests", "existing.test.mjs"), "assert.equal(1, 1);\n", "utf8");
+    const enrolledScope = {
+      kind: "enrolled_repo",
+      repoRoot: tmpRepo,
+      gitDir: path.join(tmpRepo, ".git"),
+      commonDir: path.join(tmpRepo, ".git"),
+      repoId: "demo-repo",
+      baseRef: "main",
+    };
+    const fakeTrust = {
+      chainValid: true,
+      frozen: false,
+      beastOn: false,
+      promotionMode: "manual",
+      categories: { tests: { level: 2, score: 0.9 }, core: { level: 2, score: 0.9 } },
+    };
+
+    const queueBlocked = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr create --title x", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: fakeTrust,
+        pendingHumanReviews: 3,
+        headless: true,
+      },
+    );
+    assert.equal(queueBlocked.decision, "deny");
+    assert.match(queueBlocked.reason, /STOP_IF back-pressure/);
+
+    const testWriteBlocked = evaluateTrustGate(
+      { kind: "tool-write", filePath: path.join(tmpRepo, "tests", "existing.test.mjs"), chunks: ["// edited"], workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: fakeTrust,
+        unattended: true,
+        headless: true,
+      },
+    );
+    assert.equal(testWriteBlocked.decision, "deny");
+    assert.match(testWriteBlocked.reason, /TESTS_ARE_LOAD_BEARING/);
+
+    const nonRepoAllowed = evaluateTrustGate(
+      { kind: "tool-write", filePath: path.join(tmpRepo, "tests", "existing.test.mjs"), chunks: ["// edited"], workspaceDir: tmpRepo },
+      {
+        scope: { kind: "non_repo", repoRoot: null, gitDir: null, commonDir: null, repoId: null },
+        policy: factoryPolicy,
+        unattended: true,
+        pendingHumanReviews: 99,
+        headless: true,
+      },
+    );
+    assert.equal(nonRepoAllowed.decision, "allow");
+
+    const supersededProveReceipts = [
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "prove-test PROVEN" },
+      { kind: "prove_test", status: "FAILED", ok: false, headSha: head, ts: "2026-12-01T10:01:00Z", summary: "prove-test FAILED" },
+    ];
+    const supersededRes = resolveResidual(
+      assessChange({
+        diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1 @@\n-a\n+b\n",
+        receipts: supersededProveReceipts,
+        headSha: head,
+      }),
+      supersededProveReceipts,
+      { headSha: head, policy: factoryPolicy },
+    );
+    assert.equal(supersededRes.satisfied.some((s) => s.id === "prove_test_proven"), false);
+    assert.equal(supersededRes.missingMitigations.includes("prove_test_proven"), true);
+
+    const headlessAxisRes = resolveResidual(
+      assessChange({
+        diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1 @@\n-a\n+b\n",
+        action: "merge",
+        headSha: head,
+        policy: factoryPolicy,
+      }),
+      [{ kind: "verifier", verdict: "PASS", ok: true, headSha: head, ts: "2026-12-01T10:00:00Z", summary: "pr-verifier PASS" }],
+      {
+        headSha: head,
+        policy: factoryPolicy,
+        critique: { position: "no-objection" },
+        securityFindings: { verdict: "PASS", findings: [] },
+      },
+    );
+    assert.equal(headlessAxisRes.satisfied.some((s) => s.id === "critic_cleared"), false);
+    assert.equal(headlessAxisRes.satisfied.some((s) => s.id === "security_cleared"), false);
+    assert.equal(headlessAxisRes.residual, "high");
+
+    const l3Trust = {
+      chainValid: true,
+      frozen: false,
+      beastOn: true,
+      promotionMode: "auto",
+      categories: { skills: { level: 3, score: 0.96 } },
+    };
+    const trustDir = path.join(tmpRepo, ".trust-axis");
+    fs.mkdirSync(trustDir, { recursive: true });
+    const baseEvidence = {
+      headSha: head,
+      generatedAt: "2026-12-01T10:00:00Z",
+      freshness: "fresh",
+      verifier: { verdict: "PASS", headSha: head, stale: false, importantCount: 0, reviewViolationCount: 0 },
+      riskAssessment: {
+        action: "merge",
+        category: "skills",
+        tier: 1,
+        signals: [],
+        inherentScore: 0,
+        score: 0,
+        inherent: "low",
+        residual: "low",
+        rollback: { kind: "revert", plan: "git revert abc1234" },
+        headSha: head,
+      },
+    };
+    const okReceipts = [
+      { kind: "command", category: "test", ok: true, headSha: head, ts: "2026-12-01T09:59:00Z", summary: "npm test" },
+      { kind: "verifier", verdict: "PASS", ok: true, headSha: head, ts: "2026-12-01T09:59:30Z", summary: "pr-verifier PASS" },
+      { kind: "prove_test", status: "PROVEN", ok: true, headSha: head, ts: "2026-12-01T09:59:40Z", summary: "prove-test PROVEN" },
+    ];
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 1,
+        verdict: "FAIL",
+        summary: "Important security issue",
+        findings: [{ id: "SEC-1", severity: "important", category: "security", file: "skills/x/SKILL.md", line: 1, claim: "c", evidence: "e", suggestedFix: "f" }],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    const secGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: baseEvidence,
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.notEqual(secGate.decision, "auto_approve");
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+
+    const postEvidenceFailReceipts = [
+      ...okReceipts,
+      { kind: "prove_test", status: "FAILED", ok: false, headSha: head, ts: "2026-12-01T10:02:00Z", summary: "prove-test FAILED", reason: "reverted test passed" },
+    ];
+    const proveGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: baseEvidence,
+        receipts: postEvidenceFailReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(proveGate.decision, "deny");
+
+    // 1. security_failed hard-blocks open_pr and push_branch
+    const secAssess = assessChange({
+      diffText: "diff --git a/src/app.mjs b/src/app.mjs\n--- a/src/app.mjs\n+++ b/src/app.mjs\n@@ -1 +1 @@\n-a\n+b\n",
+      action: "open_pr",
+      headSha: head,
+      policy: factoryPolicy,
+      securityFindings: {
+        verdict: "FAIL",
+        headSha: head,
+        summary: "SEC-001 command injection",
+        findings: [{ severity: "important", summary: "SEC-001 command injection" }],
+      },
+    });
+    assert.equal(secAssess.inherent, "critical");
+    assert.equal(secAssess.signals.some((s) => s.id === "security_failed"), true);
+    const secResidual = resolveResidual(secAssess, okReceipts, {
+      headSha: head,
+      policy: factoryPolicy,
+      securityFindings: { verdict: "FAIL", headSha: head, findings: [{ severity: "important" }] },
+    });
+    assert.equal(secResidual.residual, "blocked");
+
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 1,
+        verdict: "FAIL",
+        summary: "Critical security flaw",
+        findings: [{ id: "SEC-1", severity: "important", category: "security", file: "skills/x/SKILL.md", line: 1, claim: "c", evidence: "e", suggestedFix: "f" }],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    for (const cmd of ["gh pr create --title test --body x", "git push -u origin feat/sec"]) {
+      const blockedGate = evaluateTrustGate(
+        { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+        {
+          scope: enrolledScope,
+          policy: factoryPolicy,
+          trust: l3Trust,
+          trustDir,
+          evidence: {
+            ...baseEvidence,
+            security: { attached: true, verdict: "PASS", importantCount: 0, headSha: head, stale: false },
+          },
+          receipts: okReceipts,
+          headSha: head,
+          headless: true,
+        },
+      );
+      assert.equal(blockedGate.decision, "deny", `Expected deny for ${cmd}, got ${JSON.stringify(blockedGate)}`);
+      assert.match(blockedGate.reason, /security_failed/);
+    }
+
+    // 2. F-1: readAxisDocs prefers disk critique.json + security-findings.json over stale cached evidence.json
+    fs.writeFileSync(
+      path.join(trustDir, "critique.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 1,
+        position: "oppose",
+        strongestObjection: "Fresh disk critique opposes cached PASS",
+        assumptionsIntroduced: [],
+        maintainabilityCost: "high",
+        simplerAlternative: "simplify",
+        wouldStrangerUnderstand: false,
+        smells: [],
+      }),
+      "utf8",
+    );
+    const staleCacheShadowGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: {
+          ...baseEvidence,
+          critic: { attached: true, position: "no-objection", headSha: head, stale: false },
+          security: { attached: true, verdict: "PASS", importantCount: 0, headSha: head, stale: false },
+        },
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(staleCacheShadowGate.decision, "deny");
+
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+    fs.unlinkSync(path.join(trustDir, "critique.json"));
+
+    // 2b. Fresh disk PASS + no-objection clears stale cached security_failed/critic_opposed in evidence.riskAssessment
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 2,
+        verdict: "PASS",
+        summary: "Cleared security check on HEAD",
+        findings: [],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(
+      path.join(trustDir, "critique.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: head,
+        baseSha: head,
+        round: 2,
+        position: "no-objection",
+        strongestObjection: "None",
+        assumptionsIntroduced: [],
+        maintainabilityCost: "low",
+        simplerAlternative: "None",
+        wouldStrangerUnderstand: true,
+        smells: [],
+      }),
+      "utf8",
+    );
+    const clearedMergeGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        evidence: {
+          ...baseEvidence,
+          riskAssessment: {
+            ...baseEvidence.riskAssessment,
+            residual: "blocked",
+            signals: [
+              { id: "security_failed", severity: 3, weight: 0.7, evidence: "stale security fail" },
+              { id: "critic_opposed", severity: 3, weight: 0.65, evidence: "stale critic oppose" },
+            ],
+          },
+          critic: { attached: true, position: "oppose", headSha: head, stale: false },
+          security: { attached: true, verdict: "FAIL", importantCount: 1, headSha: head, stale: false },
+        },
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(clearedMergeGate.decision, "auto_approve", JSON.stringify(clearedMergeGate));
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+    fs.unlinkSync(path.join(trustDir, "critique.json"));
+
+    // 3. evaluateTrustGate derives unattended=true automatically from trust.beastOn or headless
+    const derivedUnattendedGate = evaluateTrustGate(
+      { kind: "tool-write", filePath: path.join(tmpRepo, "tests", "existing.test.mjs"), chunks: ["// edited"], workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: { ...fakeTrust, beastOn: true },
+        headless: false,
+      },
+    );
+    assert.equal(derivedUnattendedGate.decision, "force_ask");
+    assert.match(derivedUnattendedGate.reason, /TESTS_ARE_LOAD_BEARING/);
+
+    // 4. evaluateStageHandoff ignores stale evidence.proveTest when fresh HEAD prove_test PROVEN receipt exists
+    const staleHandoffBlocked = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        intent: null,
+        evidence: {
+          ...baseEvidence,
+          proveTest: { attached: true, status: "FAILED", stale: true, headSha: "0000000" },
+        },
+        receipts: okReceipts.filter((r) => r.kind !== "prove_test"),
+        headSha: head,
+        headless: false,
+      },
+    );
+    assert.equal(staleHandoffBlocked.decision, "allow");
+
+    const handoffRes = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        intent: null,
+        evidence: {
+          ...baseEvidence,
+          proveTest: { attached: true, status: "FAILED", stale: true, headSha: "0000000" },
+        },
+        receipts: [
+          ...okReceipts,
+          { kind: "file_write", path: "skills/x/SKILL.md", ts: "2026-12-01T09:50:00Z" },
+        ],
+        headSha: head,
+        headless: false,
+      },
+    );
+    assert.equal(handoffRes.decision, "continue", JSON.stringify(handoffRes));
+    assert.match(handoffRes.reason, /Stage 3 -> Stage 4/);
+
+    // 5. Malformed JSON in critique.json / security-findings.json hard-blocks open_pr and push_branch
+    fs.writeFileSync(path.join(trustDir, "security-findings.json"), "{broken json", "utf8");
+    for (const cmd of ["gh pr create --title malformed --body x", "git push -u origin feat/malformed"]) {
+      const malformedSecGate = evaluateTrustGate(
+        { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+      );
+      assert.equal(malformedSecGate.decision, "deny");
+      assert.match(malformedSecGate.reason, /security_failed/);
+    }
+    fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+
+    fs.writeFileSync(path.join(trustDir, "critique.json"), "{broken json", "utf8");
+    for (const cmd of ["gh pr create --title malformed --body x", "git push -u origin feat/malformed"]) {
+      const malformedCritGate = evaluateTrustGate(
+        { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+      );
+      assert.equal(malformedCritGate.decision, "deny");
+      assert.match(malformedCritGate.reason, /critic_opposed/);
+    }
+    fs.unlinkSync(path.join(trustDir, "critique.json"));
+
+    // 6. Cached review_queue_full clears when pendingHumanReviews drops below cap
+    const drainedQueueGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: l3Trust,
+        trustDir,
+        pendingHumanReviews: 1,
+        evidence: {
+          ...baseEvidence,
+          riskAssessment: {
+            ...baseEvidence.riskAssessment,
+            residual: "blocked",
+            signals: [{ id: "review_queue_full", severity: 3, weight: 0.55, evidence: "stale queue full" }],
+          },
+        },
+        receipts: okReceipts,
+        headSha: head,
+        headless: true,
+      },
+    );
+    assert.equal(drainedQueueGate.decision, "auto_approve", JSON.stringify(drainedQueueGate));
+
+    // 7. Cached interactive evidence (unattended: false) does not shadow unattended: true brakes
+    const interactiveEvidence = {
+      ...baseEvidence,
+      riskAssessment: {
+        ...baseEvidence.riskAssessment,
+        unattended: false,
+        residual: "low",
+        signals: [],
+      },
+    };
+    const shadowedTestGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr create --title x", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: fakeTrust,
+        trustDir,
+        evidence: interactiveEvidence,
+        receipts: [
+          ...okReceipts,
+          { kind: "file_write", paths: ["tests/existing.test.mjs"], ts: "2026-12-01T09:49:00Z" },
+        ],
+        headSha: head,
+        unattended: true,
+        headless: true,
+      },
+    );
+    assert.equal(shadowedTestGate.decision, "deny");
+    assert.match(shadowedTestGate.reason, /deletes_assertions/);
+
+    // 8. evaluateStageHandoff stops stage1_to_stage2 when pendingHumanReviews >= maxPendingHumanReviews
+    const backpressureStage1 = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-s1", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: { ...l3Trust, categories: { core: { level: 3, score: 0.96 } } },
+        trustDir,
+        intent: { approved: true, goal: "small change", affectedGlobs: ["src/**"], rollbackPlan: "git revert HEAD", category: "core" },
+        evidence: null,
+        receipts: [],
+        headSha: head,
+        pendingHumanReviews: 3,
+        headless: false,
+      },
+    );
+    assert.equal(backpressureStage1.decision, "allow");
+
+    // 9. Unified isTestFilePath handles Go/Python/Rust tests and excludes tests/README.md
+    assert.equal(classifyFileCategory("pkg/foo_test.go"), "tests");
+    assert.equal(classifyFileCategory("tests/README.md"), "docs");
+
+    // 10. SEC-R3-001: unattended overlay preserves cached diff-derived hard blocks even with zero file_write receipts
+    const cachedHardBlockEvidence = {
+      ...baseEvidence,
+      riskAssessment: {
+        ...baseEvidence.riskAssessment,
+        category: "core",
+        unattended: false,
+        residual: "blocked",
+        signals: [
+          { id: "bundled_sidecar_permissions", severity: 3, weight: 0.75, evidence: "permission keys added in sidecars/a/sidecar.json" },
+          { id: "touches_governance", severity: 3, weight: 0.55, evidence: "REVIEW.md" },
+        ],
+      },
+    };
+    const coreL3Trust = { ...l3Trust, categories: { core: { level: 3, score: 0.96 } } };
+    const preservedHardGate = evaluateTrustGate(
+      { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: coreL3Trust,
+        trustDir,
+        intent: null,
+        evidence: cachedHardBlockEvidence,
+        receipts: okReceipts,
+        headSha: head,
+        unattended: true,
+        headless: true,
+      },
+    );
+    assert.equal(preservedHardGate.decision, "deny", JSON.stringify(preservedHardGate));
+    assert.match(preservedHardGate.reason, /bundled_sidecar_permissions/);
+    const preservedHandoff = evaluateStageHandoff(
+      { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-r3", fullyIdle: true, terminationReason: "model_stop" },
+      {
+        scope: enrolledScope,
+        policy: factoryPolicy,
+        trust: coreL3Trust,
+        trustDir,
+        intent: null,
+        evidence: cachedHardBlockEvidence,
+        receipts: okReceipts,
+        headSha: head,
+        unattended: true,
+        headless: false,
+      },
+    );
+    assert.equal(preservedHandoff.decision, "allow");
+
+    // 11. SEC-R3-002: schema-invalid parseable JSON ("{}" and "null") in axis docs fails closed
+    for (const payload of ["{}", "null"]) {
+      fs.writeFileSync(path.join(trustDir, "security-findings.json"), payload, "utf8");
+      for (const cmd of ["gh pr create --title schema --body x", "git push -u origin feat/schema"]) {
+        const schemaSecGate = evaluateTrustGate(
+          { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+          { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+        );
+        assert.equal(schemaSecGate.decision, "deny", `Expected deny for security payload ${payload} on ${cmd}`);
+        assert.match(schemaSecGate.reason, /security_failed/);
+      }
+      const schemaSecHandoff = evaluateStageHandoff(
+        { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-sec-schema", fullyIdle: true, terminationReason: "model_stop" },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, intent: null, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: false },
+      );
+      assert.equal(schemaSecHandoff.decision, "allow");
+      fs.unlinkSync(path.join(trustDir, "security-findings.json"));
+
+      fs.writeFileSync(path.join(trustDir, "critique.json"), payload, "utf8");
+      for (const cmd of ["gh pr create --title schema --body x", "git push -u origin feat/schema"]) {
+        const schemaCritGate = evaluateTrustGate(
+          { kind: "tool-command", command: cmd, workspaceDir: tmpRepo },
+          { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: true },
+        );
+        assert.equal(schemaCritGate.decision, "deny", `Expected deny for critique payload ${payload} on ${cmd}`);
+        assert.match(schemaCritGate.reason, /critic_opposed/);
+      }
+      const schemaCritHandoff = evaluateStageHandoff(
+        { kind: "stop", workspaceDir: tmpRepo, conversationId: "test-conv-crit-schema", fullyIdle: true, terminationReason: "model_stop" },
+        { scope: enrolledScope, policy: factoryPolicy, trust: l3Trust, trustDir, intent: null, evidence: baseEvidence, receipts: okReceipts, headSha: head, headless: false },
+      );
+      assert.equal(schemaCritHandoff.decision, "allow");
+      fs.unlinkSync(path.join(trustDir, "critique.json"));
+    }
+
+    // 12. Invalid direct pendingHumanReviews (-1, 1.5) is ignored cleanly
+    for (const invalidCount of [-1, 1.5]) {
+      const invalidQueueRes = evaluateTrustGate(
+        { kind: "tool-command", command: "gh pr merge 1 --squash", workspaceDir: tmpRepo },
+        {
+          scope: enrolledScope,
+          policy: factoryPolicy,
+          trust: l3Trust,
+          trustDir,
+          pendingHumanReviews: invalidCount,
+          evidence: baseEvidence,
+          receipts: okReceipts,
+          headSha: head,
+          headless: true,
+        },
+      );
+      assert.equal(invalidQueueRes.decision, "auto_approve", JSON.stringify(invalidQueueRes));
+    }
+  } finally {
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+  }
 });

@@ -33,6 +33,18 @@
     "requireProofTable": true,
     "forbidLocalLinks": true
   },
+  "factory": {
+    "enabled": false,
+    "tier": "oss",
+    "maxPendingHumanReviews": 3,
+    "maxUnattendedChangedLines": 400,
+    "testsAreLoadBearing": true,
+    "requireProveTest": false,
+    "complementaryPlugins": [
+      "chrome-devtools-plugin",
+      "playwright"
+    ]
+  },
   "tiers": {
     "0": {
       "label": "low",

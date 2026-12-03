@@ -24,6 +24,12 @@ AStack earned its initial foundation from open-source pioneers in agentic engine
   - Real-browser QA treated as a non-negotiable shipping gate
   - Explicit safety guardrails on irreversible actions and structured sprint workflows over ad-hoc prompting
 
+## Engineering Factory, Slicing & Evaluation Inspiration
+
+- **`addyosmani/agent-skills`** ([`addyosmani/agent-skills`](https://github.com/addyosmani/agent-skills)) — Conceptual inspiration only (no code copied into AStack): vertical task slicing (`<= 5` files per task), WCAG 2.2 AA SC checklists with assistive-tech `manual` honesty tags, and Core Web Vitals Metric-Honesty (`Field (CrUX)` / `Lab (Lighthouse)` / `Trace (DevTools)`).
+- **`addyosmani/factory`** ([`addyosmani/factory`](https://github.com/addyosmani/factory)) — Conceptual inspiration only (no code copied into AStack): disposable-worktree mutation proof (`prove-test`), `TESTS_ARE_LOAD_BEARING`, orthogonal adversarial design critique, oracle-first migrations, forge-native triage with `.out-of-scope/` memory, and review-queue back-pressure (`STOP_IF`).
+- **`mattpocock/skills`** ([`mattpocock/skills`](https://github.com/mattpocock/skills)) — Conceptual inspiration only (no code copied into AStack): vertical-slice planning with Mermaid dependency DAG frontiers and checkpointed execution.
+
 ## Security Audit Foundation: `security-audit-skill` by Cloudflare (`@cloudflare`)
 
 - **Repository:** [`cloudflare/security-audit-skill`](https://github.com/cloudflare/security-audit-skill) (MIT License)

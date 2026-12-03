@@ -43,6 +43,15 @@ export const DEFAULT_RISK_POLICY = {
     requireProofTable: true,
     forbidLocalLinks: true,
   },
+  factory: {
+    enabled: false,
+    tier: "oss",
+    maxPendingHumanReviews: 3,
+    maxUnattendedChangedLines: 400,
+    testsAreLoadBearing: true,
+    requireProveTest: false,
+    complementaryPlugins: ["chrome-devtools-plugin", "playwright"],
+  },
   tiers: {
     "0": {
       label: "low",
@@ -84,8 +93,7 @@ export const DEFAULT_RISK_POLICY = {
   },
 };
 
-const TEST_PATH_ALLOWLIST =
-  /(?:^|[\\/])(?:tests?|fixtures?|__tests__|mocks?)(?:[\\/]|$)|\.(?:test|spec)\.[jtcm]?[jt]sx?$/i;
+const SECRET_FIXTURE_PATH_RE = /(?:^|[\\/])(?:fixtures?|mocks?)(?:[\\/]|$)/i;
 const ENV_SHELL_ACTION =
   /\b(?:git\s+add|cp|copy|scp|curl\s+[^\n;|&]*-d|cat|type|Get-Content)\b[^\n;|&]*?(?:\.env(?:\.[a-z]+)?|id_rsa|id_ed25519|\.npmrc|\.pypirc)\b/i;
 
@@ -191,6 +199,43 @@ export function matchesAnyGlob(relPath, globs = []) {
   return globs.some((g) => globToRegex(g).test(clean));
 }
 
+const CANONICAL_TEST_PATH_RE =
+  /(?:^|\/)(?:tests?|__tests__)(?:\/|$)|\.(?:test|spec)\.[cm]?[jt]sx?$|_test\.go$|test_[^/]+\.py$|_test\.py$|_test\.rs$/i;
+
+/**
+ * Returns true when `relPath` identifies a test source file (excluding markdown specs and prose).
+ */
+export function isTestFilePath(relPath) {
+  const clean = String(relPath ?? "").replace(/\\/g, "/").replace(/^\.\//, "").trim();
+  if (!clean || /\.(?:md|mdx|txt|rst)$/i.test(clean)) return false;
+  return CANONICAL_TEST_PATH_RE.test(clean);
+}
+
+/**
+ * Resolves unattended execution mode consistently from explicit override, headless mode, Beast Mode, or env.
+ */
+export function resolveUnattended({ unattended, headless = isHeadless(), trust = null } = {}) {
+  if (typeof unattended === "boolean") return unattended;
+  return Boolean(headless || trust?.beastOn || process.env.ASTACK_UNATTENDED === "1");
+}
+
+/**
+ * Resolves pending human-gated PR count from explicit numeric argument or `ASTACK_PENDING_REVIEWS`.
+ */
+export function resolvePendingHumanReviews(pendingHumanReviews = null) {
+  if (
+    typeof pendingHumanReviews === "number" &&
+    Number.isInteger(pendingHumanReviews) &&
+    pendingHumanReviews >= 0
+  ) {
+    return pendingHumanReviews;
+  }
+  const raw = process.env.ASTACK_PENDING_REVIEWS;
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const num = Number(raw);
+  return Number.isInteger(num) && num >= 0 ? num : null;
+}
+
 function readJsonIfExists(filePath) {
   if (!fs.existsSync(filePath)) return { present: false, data: null, error: null };
   try {
@@ -229,6 +274,29 @@ function mergeRiskPolicy(custom) {
     ...(custom.autonomy && typeof custom.autonomy === "object" ? custom.autonomy : {}),
     ceilings: mergedCeilings,
   };
+  const rawFactory = custom.factory && typeof custom.factory === "object" ? custom.factory : {};
+  const mergedFactory = {
+    ...DEFAULT_RISK_POLICY.factory,
+    ...rawFactory,
+    enabled: Boolean(rawFactory.enabled ?? DEFAULT_RISK_POLICY.factory.enabled),
+    maxPendingHumanReviews: Number.isFinite(Number(rawFactory.maxPendingHumanReviews))
+      ? Math.max(1, Math.floor(Number(rawFactory.maxPendingHumanReviews)))
+      : DEFAULT_RISK_POLICY.factory.maxPendingHumanReviews,
+    maxUnattendedChangedLines: Number.isFinite(Number(rawFactory.maxUnattendedChangedLines))
+      ? Math.max(1, Math.floor(Number(rawFactory.maxUnattendedChangedLines)))
+      : DEFAULT_RISK_POLICY.factory.maxUnattendedChangedLines,
+    testsAreLoadBearing:
+      rawFactory.testsAreLoadBearing !== undefined
+        ? Boolean(rawFactory.testsAreLoadBearing)
+        : DEFAULT_RISK_POLICY.factory.testsAreLoadBearing,
+    requireProveTest:
+      rawFactory.requireProveTest !== undefined
+        ? Boolean(rawFactory.requireProveTest)
+        : DEFAULT_RISK_POLICY.factory.requireProveTest,
+    complementaryPlugins: Array.isArray(rawFactory.complementaryPlugins)
+      ? [...new Set(rawFactory.complementaryPlugins.filter((s) => typeof s === "string" && s.trim()).map((s) => s.trim()))]
+      : [...DEFAULT_RISK_POLICY.factory.complementaryPlugins],
+  };
   return {
     ...DEFAULT_RISK_POLICY,
     ...custom,
@@ -244,6 +312,7 @@ function mergeRiskPolicy(custom) {
         ? custom.prDescriptionContract
         : {}),
     },
+    factory: mergedFactory,
     tiers: mergedTiers,
   };
 }
@@ -544,7 +613,7 @@ export function evaluateSecrets(payloadOrEvent, { headless } = {}) {
   const command = event.kind === "tool-command" ? event.command : "";
   const joinedChunks = chunks.join("\n");
 
-  if (filePath && TEST_PATH_ALLOWLIST.test(filePath)) {
+  if (filePath && (isTestFilePath(filePath) || SECRET_FIXTURE_PATH_RE.test(filePath))) {
     return { decision: "allow" };
   }
   if (joinedChunks.includes("astack-secret-guard: allow-fixture")) {
@@ -1905,7 +1974,7 @@ export function computeAssertionDelta(diffText, maxWeakeningRatio = 0.25) {
       }
     }
     if (!currentFile || line.startsWith("@@")) continue;
-    if (!TEST_PATH_ALLOWLIST.test(currentFile) && !/\.(?:test|spec)\./i.test(currentFile)) {
+    if (!isTestFilePath(currentFile)) {
       continue;
     }
     if (!ASSERTION_LINE_REGEX.test(line.slice(1))) continue;
