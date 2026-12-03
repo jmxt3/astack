@@ -118,6 +118,7 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       "doctor_workspace",
       "get_trust_status",
       "record_proof_manifest",
+      "record_review_report",
       "open_tla_viewer",
       "get_dossier_detail",
       "scaffold_repo_policies",
@@ -159,7 +160,8 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
         assert.match(content.text, /Checked & ruled out/);
         assert.match(content.text, /axis-grid/);
         assert.match(content.text, /tabular-nums/);
-        assert.match(content.text, /Adversarial Design Critic/);
+        assert.match(content.text, /Review Findings/);
+        assert.match(content.text, /Blocking only/);
       }
     }
 
@@ -274,6 +276,138 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
     });
     assert.equal(badManifestRes.result.isError, true);
     assert.match(badManifestRes.result.content[0].text, /Invalid proof-manifest\.json/);
+
+    const nonRepoDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-nonrepo-"));
+    try {
+      const nonRepoRes = await client.request("tools/call", {
+        name: "record_review_report",
+        arguments: {
+          cwd: nonRepoDir,
+          artifactDir: nonRepoDir,
+          kind: "critique",
+          report: {
+            schemaVersion: 1,
+            headSha,
+            baseSha: headSha,
+            position: "no-objection",
+            strongestObjection: "None",
+            assumptionsIntroduced: [],
+            maintainabilityCost: "low",
+            simplerAlternative: "Keep as is",
+            wouldStrangerUnderstand: true,
+            smells: [],
+          },
+        },
+      });
+      assert.equal(nonRepoRes.result.isError, true);
+      assert.match(nonRepoRes.result.content[0].text, /requires an active git repository/);
+      assert.equal(fs.existsSync(path.join(nonRepoDir, "astack-trust")), false);
+    } finally {
+      fs.rmSync(nonRepoDir, { recursive: true, force: true });
+    }
+
+    const reportArtDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-reports-"));
+    try {
+      const badCritiqueRes = await client.request("tools/call", {
+        name: "record_review_report",
+        arguments: { cwd: tmpRepo, artifactDir: reportArtDir, kind: "critique", report: { schemaVersion: 1, position: "bad" } },
+      });
+      assert.equal(badCritiqueRes.result.isError, true);
+      assert.match(badCritiqueRes.result.content[0].text, /Invalid critique\.json/);
+      assert.equal(fs.existsSync(path.join(reportArtDir, "astack-trust", "critique.json")), false);
+
+      const recFindings = await client.request("tools/call", {
+        name: "record_review_report",
+        arguments: {
+          cwd: tmpRepo,
+          artifactDir: reportArtDir,
+          kind: "findings",
+          report: {
+            schemaVersion: 1,
+            headSha,
+            baseSha: headSha,
+            round: 1,
+            verdict: "FAIL",
+            summary: "One verifier finding.",
+            findings: [
+              {
+                id: "F-1",
+                severity: "important",
+                category: "correctness",
+                file: "index.js",
+                line: 1,
+                claim: "Export mismatch.",
+                evidence: "Line 1 changed.",
+                suggestedFix: "Restore export.",
+              },
+            ],
+            dropped: [],
+            reviewMdCompliance: { checked: true, violations: [] },
+          },
+        },
+      });
+      assert.equal(recFindings.result.isError, undefined);
+      assert.equal(recFindings.result.structuredContent.ok, true);
+      assert.equal(fs.existsSync(path.join(reportArtDir, "astack-trust", "findings.json")), true);
+
+      const recCritique = await client.request("tools/call", {
+        name: "record_review_report",
+        arguments: {
+          cwd: tmpRepo,
+          artifactDir: reportArtDir,
+          kind: "critique",
+          report: {
+            schemaVersion: 1,
+            headSha,
+            baseSha: headSha,
+            position: "oppose",
+            strongestObjection: "Duplicated helper.",
+            assumptionsIntroduced: ["Callers sync manually."],
+            maintainabilityCost: "high",
+            simplerAlternative: "Use shared helper.",
+            wouldStrangerUnderstand: false,
+            smells: [{ kind: "duplication", file: "index.js", line: 1, detail: "Duplicate block." }],
+          },
+        },
+      });
+      assert.equal(recCritique.result.isError, undefined);
+      assert.equal(fs.existsSync(path.join(reportArtDir, "astack-trust", "critique.json")), true);
+
+      const recSec = await client.request("tools/call", {
+        name: "record_review_report",
+        arguments: {
+          cwd: tmpRepo,
+          artifactDir: reportArtDir,
+          kind: "security",
+          report: {
+            schemaVersion: 1,
+            headSha,
+            baseSha: headSha,
+            round: 1,
+            verdict: "PASS",
+            summary: "0 security issues.",
+            findings: [],
+            dropped: [],
+            reviewMdCompliance: { checked: true, violations: [] },
+          },
+        },
+      });
+      assert.equal(recSec.result.isError, undefined);
+      assert.equal(fs.existsSync(path.join(reportArtDir, "astack-trust", "security-findings.json")), true);
+
+      const multiDossier = await client.request("tools/call", {
+        name: "get_dossier_detail",
+        arguments: { cwd: tmpRepo, artifactDir: reportArtDir },
+      });
+      assert.equal(multiDossier.result.isError, undefined);
+      assert.equal(multiDossier.result.structuredContent.viewModel.reviewSummary.attachedAxesCount, 3);
+      assert.match(
+        multiDossier.result.structuredContent.viewModel.critic.smells[0].uri,
+        /^file:\/\/\/.*index\.js#L1$/,
+      );
+    } finally {
+      fs.rmSync(reportArtDir, { recursive: true, force: true });
+    }
 
     assert.equal(client.getStderr(), "");
   } finally {
