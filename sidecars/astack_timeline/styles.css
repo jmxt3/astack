@@ -3678,6 +3678,57 @@ h4.md-heading { font-size: 13px; }
   text-decoration: underline;
 }
 
+.cr-sections-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cr-sections-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.cr-sections-count {
+  font-size: 11px;
+  color: var(--tl-fg-faint);
+}
+
+.cr-sections-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cr-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--tl-fg-muted);
+  font-family: var(--tl-font);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.cr-bulk-btn:hover:not(:disabled) {
+  background: var(--tl-hover);
+  color: var(--tl-fg);
+}
+
+.cr-bulk-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .cr-intent-groups {
   display: flex;
   flex-direction: column;
@@ -4225,7 +4276,7 @@ h4.md-heading { font-size: 13px; }
   .pick-chip, .btw-submit, .copy-inline-btn, .back-btn, .refresh-btn, .artifact-raw-link, .meta-btn, .artifact-btn,
   .chip, .row-ask-btn, .audit-file-btn, .dossier-cluster-sum, .risk-card-rollback-sum, .status-banner-action,
   .risk-card-copy-btn, .risk-card-files-btn, .risk-card-footer-toggle, .risk-card-sec-copy,
-  .run-mode-btn, .stage-agent-row.is-clickable {
+  .run-mode-btn, .stage-agent-row.is-clickable, .cr-bulk-btn {
     min-height: 44px;
     height: auto;
   }
@@ -4243,7 +4294,7 @@ h4.md-heading { font-size: 13px; }
   .sub-accordion-btn, .delegate-menu-row, .row-ask-btn, .focus-chip,
   .guide-acc-btn, .guide-cmd-chip, .guide-cmd-drawer-btn, .pick-chip, .copy-inline-btn, .refresh-btn, .status-banner-action,
   .risk-card-files-btn, .risk-card-copy-btn, .risk-card-copy-ic, .risk-card-footer-toggle, .risk-card-footer-chev, .risk-card-sec-copy,
-  .run-mode-btn, .cr-step-icon, .sub-row.is-subagent.is-clickable, .sub-row-chev, .stage-agent-row.is-clickable {
+  .run-mode-btn, .cr-step-icon, .sub-row.is-subagent.is-clickable, .sub-row-chev, .stage-agent-row.is-clickable, .cr-bulk-btn {
     transition: none;
   }
 }

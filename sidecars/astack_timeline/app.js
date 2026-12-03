@@ -41,8 +41,9 @@
     lastConversationId: "",
     lastCycleNumber: 1,
     priorCyclesExpanded: false,
-    reviewPrExpandedIntent: null,
-    reviewPrMoreOpen: false,
+    reviewPrExpandedIntents: new Set(),
+    reviewPrUserToggled: false,
+    reviewPrMoreExpanded: new Set(),
     expanded: new Set(),
     moreExpanded: new Set(),
     subExpanded: { swarm: false, goal: false, more: false },
@@ -5064,8 +5065,9 @@
       state.lastCycleNumber = snap?.cycles?.currentNumber || 1;
       state.priorCyclesExpanded = false;
       state.panelModeUserToggled = false;
-      state.reviewPrExpandedIntent = null;
-      state.reviewPrMoreOpen = false;
+      state.reviewPrExpandedIntents = new Set();
+      state.reviewPrUserToggled = false;
+      state.reviewPrMoreExpanded = new Set();
       state.riskCardExpanded = { files: false, more: false, rollback: false, outcome: false };
       state.beastDrawerOpen = false;
       clearBeastTimers();
@@ -5152,13 +5154,20 @@
   function renderColleagueReviewPanel(snap) {
     const container = document.getElementById("colleague-review-panel");
     if (!container) return;
+
+    const activeEl = container.contains(document.activeElement) ? document.activeElement : null;
+    const activeTestId = activeEl?.dataset?.testid || null;
+    const restoreFocusVisible = Boolean(activeTestId && activeEl?.matches?.(":focus-visible"));
+
     const intents = Array.isArray(window.ASTACK_CATALOG?.colleagueReviewGuide?.intents)
       ? window.ASTACK_CATALOG.colleagueReviewGuide.intents
       : [];
     const cr = snap?.colleagueReview || {};
     const detectedSet = new Set(Array.isArray(cr.detectedCommands) ? cr.detectedCommands : []);
     const activeIntentId = cr.activeIntent || intents.find((i) => i.defaultOpen)?.id || intents[0]?.id || "single";
-    const expandedId = state.reviewPrExpandedIntent || activeIntentId;
+    if (!state.reviewPrUserToggled) {
+      state.reviewPrExpandedIntents = new Set(activeIntentId ? [activeIntentId] : []);
+    }
 
     const intro = el("div", "cr-intro");
     const introTop = el("div", "cr-intro-top");
@@ -5194,9 +5203,51 @@
       intro.appendChild(prRow);
     }
 
+    const openCount = intents.filter((i) => state.reviewPrExpandedIntents.has(i.id)).length;
+    const allOpen = intents.length > 0 && openCount === intents.length;
+    const allClosed = openCount === 0;
+
+    const sectionsWrap = el("div", "cr-sections-wrap");
+    if (intents.length > 1) {
+      const toolbar = el("div", "cr-sections-toolbar");
+      toolbar.dataset.testid = "cr-sections-toolbar";
+      const countEl = el("span", "cr-sections-count", `${openCount} of ${intents.length} open`);
+      countEl.dataset.testid = "cr-sections-count";
+      toolbar.appendChild(countEl);
+
+      const actions = el("div", "cr-sections-actions");
+      const expandAllBtn = el("button", "cr-bulk-btn", "Expand all");
+      expandAllBtn.type = "button";
+      expandAllBtn.dataset.testid = "cr-expand-all";
+      expandAllBtn.disabled = allOpen;
+      expandAllBtn.addEventListener("click", () => {
+        state.reviewPrUserToggled = true;
+        for (const intent of intents) {
+          state.reviewPrExpandedIntents.add(intent.id);
+        }
+        renderColleagueReviewPanel(state.snap);
+      });
+
+      const collapseAllBtn = el("button", "cr-bulk-btn", "Collapse all");
+      collapseAllBtn.type = "button";
+      collapseAllBtn.dataset.testid = "cr-collapse-all";
+      collapseAllBtn.disabled = allClosed;
+      collapseAllBtn.addEventListener("click", () => {
+        state.reviewPrUserToggled = true;
+        state.reviewPrExpandedIntents.clear();
+        state.reviewPrMoreExpanded.clear();
+        renderColleagueReviewPanel(state.snap);
+      });
+
+      actions.appendChild(expandAllBtn);
+      actions.appendChild(collapseAllBtn);
+      toolbar.appendChild(actions);
+      sectionsWrap.appendChild(toolbar);
+    }
+
     const groups = el("div", "cr-intent-groups");
     for (const intent of intents) {
-      const isOpen = expandedId === intent.id;
+      const isOpen = state.reviewPrExpandedIntents.has(intent.id);
       const isDetected = cr.activeIntent === intent.id;
       const sec = el("section", isDetected ? "guide-stage-group is-context" : "guide-stage-group");
       sec.dataset.testid = `cr-intent-section-${intent.id}`;
@@ -5206,7 +5257,12 @@
       btn.dataset.testid = `cr-intent-${intent.id}`;
       btn.setAttribute("aria-expanded", String(isOpen));
       btn.addEventListener("click", () => {
-        state.reviewPrExpandedIntent = intent.id;
+        state.reviewPrUserToggled = true;
+        if (state.reviewPrExpandedIntents.has(intent.id)) {
+          state.reviewPrExpandedIntents.delete(intent.id);
+        } else {
+          state.reviewPrExpandedIntents.add(intent.id);
+        }
         renderColleagueReviewPanel(state.snap);
       });
 
@@ -5241,21 +5297,26 @@
 
         const moreChecks = Array.isArray(intent.moreChecks) ? intent.moreChecks : [];
         if (moreChecks.length > 0) {
+          const isMoreOpen = state.reviewPrMoreExpanded.has(intent.id);
           const moreWrap = el("div", "more-section");
           const moreBtn = el("button", "more-toggle");
           moreBtn.type = "button";
-          moreBtn.dataset.testid = "cr-more-toggle";
-          moreBtn.setAttribute("aria-expanded", String(state.reviewPrMoreOpen));
+          moreBtn.dataset.testid = intent.id === "single" ? "cr-more-toggle" : `cr-more-toggle-${intent.id}`;
+          moreBtn.setAttribute("aria-expanded", String(isMoreOpen));
           const mChev = svgIcon("chevron", 11);
           mChev.classList.add("chev");
           moreBtn.appendChild(mChev);
           moreBtn.appendChild(el("span", "", `More checks (${moreChecks.length})`));
           moreBtn.addEventListener("click", () => {
-            state.reviewPrMoreOpen = !state.reviewPrMoreOpen;
+            if (state.reviewPrMoreExpanded.has(intent.id)) {
+              state.reviewPrMoreExpanded.delete(intent.id);
+            } else {
+              state.reviewPrMoreExpanded.add(intent.id);
+            }
             renderColleagueReviewPanel(state.snap);
           });
           moreWrap.appendChild(moreBtn);
-          if (state.reviewPrMoreOpen) {
+          if (isMoreOpen) {
             moreChecks.forEach((chk, idx) => {
               moreWrap.appendChild(renderColleagueReviewStep(chk, snap, detectedSet, idx, false));
             });
@@ -5268,7 +5329,23 @@
       groups.appendChild(sec);
     }
 
-    container.replaceChildren(intro, groups);
+    sectionsWrap.appendChild(groups);
+    container.replaceChildren(intro, sectionsWrap);
+
+    if (restoreFocusVisible && activeTestId && typeof container.querySelector === "function") {
+      const escapeId = (id) => (typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(id) : id);
+      let target = container.querySelector(`[data-testid="${escapeId(activeTestId)}"]`);
+      if (target?.disabled) {
+        const fallbackId =
+          activeTestId === "cr-expand-all"
+            ? "cr-collapse-all"
+            : activeTestId === "cr-collapse-all"
+              ? "cr-expand-all"
+              : null;
+        if (fallbackId) target = container.querySelector(`[data-testid="${escapeId(fallbackId)}"]`);
+      }
+      if (target && !target.disabled) target.focus({ preventScroll: true });
+    }
   }
 
   function clearLoadingTimer() {

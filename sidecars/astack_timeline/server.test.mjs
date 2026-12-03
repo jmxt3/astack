@@ -2407,6 +2407,98 @@ test("Review PR panel renders all 10 animated hierarchical SF Symbols icons with
   }
 });
 
+test("Review PR intent sections allow closing all, opening all, independent toggling, and reset on conversation switch", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-cr-toggle-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  try {
+    const [catalogJs, appJs] = await Promise.all([
+      (await fetch(`${srv.url}catalog.js`)).text(),
+      (await fetch(`${srv.url}app.js`)).text(),
+    ]);
+    let currentSnap = makeFakeSnapshot("etag-cr-toggle-1");
+    const harness = createAppJsTestHarness({
+      appJs,
+      catalogJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => currentSnap,
+      }),
+    });
+
+    await harness.advanceBy(100);
+    harness.byId.get("mode-btn-review").click();
+
+    const panel = harness.byId.get("colleague-review-panel");
+    const assertOpenState = (expectedOpenIds, expectedCountText) => {
+      for (const id of ["single", "queue", "stack"]) {
+        const shouldBeOpen = expectedOpenIds.includes(id);
+        assert.equal(panel.findByTestId(`cr-intent-${id}`).getAttribute("aria-expanded"), String(shouldBeOpen));
+        assert.equal(Boolean(panel.findByTestId(`cr-intent-body-${id}`)), shouldBeOpen);
+      }
+      assert.equal(panel.findByTestId("cr-sections-count").textContent, expectedCountText);
+      assert.equal(Boolean(panel.findByTestId("cr-expand-all").disabled), expectedOpenIds.length === 3);
+      assert.equal(Boolean(panel.findByTestId("cr-collapse-all").disabled), expectedOpenIds.length === 0);
+    };
+
+    // 1. Initial state: only single is open
+    assertOpenState(["single"], "1 of 3 open");
+
+    // 2. Clicking single collapses it so all 3 sections are closed
+    panel.findByTestId("cr-intent-single").click();
+    assertOpenState([], "0 of 3 open");
+
+    // 3. Subsequent poll on the same conversation preserves 0-open manual override
+    currentSnap = makeFakeSnapshot("etag-cr-toggle-2");
+    await harness.advanceBy(2000);
+    assertOpenState([], "0 of 3 open");
+
+    // 4. Independent toggling: queue + stack open, then single opens all 3, then close only queue
+    panel.findByTestId("cr-intent-queue").click();
+    assertOpenState(["queue"], "1 of 3 open");
+    panel.findByTestId("cr-intent-stack").click();
+    assertOpenState(["queue", "stack"], "2 of 3 open");
+    panel.findByTestId("cr-intent-single").click();
+    assertOpenState(["single", "queue", "stack"], "3 of 3 open");
+    panel.findByTestId("cr-intent-queue").click();
+    assertOpenState(["single", "stack"], "2 of 3 open");
+
+    // Open "More checks" inside single before Collapse all, then verify Collapse all clears it too
+    panel.findByTestId("cr-more-toggle").click();
+    assert.equal(panel.findByTestId("cr-more-toggle").getAttribute("aria-expanded"), "true");
+
+    // 5. Collapse all closes every section in one click and clears More checks
+    panel.findByTestId("cr-collapse-all").click();
+    assertOpenState([], "0 of 3 open");
+
+    // 6. Expand all opens every section in one click, with More checks reset to collapsed
+    panel.findByTestId("cr-expand-all").click();
+    assertOpenState(["single", "queue", "stack"], "3 of 3 open");
+    assert.equal(panel.findByTestId("cr-more-toggle").getAttribute("aria-expanded"), "false");
+
+    // 7. Conversation switch resets manual overrides and opens the new conversation's activeIntent
+    currentSnap = {
+      ...makeFakeSnapshot("etag-cr-toggle-3"),
+      conversationId: "22222222-3333-4444-8555-666666666666",
+      panelDefaultMode: "review_pr",
+      colleagueReview: {
+        detected: true,
+        activeIntent: "queue",
+        detectedCommands: ["/fanout"],
+        running: false,
+        targetPrs: [{ number: 231, state: "open", url: "https://github.com/acme/demo/pull/231" }],
+      },
+    };
+    await harness.advanceBy(2000);
+    assertOpenState(["queue"], "1 of 3 open");
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("startTimelineSidecar overrides /_sidecar/get-conversation-metadata asynchronously, deduplicates with /api/timeline, bounds empty-fallback waits, and caches empty workspaces", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-meta-dedupe-"));
   const brainDir = path.join(root, "brain");
