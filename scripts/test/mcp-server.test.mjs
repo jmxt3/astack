@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { validateAStack } from "../validate-astack.mjs";
+import { applyTrustSettingsAction, resolveWorkspaceScope } from "../trust/index.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(here, "../..");
@@ -441,5 +442,53 @@ test("validateAStack rejects remote serverUrl or missing scripts in mcp_config.j
     assert.match(msgs, /references missing plugin script: scripts\/mcp\/missing\.mjs/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("MCP get_trust_status isolates Auto Mode per conversationId on the same enrolled repo", async () => {
+  const tmpRepo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-conv-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-conv-data-"));
+  execFileSync("git", ["init", "-b", "main"], { cwd: tmpRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: tmpRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "t"], { cwd: tmpRepo, stdio: "ignore" });
+  fs.mkdirSync(path.join(tmpRepo, ".agents"), { recursive: true });
+  fs.writeFileSync(
+    path.join(tmpRepo, ".agents", "risk-policy.json"),
+    JSON.stringify({ schemaVersion: 1, autonomy: { defaultCeiling: 2 } }),
+    "utf8",
+  );
+  execFileSync("git", ["add", "."], { cwd: tmpRepo, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "enroll"], { cwd: tmpRepo, stdio: "ignore" });
+
+  const scope = resolveWorkspaceScope(tmpRepo);
+  applyTrustSettingsAction({
+    repoId: scope.repoId,
+    conversationId: "conv-auto",
+    action: { beastOn: true },
+    dataDir,
+  });
+
+  const client = startMcpClient({}, dataDir);
+  try {
+    await client.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+    client.notify("notifications/initialized");
+
+    const autoRes = await client.request("tools/call", {
+      name: "get_trust_status",
+      arguments: { cwd: tmpRepo, conversationId: "conv-auto" },
+    });
+    const manualRes = await client.request("tools/call", {
+      name: "get_trust_status",
+      arguments: { cwd: tmpRepo, conversationId: "conv-manual" },
+    });
+
+    assert.equal(autoRes.result.structuredContent.trust.beastOn, true);
+    assert.equal(manualRes.result.structuredContent.trust.beastOn, false);
+    assert.match(autoRes.result.content[0].text, /beast=on/);
+    assert.match(manualRes.result.content[0].text, /beast=off/);
+  } finally {
+    await client.close();
+    fs.rmSync(tmpRepo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

@@ -19,7 +19,7 @@ Human out-of-band CLI for Earned Trust settings and outcome ledger inside \${PLU
 
 Commands:
   status                                    Show WorkspaceScope, settings, and per-category trust levels
-  beast <on|off>                            Toggle Beast Mode (run up to earned level)
+  beast <on|off> --conversation <id>        Toggle Auto Mode per conversation (run up to earned level)
   promotion <manual|auto>                   Set promotion mode (Manual default or Auto up to Ceiling)
   ceiling <category> <1|2|3>                Set human ceiling for one category (governance max L2)
   promote <category>                        Confirm an eligible Manual promotion
@@ -30,6 +30,7 @@ Options:
   --cwd <dir>          Target git repository (defaults to current working directory)
   --data-dir <dir>     Explicit plugin data directory override (defaults to \${PLUGIN_DATA})
   --base <ref>         Optional base ref override for enrollment policy lookup
+  --conversation <id>  Conversation ID for per-chat Auto Mode (or ANTIGRAVITY_CONVERSATION_ID)
   --sha <40-hex>       Commit or merge SHA for record-outcome (defaults to current HEAD)
   --risk <0..1>        Predicted risk score R for record-outcome (default: 0)
   --pr <number>        Optional PR number for record-outcome
@@ -75,6 +76,7 @@ export function runTrustCli(argv = []) {
       cwd: { type: "string" },
       "data-dir": { type: "string" },
       base: { type: "string" },
+      conversation: { type: "string" },
       sha: { type: "string" },
       risk: { type: "string" },
       pr: { type: "string" },
@@ -91,6 +93,8 @@ export function runTrustCli(argv = []) {
   const cmd = String(positionals[0] || "").toLowerCase();
   const workspaceDir = path.resolve(values.cwd || process.cwd());
   const dataDir = values["data-dir"] ? path.resolve(values["data-dir"]) : null;
+  const rawConv = values.conversation ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? "";
+  const conversationId = String(rawConv).trim() || null;
   const scope = resolveWorkspaceScope(workspaceDir, { baseRef: values.base });
 
   if (cmd === "status") {
@@ -105,7 +109,7 @@ export function runTrustCli(argv = []) {
     }
     const baseRef = scope.kind === "enrolled_repo" ? scope.baseRef : values.base;
     const { policy } = loadRiskPolicy(scope.repoRoot, { baseRef });
-    const trust = evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir });
+    const trust = evaluateRepoTrust({ repoId: scope.repoId, conversationId, policy, dataDir });
     const payload = { ok: true, scope, trust };
     return {
       ok: true,
@@ -133,16 +137,17 @@ export function runTrustCli(argv = []) {
   try {
     if (cmd === "beast") {
       const arg = String(positionals[1] || "").toLowerCase();
-      if (arg !== "on" && arg !== "off") {
-        throw new Error("Usage: beast <on|off>");
+      if ((arg !== "on" && arg !== "off") || !conversationId) {
+        throw new Error("Usage: beast <on|off> --conversation <id>");
       }
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
+        conversationId,
         policy,
         dataDir,
         action: { beastOn: arg === "on" },
       });
-      const payload = { ok: true, scope, settingsPath: res.settingsPath, trust: res.trust };
+      const payload = { ok: true, scope, settingsPath: res.settingsPath, modePath: res.modePath, trust: res.trust };
       return {
         ok: true,
         exitCode: 0,
@@ -158,6 +163,7 @@ export function runTrustCli(argv = []) {
       }
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
+        conversationId,
         policy,
         dataDir,
         action: { promotionMode: arg },
@@ -181,6 +187,7 @@ export function runTrustCli(argv = []) {
       }
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
+        conversationId,
         policy,
         dataDir,
         action: { setCeiling: { category: cat, ceiling: Number.parseInt(rawLvl, 10) } },
@@ -200,6 +207,7 @@ export function runTrustCli(argv = []) {
       const cat = String(positionals[1] || "").toLowerCase();
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
+        conversationId,
         policy,
         dataDir,
         action: { promoteCategory: cat },
@@ -218,6 +226,7 @@ export function runTrustCli(argv = []) {
     if (cmd === "undo") {
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
+        conversationId,
         policy,
         dataDir,
         action: { undoAutoPromo: true },
@@ -254,6 +263,7 @@ export function runTrustCli(argv = []) {
         source: "cli",
         note: values.note || "",
         dataDir,
+        conversationId,
       });
       const payload = { ok: true, scope, entry: res.entry, ledgerPath: res.ledgerPath, trust: res.trust };
       const cState = res.trust.categories[cat];

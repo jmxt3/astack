@@ -7,15 +7,20 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   appendOutcome,
+  applyTrustSettingsAction,
   classifyObservedOutcome,
   computeBrierScore,
   evaluateRepoTrust,
   isProtectedTrustStorePath,
+  readConversationMode,
   readOutcomeLedger,
   readTrustSettings,
+  resolveConversationModePath,
   resolvePluginDataDir,
+  resolveTrustStoreDir,
   resolveWorkspaceScope,
   verifyLedgerChain,
+  writeConversationModeAtomic,
 } from "../trust/index.mjs";
 import { createTimelineServer, startTimelineSidecar } from "../../sidecars/astack_timeline/main.mjs";
 
@@ -163,9 +168,12 @@ test("scripts/trust/cli.mjs and Timeline POST /api/trust/settings manage setting
   const headSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
   const scope = resolveWorkspaceScope(repo);
 
+  const cleanEnv = { ...process.env };
+  delete cleanEnv.ANTIGRAVITY_CONVERSATION_ID;
   const runCli = (...args) =>
     spawnSync(process.execPath, [trustCliPath, ...args, "--cwd", repo, "--data-dir", dataDir, "--json"], {
       encoding: "utf8",
+      env: cleanEnv,
     });
 
   const srv = await createTimelineServer({
@@ -194,7 +202,8 @@ test("scripts/trust/cli.mjs and Timeline POST /api/trust/settings manage setting
     assert.equal(after5.trust.categories.docs.promoReady, true);
     assert.equal(after5.trust.categories.docs.eligibleNextLevel, 1);
 
-    assert.equal(runCli("beast", "on").status, 0);
+    assert.equal(runCli("beast", "on").status, 1, "beast toggle without --conversation must fail");
+    assert.equal(runCli("beast", "on", "--conversation", convId).status, 0);
     assert.equal(runCli("ceiling", "docs", "3").status, 0);
     assert.equal(runCli("ceiling", "governance", "3").status, 1, "governance ceiling must reject L3");
 
@@ -249,6 +258,14 @@ test("scripts/trust/cli.mjs and Timeline POST /api/trust/settings manage setting
     assert.equal(tlSnap.trust.enrolled, true);
     assert.equal(tlSnap.trust.beastOn, true);
     assert.equal(tlSnap.trust.categories.find((c) => c.id === "docs").level, 1);
+
+    const otherConvId = "66666666-7777-8888-9999-aaaaaaaaaaaa";
+    const otherSnap = await (
+      await fetch(`${srv.url}api/timeline?conversationId=${otherConvId}`, {
+        headers: { "X-Sidecar-Token": "trust-secret-token" },
+      })
+    ).json();
+    assert.equal(otherSnap.trust.beastOn, false, "Second conversation on same repo must remain Manual");
 
     const undoRes = runCli("undo");
     assert.equal(undoRes.status, 0, undoRes.stderr);
@@ -329,10 +346,73 @@ test("resolvePluginDataDir uses plugin_data default, derives from ANTIGRAVITY_EX
       isProtectedTrustStorePath(path.join(os.homedir(), ".gemini", "antigravity", "plugin-data", "astack", "trust", "abc", "settings.json")),
       true,
     );
+    assert.equal(
+      isProtectedTrustStorePath(path.join(os.homedir(), ".gemini", "antigravity", "plugin_data", "astack", "trust", "abc", "sessions", "conv-1.json")),
+      true,
+    );
   } finally {
     for (const [key, val] of Object.entries(savedEnv)) {
       if (val === undefined) delete process.env[key];
       else process.env[key] = val;
     }
+  }
+});
+
+test("per-conversation Auto mode is isolated per conversationId, ignores legacy settings.json beastOn, and fails closed when corrupt", () => {
+  const repo = makeEnrolledRepo("astack-conv-mode-");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-conv-mode-data-"));
+  try {
+    const scope = resolveWorkspaceScope(repo);
+    assert.equal(scope.kind, "enrolled_repo");
+
+    const storeDir = resolveTrustStoreDir(scope.repoId, { dataDir });
+    fs.mkdirSync(storeDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(storeDir, "settings.json"),
+      JSON.stringify({ schemaVersion: 1, beastOn: true, promotionMode: "manual" }, null, 2),
+      "utf8",
+    );
+
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-a", dataDir }).beastOn, false);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-b", dataDir }).beastOn, false);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, dataDir }).beastOn, false);
+
+    assert.throws(
+      () => applyTrustSettingsAction({ repoId: scope.repoId, action: { beastOn: true }, dataDir }),
+      /conversationId is required/i,
+    );
+    assert.throws(
+      () => applyTrustSettingsAction({ repoId: scope.repoId, conversationId: "   ", action: { beastOn: true }, dataDir }),
+      /conversationId is required/i,
+    );
+
+    const toggledA = applyTrustSettingsAction({
+      repoId: scope.repoId,
+      conversationId: "conv-a",
+      action: { beastOn: true },
+      dataDir,
+    });
+    assert.equal(toggledA.trust.beastOn, true);
+    assert.equal(isProtectedTrustStorePath(toggledA.modePath, { dataDir }), true);
+
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-a", dataDir }).beastOn, true);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-b", dataDir }).beastOn, false);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, dataDir }).beastOn, false);
+
+    const resolvedB = resolveConversationModePath(scope.repoId, "conv-b", { dataDir });
+    fs.mkdirSync(resolvedB.sessionsDir, { recursive: true });
+    fs.writeFileSync(resolvedB.modePath, "{corrupt json", "utf8");
+    const corruptB = readConversationMode(scope.repoId, "conv-b", { dataDir });
+    assert.ok(corruptB.parseError);
+    assert.equal(corruptB.mode.beastOn, false);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-b", dataDir }).beastOn, false);
+
+    const directWrite = writeConversationModeAtomic(scope.repoId, "conv-c", { beastOn: true }, { dataDir });
+    assert.equal(directWrite.mode.beastOn, true);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-c", dataDir }).beastOn, true);
+    assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-b", dataDir }).beastOn, false);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

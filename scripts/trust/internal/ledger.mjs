@@ -727,6 +727,39 @@ export function readMergedReceipts(trustDir) {
   return entries;
 }
 
+const SHARED_TRUST_ACTORS = new Set(["verifier", "pr-verifier", "prove-test", "default"]);
+const SHARED_RECEIPT_KINDS = new Set(["verifier", "rollback", "prove_test"]);
+
+/**
+ * Reads receipts from `trustDir`, scoping shared `.git/astack-trust` logs to the active `conversationId` plus same-HEAD shared verification proofs.
+ */
+export function readConversationReceipts({
+  trustDir,
+  conversationId = null,
+  workspaceDir = "",
+  artifactDir = null,
+  headSha = null,
+} = {}) {
+  const all = readMergedReceipts(trustDir);
+  if (!trustDir || !conversationId) return all;
+  const safeId = sanitizeConversationId(conversationId);
+  if (safeId === "default") return all;
+  const repoFallbackDir = workspaceDir ? resolveTrustDir({ workspaceDir, artifactDir: null }) : null;
+  const isSharedRepoTrustDir = Boolean(
+    !artifactDir ||
+      (repoFallbackDir && path.resolve(trustDir).toLowerCase() === path.resolve(repoFallbackDir).toLowerCase()),
+  );
+  if (!isSharedRepoTrustDir) return all;
+  return all.filter((r) => {
+    if (r?.conversationId === safeId) return true;
+    return (
+      SHARED_RECEIPT_KINDS.has(r?.kind) &&
+      SHARED_TRUST_ACTORS.has(r?.conversationId) &&
+      (!headSha || !r.headSha || r.headSha === headSha)
+    );
+  });
+}
+
 /**
  * Reads `evidence.json` safely, returning `null` if absent or unreadable.
  */
@@ -904,9 +937,17 @@ export function evaluateVerifyReminder(event, options = {}) {
 
   const hasExplicitTrust = Boolean(options.trustDir);
   const trustDir = options.trustDir ?? resolveTrustDir(event);
-  const evidence = readWithFallback(trustDir, workspaceDir, hasExplicitTrust, readEvidenceSnapshot);
-  const receipts = readWithFallback(trustDir, workspaceDir, hasExplicitTrust, readMergedReceipts);
   const headSha = options.headSha ?? (workspaceDir ? readHeadShaFast(workspaceDir) : null);
+  const evidence = readWithFallback(trustDir, workspaceDir, hasExplicitTrust, readEvidenceSnapshot);
+  const receipts = readWithFallback(trustDir, workspaceDir, hasExplicitTrust, (dir) =>
+    readConversationReceipts({
+      trustDir: dir,
+      conversationId: event.conversationId,
+      workspaceDir,
+      artifactDir: dir === trustDir ? (event.artifactDir ?? null) : null,
+      headSha,
+    }),
+  );
   const dirtyOnly = options.dirtyOnly ?? process.env.ASTACK_VERIFY_SCOPE === "dirty_only";
 
   const hasCodeWriteReceipts = receipts.some(
@@ -1263,9 +1304,17 @@ export function evaluateEvidenceGate(event, options = {}) {
 
   const hasExplicitTrust = Boolean(options.trustDir);
   const trustDir = options.trustDir ?? resolveTrustDir(event);
-  const evidence = readWithFallback(trustDir, event.workspaceDir, hasExplicitTrust, readEvidenceSnapshot);
-  const receipts = readWithFallback(trustDir, event.workspaceDir, hasExplicitTrust, readMergedReceipts);
   const headSha = options.headSha ?? readHeadShaFast(event.workspaceDir);
+  const evidence = readWithFallback(trustDir, event.workspaceDir, hasExplicitTrust, readEvidenceSnapshot);
+  const receipts = readWithFallback(trustDir, event.workspaceDir, hasExplicitTrust, (dir) =>
+    readConversationReceipts({
+      trustDir: dir,
+      conversationId: event.conversationId,
+      workspaceDir: event.workspaceDir,
+      artifactDir: dir === trustDir ? (event.artifactDir ?? null) : null,
+      headSha,
+    }),
+  );
   const headless = options.headless ?? false;
   const policy =
     options.policy ??

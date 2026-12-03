@@ -85,6 +85,7 @@ export const TOOL_DEFINITIONS = [
         baseRef: { type: "string", description: "Base git ref to compare against (auto-detected if omitted)." },
         headRef: { type: "string", description: "Head git ref (defaults to HEAD)." },
         artifactDir: { type: "string", description: "Optional conversation artifact directory containing receipts and findings.json." },
+        conversationId: { type: "string", description: "Optional conversation identifier for per-chat Auto Mode lookup." },
         findingsPath: { type: "string", description: "Optional path to pr-verifier findings.json." },
         critiquePath: { type: "string", description: "Optional path to design-critic critique.json." },
         securityFindingsPath: { type: "string", description: "Optional path to security-auditor security-findings.json." },
@@ -144,6 +145,7 @@ export const TOOL_DEFINITIONS = [
       properties: {
         cwd: { type: "string", description: "Target repository directory (defaults to current working directory)." },
         artifactDir: { type: "string", description: "Optional artifact directory containing astack-trust/." },
+        conversationId: { type: "string", description: "Optional conversation identifier for per-chat Auto Mode lookup." },
         playbook: { type: "string", description: "Playbook label shown in the pipeline rail (defaults to feature)." },
       },
     },
@@ -288,9 +290,15 @@ export const TOOL_DEFINITIONS = [
   },
 ];
 
+function resolveToolConversationId(args = {}) {
+  const raw = args.conversationId ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? "";
+  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
+}
+
 function handleCompilePrDossier(args = {}, context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
   const artifactDir = args.artifactDir || null;
+  const conversationId = resolveToolConversationId(args);
   const result = compilePrDossier({
     cwd: workspaceDir,
     baseRef: args.baseRef,
@@ -307,6 +315,7 @@ function handleCompilePrDossier(args = {}, context = {}) {
     format: args.format || "antigravity",
     screenshots: Array.isArray(args.screenshots) ? args.screenshots : [],
     dataDir: args.dataDir ?? context.dataDir ?? null,
+    conversationId,
   });
   const findingsDoc = result.findingsDoc ?? null;
   const {
@@ -412,6 +421,7 @@ function handleDoctorWorkspace(args = {}) {
 function handleGetTrustStatus(args = {}, context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
   const artifactDir = args.artifactDir || null;
+  const conversationId = resolveToolConversationId(args);
   const scope = resolveWorkspaceScope(workspaceDir);
   const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
   const receipts = trustDir ? readMergedReceipts(trustDir) : [];
@@ -425,6 +435,7 @@ function handleGetTrustStatus(args = {}, context = {}) {
     scope.kind !== "non_repo"
       ? evaluateRepoTrust({
           repoId: scope.repoId,
+          conversationId,
           policy,
           dataDir: args.dataDir ?? context.dataDir ?? null,
         })

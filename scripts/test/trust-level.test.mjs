@@ -10,17 +10,21 @@ import {
   applyTrustSettingsAction,
   evaluateCategoryState,
   evaluateDecisionTable,
+  evaluateEvidenceGate,
   evaluateRepoTrust,
   evaluateStageContext,
   evaluateStageHandoff,
   evaluateTrustGate,
+  evaluateVerifyReminder,
   isProtectedTrustShellCommand,
   isProtectedTrustStorePath,
   mapLegacyPolicyFlags,
+  readConversationMode,
   readOutcomeLedger,
   readTrustSettings,
   recordIntentCard,
   recordOutcomeWithTrustSync,
+  recordProveTestReceipt,
   recordReceipt,
   recordRollbackReceipt,
   recordVerifierReceipt,
@@ -484,6 +488,7 @@ test("trust-gate CLI hook denies protected trust store edits, fails safe on corr
     }
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "conv-gate",
       policy,
       action: { beastOn: true, promotionMode: "auto" },
       dataDir,
@@ -583,6 +588,7 @@ test("trust-gate CLI hook denies protected trust store edits, fails safe on corr
 
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "conv-gate",
       policy,
       action: { beastOn: true, promotionMode: "auto" },
       dataDir,
@@ -590,7 +596,7 @@ test("trust-gate CLI hook denies protected trust store edits, fails safe on corr
     const ledgerFile = path.join(storeDir, "ledger.jsonl");
     const tampered = fs.readFileSync(ledgerFile, "utf8").replace('"clean"', '"reverted"');
     fs.writeFileSync(ledgerFile, tampered, "utf8");
-    const frozenTrust = evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir });
+    const frozenTrust = evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-gate", policy, dataDir });
     assert.equal(frozenTrust.frozen, true);
     assert.equal(frozenTrust.beastOn, false);
     assert.equal(frozenTrust.categories.ui.level, 0);
@@ -643,6 +649,7 @@ test("Stop stage-handoff and PreInvocation stage context via control-cli respect
     }
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "conv-hand",
       policy,
       action: { beastOn: true, promotionMode: "auto" },
       dataDir,
@@ -770,6 +777,41 @@ test("Stop stage-handoff and PreInvocation stage context via control-cli respect
       riskAssessment: { category: "ui", residual: "low", score: 0.05, signals: [], rollback: { kind: "revert", plan: `git revert ${headSha.slice(0, 7)}` } },
     });
 
+    for (const cid of [
+      "conv-l2-merge",
+      "conv-l3-merge",
+      "conv-l3-breaker",
+      "conv-stale",
+      "conv-stale-empty",
+      "conv-dirty-ev",
+      "conv-dirty-stop",
+      "conv-dirty-push",
+      "conv-inner-mismatch",
+      "conv-unanchored",
+      "conv-resolved",
+    ]) {
+      applyTrustSettingsAction({ repoId: scope.repoId, conversationId: cid, policy, action: { beastOn: true }, dataDir });
+    }
+    for (const cid of ["conv-l2-merge", "conv-l3-merge", "conv-l3-breaker"]) {
+      recordReceipt({
+        kind: "tool-write",
+        phase: "post",
+        conversationId: cid,
+        filePath: path.join(dir, "sidecars", "astack_timeline", "app.js"),
+        chunks: ["console.log(2);"],
+        error: "",
+        workspaceDir: dir,
+      });
+      recordReceipt({
+        kind: "tool-command",
+        phase: "post",
+        conversationId: cid,
+        command: "node --test sidecars/astack_timeline/timeline.test.mjs",
+        error: "",
+        workspaceDir: dir,
+      });
+    }
+
     const l2MergeStop = runHookCli(
       stopScript,
       {
@@ -820,7 +862,7 @@ test("Stop stage-handoff and PreInvocation stage context via control-cli respect
     recordReceipt({
       kind: "tool-command",
       phase: "post",
-      conversationId: "conv-l3-merge",
+      conversationId: "conv-l3-breaker",
       command: "node --test sidecars/astack_timeline/timeline.test.mjs",
       error: "exit 1",
       workspaceDir: dir,
@@ -1231,9 +1273,17 @@ test("security regressions: trust-gate blocks flag-prefixed cli.mjs, cd+cli.mjs,
 
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "conv-unver",
       policy,
       dataDir,
       action: { beastOn: true, promotionMode: "auto", setCeiling: { category: "docs", ceiling: 3 } },
+    });
+    applyTrustSettingsAction({
+      repoId: scope.repoId,
+      conversationId: "conv-gov",
+      policy,
+      dataDir,
+      action: { beastOn: true },
     });
     for (let i = 0; i < 20; i++) {
       recordOutcomeWithTrustSync({
@@ -1292,6 +1342,7 @@ test("policyReset and missedAudit recover cleanly on subsequent clean outcomes a
     const policy = structuredClone(DEFAULT_RISK_POLICY);
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "conv-policy-reset",
       policy,
       dataDir,
       action: { beastOn: true, promotionMode: "auto", setCeiling: { category: "docs", ceiling: 3 } },
@@ -1399,7 +1450,7 @@ test("concurrent trust CLI outcome appends and settings writes remain serialized
     assert.equal(ledger.entries.length, 4);
 
     const settingRuns = await Promise.all([
-      runCliAsync(["beast", "on"]),
+      runCliAsync(["beast", "on", "--conversation", "conv-race"]),
       runCliAsync(["ceiling", "ui", "3"]),
       runCliAsync(["ceiling", "docs", "3"]),
     ]);
@@ -1407,7 +1458,8 @@ test("concurrent trust CLI outcome appends and settings writes remain serialized
       assert.equal(r.code, 0, `Concurrent settings write failed: ${r.err}`);
     }
     const { settings } = readTrustSettings(scope.repoId, { dataDir });
-    assert.equal(settings.beastOn, true);
+    const { mode: raceMode } = readConversationMode(scope.repoId, "conv-race", { dataDir });
+    assert.equal(raceMode.beastOn, true);
     assert.equal(settings.ceilings.ui, 3);
     assert.equal(settings.ceilings.docs, 3);
   } finally {
@@ -1629,6 +1681,282 @@ test("Round 6 hardening blocks symlink-before-.. traversal, quote-aware subshell
     for (const cmd of safeCommands) {
       assert.equal(isProtectedTrustShellCommand(cmd, { dataDir, workspaceDir: dir }), false, cmd);
     }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("per-conversation Auto mode and shared-trustDir receipt filtering isolate hooks across chats on one repo", () => {
+  const { dir, headSha, scope, policy } = makeEnrolledRepo("astack-conv-hook-iso-");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-conv-hook-iso-data-"));
+  try {
+    applyTrustSettingsAction({
+      repoId: scope.repoId,
+      conversationId: "conv-auto",
+      policy,
+      action: { beastOn: true },
+      dataDir,
+    });
+
+    const stageAuto = evaluateStageContext(
+      { kind: "pre-invocation", conversationId: "conv-auto", workspaceDir: dir, lastUserInput: "continue" },
+      { dataDir },
+    );
+    const stageManual = evaluateStageContext(
+      { kind: "pre-invocation", conversationId: "conv-manual", workspaceDir: dir, lastUserInput: "continue" },
+      { dataDir },
+    );
+    assert.equal(stageAuto.injectSteps?.length, 1);
+    assert.match(stageAuto.injectSteps[0].ephemeralMessage, /AStack Beast Mode active/);
+    assert.deepEqual(stageManual, {});
+
+    const gateAuto = evaluateTrustGate(
+      {
+        kind: "tool-write",
+        phase: "pre",
+        conversationId: "conv-auto",
+        workspaceDir: dir,
+        filePath: path.join(dir, "sidecars", "astack_timeline", "app.js"),
+        chunks: ["console.log(1);"],
+      },
+      { dataDir, headless: false },
+    );
+    const gateManual = evaluateTrustGate(
+      {
+        kind: "tool-write",
+        phase: "pre",
+        conversationId: "conv-manual",
+        workspaceDir: dir,
+        filePath: path.join(dir, "sidecars", "astack_timeline", "app.js"),
+        chunks: ["console.log(1);"],
+      },
+      { dataDir, headless: false },
+    );
+    assert.equal(gateAuto.decision, "force_ask");
+    assert.equal(gateManual.decision, "allow");
+
+    recordIntentCard({
+      trustDir: resolveTrustDir({ workspaceDir: dir }),
+      conversationId: "conv-auto",
+      headSha,
+      card: {
+        goal: "Update UI",
+        affectedGlobs: ["sidecars/astack_timeline/**"],
+        rollbackPlan: `git revert ${headSha.slice(0, 7)}`,
+        category: "ui",
+        approved: true,
+      },
+    });
+    recordReceipt({
+      kind: "tool-write",
+      phase: "post",
+      conversationId: "conv-foreign",
+      filePath: path.join(dir, "scripts", "trust", "cli.mjs"),
+      chunks: ["// foreign"],
+      error: "",
+      workspaceDir: dir,
+    });
+    recordReceipt({
+      kind: "tool-command",
+      phase: "post",
+      conversationId: "conv-foreign",
+      command: "node --test scripts/test/outcomes.test.mjs",
+      error: "",
+      workspaceDir: dir,
+    });
+    recordReceipt({
+      kind: "tool-command",
+      phase: "post",
+      conversationId: "conv-foreign",
+      command: "node --test scripts/test/outcomes.test.mjs",
+      error: "exit 1",
+      workspaceDir: dir,
+    });
+
+    const stageAfterForeign = evaluateStageContext(
+      { kind: "pre-invocation", conversationId: "conv-auto", workspaceDir: dir, lastUserInput: "continue" },
+      { dataDir },
+    );
+    assert.match(stageAfterForeign.injectSteps[0].ephemeralMessage, /stage=1\. Investigate & Plan/);
+
+    const stopAfterForeign = evaluateStageHandoff(
+      {
+        kind: "stop",
+        conversationId: "conv-manual",
+        workspaceDir: dir,
+        fullyIdle: true,
+        terminationReason: "model_stop",
+        continuationActive: false,
+        executionNum: 1,
+      },
+      { dataDir },
+    );
+    assert.deepEqual(stopAfterForeign, { decision: "allow" });
+
+    assert.equal(
+      isProtectedTrustShellCommand("node scripts/trust/cli.mjs --conversation conv-1 beast on", { dataDir, workspaceDir: dir }),
+      true,
+    );
+    assert.equal(
+      isProtectedTrustShellCommand("node scripts/trust/cli.mjs beast on --conversation conv-1", { dataDir, workspaceDir: dir }),
+      true,
+    );
+    assert.equal(
+      isProtectedTrustShellCommand(
+        `echo '{"beastOn":true}' > "${path.join(resolveTrustStoreDir(scope.repoId, { dataDir }), "sessions", "conv-1.json")}"`,
+        { dataDir, workspaceDir: dir },
+      ),
+      true,
+    );
+
+    const sharedTrustDir = resolveTrustDir({ workspaceDir: dir });
+    const baseMs = Date.now() + 1000;
+    const tsAt = (sec) => new Date(baseMs + sec * 1000).toISOString();
+    recordReceipt(
+      {
+        kind: "tool-command",
+        phase: "post",
+        conversationId: "conv-manual",
+        command: "node --test",
+        error: "",
+        workspaceDir: dir,
+      },
+      { trustDir: sharedTrustDir, headSha, now: tsAt(1) },
+    );
+    recordReceipt(
+      {
+        kind: "tool-write",
+        phase: "post",
+        conversationId: "conv-foreign",
+        filePath: path.join(dir, "scripts", "trust", "cli.mjs"),
+        chunks: ["// later foreign edit"],
+        error: "",
+        workspaceDir: dir,
+      },
+      { trustDir: sharedTrustDir, headSha, now: tsAt(2) },
+    );
+    assert.deepEqual(
+      evaluateVerifyReminder(
+        {
+          kind: "stop",
+          conversationId: "conv-manual",
+          workspaceDir: dir,
+          fullyIdle: true,
+          terminationReason: "model_stop",
+          continuationActive: false,
+          executionNum: 1,
+        },
+        { gitStatus: "" },
+      ),
+      { decision: "allow" },
+    );
+    assert.equal(
+      evaluateVerifyReminder(
+        {
+          kind: "stop",
+          conversationId: "conv-foreign",
+          workspaceDir: dir,
+          fullyIdle: true,
+          terminationReason: "model_stop",
+          continuationActive: false,
+          executionNum: 1,
+        },
+        { gitStatus: "" },
+      ).decision,
+      "continue",
+    );
+    assert.deepEqual(
+      evaluateEvidenceGate({
+        kind: "tool-command",
+        conversationId: "conv-manual",
+        command: "git push",
+        workspaceDir: dir,
+      }),
+      { decision: "allow" },
+    );
+
+    for (let i = 0; i < 10; i++) {
+      recordOutcomeWithTrustSync({
+        workspaceDir: dir,
+        scope,
+        policy,
+        category: "ui",
+        outcome: "clean",
+        headSha,
+        predictedR: 0.08,
+        dataDir,
+      });
+    }
+    applyTrustSettingsAction({
+      repoId: scope.repoId,
+      conversationId: "conv-auto",
+      policy,
+      action: { promotionMode: "auto" },
+      dataDir,
+    });
+    recordReceipt(
+      {
+        kind: "tool-write",
+        phase: "post",
+        conversationId: "conv-auto",
+        filePath: path.join(dir, "sidecars", "astack_timeline", "app.js"),
+        chunks: ["console.log('ui');"],
+        error: "",
+        workspaceDir: dir,
+      },
+      { trustDir: sharedTrustDir, headSha, now: tsAt(3) },
+    );
+    recordReceipt(
+      {
+        kind: "tool-command",
+        phase: "post",
+        conversationId: "conv-auto",
+        command: "node --test sidecars/astack_timeline/server.test.mjs",
+        error: "",
+        workspaceDir: dir,
+      },
+      { trustDir: sharedTrustDir, headSha, now: tsAt(4) },
+    );
+    const handoffBeforeProveFail = evaluateStageHandoff(
+      {
+        kind: "stop",
+        conversationId: "conv-auto",
+        workspaceDir: dir,
+        fullyIdle: true,
+        terminationReason: "model_stop",
+        continuationActive: false,
+        executionNum: 1,
+      },
+      { dataDir, headless: false },
+    );
+    assert.equal(handoffBeforeProveFail.decision, "continue");
+
+    recordProveTestReceipt({
+      trustDir: sharedTrustDir,
+      result: {
+        headSha,
+        baseSha: headSha,
+        status: "FAILED",
+        reason: "test passes on base",
+        testPaths: ["sidecars/astack_timeline/server.test.mjs"],
+        implPaths: ["sidecars/astack_timeline/app.js"],
+      },
+      now: tsAt(5),
+    });
+    const handoffAfterProveFail = evaluateStageHandoff(
+      {
+        kind: "stop",
+        conversationId: "conv-auto",
+        workspaceDir: dir,
+        fullyIdle: true,
+        terminationReason: "model_stop",
+        continuationActive: false,
+        executionNum: 1,
+      },
+      { dataDir, headless: false },
+    );
+    assert.deepEqual(handoffAfterProveFail, { decision: "allow" });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
