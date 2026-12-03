@@ -1000,6 +1000,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
 
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "u1",
       action: { beastOn: true, promotionMode: "auto" },
       dataDir,
     });
@@ -1038,6 +1039,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
       baseRef: "main",
       artifactDir,
       findingsPath,
+      conversationId: "u1",
       dataDir,
     });
     assert.equal(l0Dossier.evidence.autoMergeEligible, false);
@@ -1068,6 +1070,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
       baseRef: "main",
       artifactDir,
       findingsPath,
+      conversationId: "u1",
       dataDir,
     });
     assert.equal(l3Dossier.evidence.trustContext?.level, 3);
@@ -1081,6 +1084,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
       baseRef: "main",
       artifactDir,
       findingsPath,
+      conversationId: "u1",
       dataDir,
       format: "github",
     });
@@ -1129,6 +1133,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
       baseRef: "main",
       artifactDir,
       findingsPath,
+      conversationId: "u1",
       dataDir,
     });
     assert.equal(govDossier.evidence.autoMergeEligible, false);
@@ -1156,7 +1161,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
       const legacyBaseSha = execFileSync("git", ["rev-parse", "main"], { cwd: legacyRepo, encoding: "utf8" }).trim();
       const legacyScope = resolveWorkspaceScope(legacyRepo);
       assert.equal(legacyScope.kind, "enrolled_repo");
-      applyTrustSettingsAction({ repoId: legacyScope.repoId, action: { beastOn: true }, dataDir: legacyData });
+      applyTrustSettingsAction({ repoId: legacyScope.repoId, conversationId: "u2", action: { beastOn: true }, dataDir: legacyData });
 
       execFileSync("git", ["checkout", "-b", "feat/tests-legacy"], { cwd: legacyRepo, stdio: "ignore" });
       fs.writeFileSync(
@@ -1196,6 +1201,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
         baseRef: "main",
         artifactDir: legacyArt,
         findingsPath: legacyFindings,
+        conversationId: "u2",
         dataDir: legacyData,
       });
       assert.equal(legacyDossier.evidence.trustContext?.level, 0);
