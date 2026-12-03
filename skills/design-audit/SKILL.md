@@ -28,6 +28,7 @@ Exercise [`references/a11y-and-states-checklist.md`](./references/a11y-and-state
 5. **UI state coverage:** trigger and capture evidence for **empty**, **loading**, **error**, **validation failure**, and **populated** states (not only the happy path).
 6. **AI UI anti-pattern scan:** flag generic templated patterns—gratuitous card-in-card nesting, low-contrast decorative badges, unmotivated neon gradients/glows, placeholder metrics/copy, missing `tabular-nums` on dynamic counters, and jarring uncalibrated animations.
 7. **Console & layout stability:** confirm zero uncaught console errors, hydration warnings, or unexpected layout shifts during interactions.
+8. **Capture hygiene:** save intermediate theme/viewport verification screenshots inside `<artifact-dir>/scratch/`, copying only curated proof captures into `<artifact-dir>/` when embedding them in carousels.
 
 ## 3. Report & fix boundary
 
