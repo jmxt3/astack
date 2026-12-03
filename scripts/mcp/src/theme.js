@@ -75,16 +75,6 @@ export const BASE_THEME_CSS = `
   .muted { color: var(--fg-muted); }
   .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .num { font-variant-numeric: tabular-nums; }
-  .axis-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  @media (min-width: 820px) { .axis-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-  @media (max-width: 340px) { .axis-grid { grid-template-columns: 1fr; } }
-  .axis-card { background: var(--bg-2); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; min-width: 0; }
-  .axis-card.ok { border-color: color-mix(in srgb, var(--ok) 34%, var(--border)); }
-  .axis-card.warn { border-color: color-mix(in srgb, var(--warn) 36%, var(--border)); }
-  .axis-card.err { border-color: color-mix(in srgb, var(--err) 40%, var(--border)); }
-  .axis-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px; }
-  .axis-label { font-size: 11px; font-weight: 600; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.03em; white-space: nowrap; }
-  .axis-sub { font-size: 11.5px; color: var(--fg-muted); line-height: 1.35; }
   details { border: 1px solid var(--border); border-radius: 7px; background: var(--bg-2); padding: 6px 10px; }
   summary { cursor: pointer; font-weight: 600; font-size: 12.5px; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .tabs { display: flex; flex-wrap: wrap; gap: 6px; }

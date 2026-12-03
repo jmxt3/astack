@@ -113,47 +113,7 @@ function renderDossier(data, app) {
   const crit = vm.critic || {};
   const secAx = vm.security || {};
   const proveAx = vm.proveTest || {};
-  const rSum = vm.reviewSummary || {
-    attachedAxesCount: [ver.attached, crit.attached, secAx.attached].filter(Boolean).length,
-    blockingCount: (ver.counts?.important ?? 0) + (crit.position === "oppose" ? 1 : 0) + (secAx.importantCount ?? 0),
-    totalCount: (ver.counts?.all ?? 0) + (crit.smells?.length ?? 0) + (secAx.counts?.all ?? 0),
-    axes: {
-      verifier: {
-        key: "verifier",
-        label: "Verifier",
-        attached: Boolean(ver.attached),
-        status: ver.attached ? ver.verdict || "PENDING" : "NOT RUN",
-        tone: ver.attached ? ver.verdictTone : "neutral",
-        stale: Boolean(ver.stale),
-        blockingCount: ver.counts?.important ?? 0,
-        totalCount: ver.counts?.all ?? 0,
-        summary: ver.attached ? `${ver.counts?.important ?? 0} important · ${ver.counts?.nit ?? 0} nit` : "Not run yet",
-      },
-      critic: {
-        key: "critic",
-        label: "Critique",
-        attached: Boolean(crit.attached),
-        status: crit.attached ? crit.position || "PENDING" : "NOT RUN",
-        tone: crit.attached ? crit.tone : "neutral",
-        stale: Boolean(crit.stale),
-        blockingCount: crit.position === "oppose" ? Math.max(1, crit.smells?.length ?? 0) : 0,
-        totalCount: crit.smells?.length ?? 0,
-        summary: crit.strongestObjection || "Adversarial design audit",
-      },
-      security: {
-        key: "security",
-        label: "Security",
-        attached: Boolean(secAx.attached),
-        status: secAx.attached ? secAx.verdict || "PENDING" : "OPTIONAL",
-        tone: secAx.attached ? secAx.tone : "neutral",
-        stale: Boolean(secAx.stale),
-        blockingCount: secAx.importantCount ?? 0,
-        totalCount: secAx.counts?.all ?? 0,
-        summary: secAx.summary || "Conditional trust audit",
-      },
-    },
-    items: [],
-  };
+  const rSum = vm.reviewSummary || { blockingCount: 0, totalCount: 0, axes: {}, items: [] };
 
   const wbCard = domEl("div", "card");
   const wbHead = domEl("div", "card-head");

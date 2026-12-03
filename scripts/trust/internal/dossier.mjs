@@ -1821,7 +1821,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
 }
 
 /**
- * Builds the Option A view model consumed by both the MCP inline PR Dossier card and the Timeline sidecar view.
+ * Builds the dossier view model consumed by both the MCP inline PR Dossier card and the Timeline sidecar view.
  */
 export function buildDossierViewModel({
   evidence,
