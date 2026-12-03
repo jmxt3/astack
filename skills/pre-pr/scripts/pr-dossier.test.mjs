@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import {
   applyTrustSettingsAction,
   buildDossierViewModel,
+  buildEnrichedDossierViewModel,
   compilePrDossier,
   recordIntentCard,
   recordProveTestReceipt,
@@ -1469,3 +1470,153 @@ test("validateCritiqueDocument and multi-axis compilePrDossier / buildDossierVie
     fs.rmSync(artifactDir, { recursive: true, force: true });
   }
 });
+
+test("multi-axis dossier ingests findings, critique, and security reports with enriched smell URIs and reviewSummary", () => {
+  const repo = makeRepo();
+  const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-multi-axis-art-"));
+  const trustDir = path.join(artifactDir, "astack-trust");
+  try {
+    execFileSync("git", ["checkout", "-b", "feat/multi-axis"], { cwd: repo, stdio: "ignore" });
+    fs.writeFileSync(path.join(repo, "README.md"), "# Updated\nLine 2\n", "utf8");
+    execFileSync("git", ["add", "README.md"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "readme change"], { cwd: repo, stdio: "ignore" });
+    const headSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+    const baseSha = execFileSync("git", ["rev-parse", "main"], { cwd: repo, encoding: "utf8" }).trim();
+
+    assert.deepEqual(validateCritiqueDocument(null), ["Document must be a JSON object"]);
+    assert.ok(validateCritiqueDocument({ schemaVersion: 1, position: "invalid" }).length > 0);
+
+    const critiqueDoc = {
+      schemaVersion: 1,
+      headSha,
+      baseSha,
+      position: "oppose",
+      strongestObjection: "Duplicated enrichment drifts across surfaces.",
+      assumptionsIntroduced: ["Both surfaces stay manually synced."],
+      maintainabilityCost: "high",
+      simplerAlternative: "Share one helper through scripts/trust/index.mjs.",
+      wouldStrangerUnderstand: false,
+      smells: [
+        {
+          kind: "duplicated-view-enrichment",
+          file: "README.md",
+          line: 2,
+          detail: "Two copies of cluster enrichment.",
+        },
+      ],
+    };
+    assert.deepEqual(validateCritiqueDocument(critiqueDoc), []);
+
+    fs.mkdirSync(trustDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(trustDir, "findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha,
+        baseSha,
+        round: 1,
+        verdict: "FAIL",
+        summary: "One verifier finding.",
+        findings: [
+          {
+            id: "F-1",
+            severity: "important",
+            category: "correctness",
+            file: "README.md",
+            line: 1,
+            claim: "Title mismatch.",
+            evidence: "Line 1 differs.",
+            suggestedFix: "Align heading.",
+          },
+        ],
+        dropped: [{ claim: "False positive", reason: "Not reachable." }],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(trustDir, "critique.json"), JSON.stringify(critiqueDoc), "utf8");
+    fs.writeFileSync(
+      path.join(trustDir, "security-findings.json"),
+      JSON.stringify({
+        schemaVersion: 1,
+        headSha: "deadbeef",
+        baseSha,
+        round: 1,
+        verdict: "FAIL",
+        summary: "Shell quoting issue.",
+        findings: [
+          {
+            id: "SEC-1",
+            severity: "important",
+            category: "security",
+            file: "README.md",
+            line: 2,
+            claim: "Unescaped argument.",
+            evidence: "Passed to shell.",
+            suggestedFix: "Use execFileSync.",
+          },
+        ],
+        dropped: [],
+        reviewMdCompliance: { checked: true, violations: [] },
+      }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(artifactDir, "pr-review.md"), "# Existing dossier\n", "utf8");
+
+    const compiled = compilePrDossier({
+      cwd: repo,
+      baseRef: "main",
+      artifactDir,
+    });
+    assert.equal(compiled.evidence.critic.attached, true);
+    assert.equal(compiled.evidence.critic.stale, false);
+    assert.equal(compiled.evidence.security.attached, true);
+    assert.equal(compiled.evidence.security.stale, true);
+    assert.equal(compiled.evidence.autoMergeEligible, false);
+    assert.match(compiled.markdown, /## Adversarial Design Critic Report/);
+    assert.match(compiled.markdown, /## Independent Security Auditor Report/);
+
+    const enriched = buildEnrichedDossierViewModel({
+      workspaceDir: repo,
+      result: compiled,
+      artifactDir,
+    });
+    const vm = enriched.viewModel;
+    assert.equal(vm.decision.mode, "defect_blocked");
+    assert.equal(vm.critic.attached, true);
+    assert.match(vm.critic.smells[0].uri, /^file:\/\/\/.*README\.md#L2$/);
+    assert.equal(vm.security.attached, true);
+    assert.equal(vm.security.stale, true);
+    assert.equal(vm.reviewSummary.attachedAxesCount, 3);
+    assert.equal(vm.reviewSummary.blockingCount, 3);
+    assert.equal(vm.reviewSummary.totalCount, 3);
+    assert.equal(vm.reviewSummary.hasStaleAxis, true);
+    assert.equal(vm.reviewSummary.axes.critic.status, "oppose");
+    assert.equal(vm.reviewSummary.axes.security.stale, true);
+
+    assert.throws(
+      () => compilePrDossier({ cwd: repo, baseRef: "main", artifactDir, critiquePath: "missing-critique.json" }),
+      /Critique file not found/,
+    );
+
+    const cliArt = fs.mkdtempSync(path.join(os.tmpdir(), "astack-cli-record-"));
+    try {
+      const cliRes = spawnSync(
+        process.execPath,
+        [cliPath, "--cwd", repo, "--artifact-dir", cliArt, "--record-report", "critique", "--input", "-", "--json"],
+        { input: JSON.stringify(critiqueDoc), encoding: "utf8" },
+      );
+      assert.equal(cliRes.status, 0, cliRes.stderr);
+      const parsed = JSON.parse(cliRes.stdout);
+      assert.equal(parsed.ok, true);
+      assert.equal(parsed.kind, "critique");
+      assert.equal(fs.existsSync(path.join(cliArt, "astack-trust", "critique.json")), true);
+    } finally {
+      fs.rmSync(cliArt, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(artifactDir, { recursive: true, force: true });
+  }
+});
+

@@ -13,10 +13,13 @@ import {
   readMergedReceipts,
   recordIntentCard,
   recordRollbackReceipt,
+  recordVerifierReceipt,
   resolveBaseRef,
   resolveTrustDir,
   resolveWorkspaceScope,
   runArchitectureAudit,
+  validateCritiqueDocument,
+  validateFindingsDocument,
   validateProofManifest,
 } from "../trust/index.mjs";
 import { scaffoldRepoPolicies } from "../../skills/setup-astack/scripts/init-repo-policy.mjs";
@@ -34,6 +37,12 @@ function toFileUrl(absPath, line = 1) {
   const prefix = normalized.startsWith("/") ? "file://" : "file:///";
   return `${prefix}${normalized}#L${line}`;
 }
+
+const REVIEW_REPORT_TARGETS = Object.freeze({
+  findings: { fileName: "findings.json", validate: validateFindingsDocument },
+  critique: { fileName: "critique.json", validate: validateCritiqueDocument },
+  security: { fileName: "security-findings.json", validate: validateFindingsDocument },
+});
 
 export const UI_RESOURCES = [
   {
@@ -236,6 +245,27 @@ export const TOOL_DEFINITIONS = [
     _meta: {
       ui: {
         visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "record_review_report",
+    title: "Record Pre-PR Review Report",
+    description:
+      "Validate and atomically persist findings.json, critique.json, or security-findings.json inside astack-trust/ without emitting raw JSON chat artifact cards.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "report"],
+      properties: {
+        cwd: { type: "string", description: "Target git repository directory (defaults to current working directory)." },
+        artifactDir: { type: "string", description: "Optional conversation artifact directory containing astack-trust/." },
+        kind: { type: "string", enum: ["findings", "critique", "security"] },
+        report: { type: "object", description: "Validated Stage 5 evaluator JSON report." },
+        recordReceipt: {
+          type: "boolean",
+          description: "When kind is 'findings', sync a verifier receipt (default true).",
+        },
       },
     },
   },
@@ -551,6 +581,68 @@ function handleDeclareIntent(args = {}) {
   };
 }
 
+function handleRecordReviewReport(args = {}) {
+  const workspaceDir = path.resolve(args.cwd || process.cwd());
+  const scope = resolveWorkspaceScope(workspaceDir, { checkEnrollment: false });
+  if (scope.kind === "non_repo") {
+    throw new Error("record_review_report requires an active git repository");
+  }
+  const spec = REVIEW_REPORT_TARGETS[args.kind];
+  if (!spec) {
+    throw new Error(`Invalid review report kind "${args.kind}": expected findings, critique, or security`);
+  }
+  const errors = spec.validate(args.report);
+  if (errors.length > 0) {
+    throw new Error(`Invalid ${spec.fileName}: ${errors.join("; ")}`);
+  }
+  const trustDir = resolveTrustDir({ workspaceDir, artifactDir: args.artifactDir || null });
+  if (!trustDir) {
+    throw new Error("Could not resolve active trust directory");
+  }
+  fs.mkdirSync(trustDir, { recursive: true });
+  const targetPath = path.join(trustDir, spec.fileName);
+  const tmpPath = path.join(
+    trustDir,
+    `${spec.fileName}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
+  );
+  fs.writeFileSync(tmpPath, `${JSON.stringify(args.report, null, 2)}\n`, "utf8");
+  fs.renameSync(tmpPath, targetPath);
+
+  if (args.kind === "findings" && args.recordReceipt !== false) {
+    recordVerifierReceipt({
+      trustDir,
+      conversationId: "pr-verifier",
+      headSha: args.report.headSha?.trim() || readHeadShaFast(workspaceDir),
+      verdict: args.report.verdict,
+      findingsPath: targetPath,
+    });
+  }
+
+  const status = args.kind === "critique" ? args.report.position : args.report.verdict;
+  const blockingCount =
+    args.kind === "critique"
+      ? args.report.position === "oppose"
+        ? Math.max(1, args.report.smells.length)
+        : 0
+      : args.report.findings.filter((f) => f.severity === "important").length;
+
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Recorded ${spec.fileName} (${status}, ${blockingCount} blocking) at ${targetPath}`,
+      },
+    ],
+    structuredContent: {
+      ok: true,
+      kind: args.kind,
+      status,
+      blockingCount,
+      targetPath,
+    },
+  };
+}
+
 function handleOpenTlaViewer(args = {}) {
   const fileInfo = args?.file && typeof args.file === "object" ? args.file : {};
   const name = typeof fileInfo.name === "string" && fileInfo.name ? fileInfo.name : "Specification.tla";
@@ -583,6 +675,8 @@ export function dispatchToolCall(name, args = {}, context = {}) {
         return handleGetTrustStatus(args, context);
       case "record_proof_manifest":
         return handleRecordProofManifest({ ...args, dataDir: context.dataDir });
+      case "record_review_report":
+        return handleRecordReviewReport(args);
       case "declare_intent":
         return handleDeclareIntent(args);
       case "open_tla_viewer":

@@ -35,6 +35,7 @@ Capture and verify:
 - **Clean console & network**: Zero uncaught exceptions, React/hydration errors, or unexpected 4xx/5xx responses during the verified path.
 - **Durable side effects**: Confirm created records, files, or server state persisted cleanly (e.g., survive a page reload).
 - **Performance evidence (for `perf-issue` / `trace-forensics`)**: Take traces/heap snapshots before and after with isolated warmup vs measured runs, pairing findings with `benchmark-checklist`.
+- **Screenshot hygiene**: Store intermediate/debug captures under `<artifact-dir>/scratch/`; copy only curated proof screenshots into `<artifact-dir>/` when embedding them in `walkthrough.md` or `pr-review.md`.
 
 ## 5. Mandatory Cleanup (Preserve Evidence)
 

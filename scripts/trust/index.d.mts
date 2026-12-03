@@ -429,6 +429,15 @@ export interface DossierViewModel {
   readonly proveTest: Record<string, unknown>;
   readonly critic: Record<string, unknown>;
   readonly security: Record<string, unknown>;
+  readonly reviewSummary: {
+    readonly attachedAxesCount: number;
+    readonly blockingCount: number;
+    readonly advisoryCount: number;
+    readonly totalCount: number;
+    readonly hasStaleAxis: boolean;
+    readonly axes: Record<string, Record<string, unknown>>;
+    readonly items: readonly Record<string, unknown>[];
+  };
   readonly backPressure: {
     readonly factoryEnabled: boolean;
     readonly pendingHumanReviews: number | null;
@@ -449,8 +458,8 @@ export function buildDossierViewModel(args: {
 }): DossierViewModel | null;
 
 export function buildEnrichedDossierViewModel(args?: {
-  readonly workspaceDir: string;
-  readonly result?: Record<string, unknown>;
+  readonly workspaceDir?: string;
+  readonly result?: Record<string, unknown> | null;
   readonly findingsDoc?: Record<string, unknown> | null;
   readonly critiqueDoc?: Record<string, unknown> | null;
   readonly securityFindingsDoc?: Record<string, unknown> | null;

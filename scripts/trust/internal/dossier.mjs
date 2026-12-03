@@ -1672,8 +1672,157 @@ function buildGuardrailRows({
   ];
 }
 
+function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
+  const items = [];
+  for (const f of verifierObj.findings) {
+    items.push({
+      axis: "verifier",
+      axisLabel: "Verifier",
+      id: f.id,
+      severity: f.severity,
+      blocking: f.severity === "important",
+      category: f.category,
+      title: f.claim,
+      detail: "",
+      evidence: f.evidence || "",
+      suggestedFix: f.suggestedFix || "",
+      ruleRef: f.ruleRef || null,
+      file: f.file || null,
+      line: f.line || 1,
+      uri: f.uri || null,
+    });
+  }
+  const criticItems = [];
+  for (let i = 0; i < criticObj.smells.length; i += 1) {
+    const sm = criticObj.smells[i];
+    const blocking = criticObj.position === "oppose";
+    criticItems.push({
+      axis: "critic",
+      axisLabel: "Critique",
+      id: `SM-${i + 1}`,
+      severity: blocking ? "important" : "nit",
+      blocking,
+      category: sm.kind || "smell",
+      title: sm.kind || "Structural smell",
+      detail: sm.detail || "",
+      evidence: criticObj.strongestObjection || "",
+      suggestedFix: criticObj.simplerAlternative || "",
+      ruleRef: null,
+      file: sm.file || null,
+      line: sm.line || 1,
+      uri: sm.uri || null,
+    });
+  }
+  if (
+    criticObj.attached &&
+    criticItems.length === 0 &&
+    criticObj.strongestObjection &&
+    criticObj.position !== "no-objection"
+  ) {
+    const blocking = criticObj.position === "oppose";
+    criticItems.push({
+      axis: "critic",
+      axisLabel: "Critique",
+      id: "CRITIC-1",
+      severity: blocking ? "important" : "nit",
+      blocking,
+      category: "architecture",
+      title: criticObj.strongestObjection,
+      detail: "",
+      evidence: criticObj.assumptionsIntroduced.join("; "),
+      suggestedFix: criticObj.simplerAlternative || "",
+      ruleRef: null,
+      file: null,
+      line: null,
+      uri: null,
+    });
+  }
+  items.push(...criticItems);
+
+  for (const f of securityObj.findings) {
+    items.push({
+      axis: "security",
+      axisLabel: "Security",
+      id: f.id,
+      severity: f.severity,
+      blocking: f.severity === "important",
+      category: f.category,
+      title: f.claim,
+      detail: "",
+      evidence: f.evidence || "",
+      suggestedFix: f.suggestedFix || "",
+      ruleRef: f.ruleRef || null,
+      file: f.file || null,
+      line: f.line || 1,
+      uri: f.uri || null,
+    });
+  }
+
+  const axes = {
+    verifier: {
+      key: "verifier",
+      label: "Verifier",
+      attached: verifierObj.attached,
+      status: verifierObj.attached ? verifierObj.verdict || "PENDING" : "NOT RUN",
+      tone: verifierObj.attached ? verifierObj.verdictTone : "neutral",
+      stale: verifierObj.stale,
+      verifiedHead: verifierObj.verifiedHead,
+      blockingCount: verifierObj.counts.important,
+      totalCount: verifierObj.counts.all,
+      summary:
+        verifierObj.summary ||
+        (verifierObj.attached
+          ? `${verifierObj.counts.important} important · ${verifierObj.counts.nit} nit`
+          : "Not run yet"),
+    },
+    critic: {
+      key: "critic",
+      label: "Critique",
+      attached: criticObj.attached,
+      status: criticObj.attached ? criticObj.position || "PENDING" : "NOT RUN",
+      tone: criticObj.attached ? criticObj.tone : "neutral",
+      stale: criticObj.stale,
+      verifiedHead: criticObj.headSha,
+      blockingCount: criticObj.position === "oppose" ? Math.max(1, criticItems.length) : 0,
+      totalCount: criticItems.length,
+      summary:
+        criticObj.strongestObjection ||
+        (criticObj.attached
+          ? `Cost ${criticObj.maintainabilityCost || "n/a"} · ${criticObj.smells.length} smell(s)`
+          : "Adversarial design audit"),
+    },
+    security: {
+      key: "security",
+      label: "Security",
+      attached: securityObj.attached,
+      status: securityObj.attached ? securityObj.verdict || "PENDING" : "OPTIONAL",
+      tone: securityObj.attached ? securityObj.tone : "neutral",
+      stale: securityObj.stale,
+      verifiedHead: securityObj.headSha,
+      blockingCount: securityObj.importantCount,
+      totalCount: securityObj.counts.all,
+      summary:
+        securityObj.summary ||
+        (securityObj.attached
+          ? `${securityObj.importantCount} important · ${securityObj.counts.all} total`
+          : "Conditional trust audit"),
+    },
+  };
+
+  const blockingCount = items.filter((item) => item.blocking).length;
+  return {
+    attachedAxesCount: [verifierObj.attached, criticObj.attached, securityObj.attached].filter(Boolean).length,
+    blockingCount,
+    advisoryCount: Math.max(0, items.length - blockingCount),
+    totalCount: items.length,
+    hasStaleAxis: Boolean(verifierObj.stale || criticObj.stale || securityObj.stale),
+    axes,
+    items,
+  };
+}
+
 /**
- * Builds the Option A view model consumed by both the MCP inline PR Dossier card and the Timeline sidecar view.
+ * Builds the dossier view model consumed by both the MCP inline PR Dossier card and the Timeline sidecar view.
  */
 export function buildDossierViewModel({
   evidence,
@@ -2041,6 +2190,63 @@ export function buildDossierViewModel({
       }
     : null;
 
+  const verifierObj = {
+    attached: Boolean(findingsDoc),
+    verdict,
+    verdictTone,
+    summary: findingsDoc?.summary ?? null,
+    stale: verifierStale,
+    verifiedHead: evidence.verifier?.headSha
+      ? String(evidence.verifier.headSha).slice(0, 7)
+      : null,
+    reviewMdChecked: Boolean(findingsDoc?.reviewMdCompliance?.checked),
+    reviewMdViolations: reviewViolations,
+    counts: {
+      all: allFindings.length,
+      important: importantCount,
+      nit: nitCount,
+      pre_existing: preExistingCount,
+    },
+    findings: allFindings,
+    dropped: Array.isArray(findingsDoc?.dropped) ? findingsDoc.dropped : [],
+  };
+  const criticObj = {
+    attached: criticAttached,
+    position: criticPosition,
+    tone: criticTone,
+    stale: criticStale,
+    headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
+    strongestObjection: evCritic?.strongestObjection ?? null,
+    assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
+      ? evCritic.assumptionsIntroduced
+      : [],
+    maintainabilityCost: evCritic?.maintainabilityCost ?? null,
+    simplerAlternative: evCritic?.simplerAlternative ?? null,
+    wouldStrangerUnderstand:
+      typeof evCritic?.wouldStrangerUnderstand === "boolean" ? evCritic.wouldStrangerUnderstand : null,
+    smells: Array.isArray(critiqueDoc?.smells)
+      ? critiqueDoc.smells
+      : Array.isArray(evCritic?.smells)
+        ? evCritic.smells
+        : [],
+  };
+  const securityObj = {
+    attached: securityAttached,
+    verdict: securityVerdict,
+    tone: securityTone,
+    stale: securityStale,
+    headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
+    summary: evSec?.summary ?? null,
+    importantCount: securityImportantCount,
+    counts: {
+      all: securityFindingsDoc ? securityAllFindings.length : Number(evidence.security?.totalFindings ?? 0),
+      important: securityImportantCount,
+      nit: securityNitCount,
+    },
+    findings: securityAllFindings,
+  };
+  const reviewSummary = buildReviewSummary({ verifierObj, criticObj, securityObj });
+
   return {
     header: {
       riskTier,
@@ -2081,26 +2287,7 @@ export function buildDossierViewModel({
       remainingClusters,
       remainingFileCount: Math.max(0, totalFiles - reviewFirst.length),
     },
-    verifier: {
-      attached: Boolean(findingsDoc),
-      verdict,
-      verdictTone,
-      summary: findingsDoc?.summary ?? null,
-      stale: verifierStale,
-      verifiedHead: evidence.verifier?.headSha
-        ? String(evidence.verifier.headSha).slice(0, 7)
-        : null,
-      reviewMdChecked: Boolean(findingsDoc?.reviewMdCompliance?.checked),
-      reviewMdViolations: reviewViolations,
-      counts: {
-        all: allFindings.length,
-        important: importantCount,
-        nit: nitCount,
-        pre_existing: preExistingCount,
-      },
-      findings: allFindings,
-      dropped: Array.isArray(findingsDoc?.dropped) ? findingsDoc.dropped : [],
-    },
+    verifier: verifierObj,
     proveTest: {
       attached: proveAttached,
       status: proveStatus,
@@ -2111,35 +2298,9 @@ export function buildDossierViewModel({
       implCount: Array.isArray(evProve?.implPaths) ? evProve.implPaths.length : 0,
       testCount: Array.isArray(evProve?.testPaths) ? evProve.testPaths.length : 0,
     },
-    critic: {
-      attached: criticAttached,
-      position: criticPosition,
-      tone: criticTone,
-      stale: criticStale,
-      headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
-      strongestObjection: evCritic?.strongestObjection ?? null,
-      assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced) ? evCritic.assumptionsIntroduced : [],
-      maintainabilityCost: evCritic?.maintainabilityCost ?? null,
-      simplerAlternative: evCritic?.simplerAlternative ?? null,
-      wouldStrangerUnderstand:
-        typeof evCritic?.wouldStrangerUnderstand === "boolean" ? evCritic.wouldStrangerUnderstand : null,
-      smells: Array.isArray(evCritic?.smells) ? evCritic.smells : [],
-    },
-    security: {
-      attached: securityAttached,
-      verdict: securityVerdict,
-      tone: securityTone,
-      stale: securityStale,
-      headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
-      summary: evSec?.summary ?? null,
-      importantCount: securityImportantCount,
-      counts: {
-        all: securityFindingsDoc ? securityAllFindings.length : Number(evidence.security?.totalFindings ?? 0),
-        important: securityImportantCount,
-        nit: securityNitCount,
-      },
-      findings: securityAllFindings,
-    },
+    critic: criticObj,
+    security: securityObj,
+    reviewSummary,
     backPressure,
     actions: {
       canOpenPrReview: Boolean(prReviewUri),
@@ -2158,7 +2319,7 @@ function toDossierFileUrl(absPath, line = 1) {
 }
 
 /**
- * Enriches cluster/finding file links with clickable `file://` URIs and builds the dossier view model.
+ * Enriches cluster, finding, and critique smell file links with clickable `file://` URIs and builds the dossier view model.
  */
 export function buildEnrichedDossierViewModel({
   workspaceDir,
@@ -2199,13 +2360,24 @@ export function buildEnrichedDossierViewModel({
 
   const enrichedFindingsDoc = enrichFindingsDoc(findingsDoc);
   const enrichedSecurityDoc = enrichFindingsDoc(securityFindingsDoc);
+  const enrichedCritiqueDoc = critiqueDoc
+    ? {
+        ...critiqueDoc,
+        smells: Array.isArray(critiqueDoc.smells)
+          ? critiqueDoc.smells.slice(0, 100).map((sm) => ({
+              ...sm,
+              uri: sm.file ? toDossierFileUrl(path.resolve(rootDir, sm.file), sm.line || 1) : null,
+            }))
+          : [],
+      }
+    : null;
   const prReviewFile = artifactDir ? path.join(artifactDir, "pr-review.md") : null;
   const prReviewUri = prReviewFile && fs.existsSync(prReviewFile) ? toDossierFileUrl(prReviewFile, 1) : null;
   const enrichedEvidence = { ...evidence, clusters: clustersWithUris };
   const viewModel = buildDossierViewModel({
     evidence: enrichedEvidence,
     findingsDoc: enrichedFindingsDoc,
-    critiqueDoc,
+    critiqueDoc: enrichedCritiqueDoc,
     securityFindingsDoc: enrichedSecurityDoc,
     prReviewUri,
   });
@@ -2213,7 +2385,7 @@ export function buildEnrichedDossierViewModel({
   return {
     evidence: enrichedEvidence,
     findingsDoc: enrichedFindingsDoc,
-    critiqueDoc,
+    critiqueDoc: enrichedCritiqueDoc,
     securityFindingsDoc: enrichedSecurityDoc,
     prReviewUri,
     viewModel,

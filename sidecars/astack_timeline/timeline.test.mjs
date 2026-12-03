@@ -5641,3 +5641,100 @@ test("timeline recognizes /slice-plan, /triage, prove-test.mjs, design-critic, a
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("collapses theme/viewport PNG captures into one Visual Captures artifact, respects cycleStart, and preserves architecture-diagram.svg", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-visual-cap-");
+  try {
+    const convId = "9748d3a0-6f09-4a02-96e8-9d9fceb9420d";
+    const convDir = path.join(brainDir, convId);
+    writeText(path.join(convDir, "implementation_plan.md"), "# Plan\n");
+    writeText(
+      path.join(convDir, "walkthrough.md"),
+      [
+        "# Walkthrough",
+        "![MCP Dark](review_mcp_dossier_dark.png)",
+        "![MCP Light](review_mcp_dossier_light.png)",
+        "![Sidecar Desktop](review_sidecar_dossier_desktop.png)",
+        "![Sidecar Mobile](review_sidecar_dossier_mobile.png)",
+      ].join("\n"),
+    );
+    writeText(path.join(convDir, "architecture-diagram.svg"), "<svg></svg>\n");
+
+    const pngNames = [
+      "review_mcp_dossier_dark.png",
+      "review_mcp_dossier_light.png",
+      "review_sidecar_dossier_desktop.png",
+      "review_sidecar_dossier_mobile.png",
+      "sidecar_dossier_desktop_1440x900.png",
+      "sidecar_dossier_mobile_390x844.png",
+      "sidecar_timeline_desktop_1440x900.png",
+      "sidecar_timeline_mobile_390x844.png",
+    ];
+    for (const name of pngNames) {
+      fs.writeFileSync(path.join(convDir, name), Buffer.from("89504e470d0a1a0a", "hex"));
+    }
+
+    const oldSvgPath = path.join(convDir, "old-diagram.svg");
+    writeText(oldSvgPath, "<svg></svg>\n");
+    const oldTime = new Date("2025-01-01T00:00:00Z");
+    fs.utimesSync(oldSvgPath, oldTime, oldTime);
+
+    writeTranscript(brainDir, convId, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2025-01-01T00:00:00Z",
+        content: "<USER_REQUEST>/plan Initial cycle</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "PLANNER_RESPONSE",
+        created_at: "2025-01-01T00:05:00Z",
+        tool_calls: [{ name: "edit_file", args: { Path: path.join(workspaceDir, "old.js") } }],
+      },
+      {
+        step_index: 2,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-01T10:00:00Z",
+        content: "<USER_REQUEST>/plan /astack-mode Build UX</USER_REQUEST>",
+      },
+      {
+        step_index: 3,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-12-01T10:00:30Z",
+        content: "Proceeded with plan.",
+      },
+      {
+        step_index: 4,
+        type: "PLANNER_RESPONSE",
+        created_at: "2026-12-01T10:01:00Z",
+        tool_calls: [{ name: "edit_file", args: { Path: path.join(workspaceDir, "app.js") } }],
+      },
+    ]);
+
+    const snap = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    const buildArts = snap.stages[1].artifacts;
+    const extraLabels = buildArts.map((a) => a.label);
+    assert.ok(buildArts.some((a) => a.name === "walkthrough.md"));
+    assert.ok(buildArts.some((a) => a.name === "architecture-diagram.svg"));
+    assert.equal(buildArts.some((a) => a.name === "old-diagram.svg"), false, "Pre-cycle files must be excluded");
+    assert.doesNotMatch(extraLabels.join("|"), /Review Mcp Dossier Dark/);
+    assert.doesNotMatch(extraLabels.join("|"), /Review Mcp Dossier Light/);
+
+    const visual = buildArts.find((a) => a.id === "extra-visual-captures");
+    assert.ok(visual, "Grouped Visual Captures artifact must exist");
+    assert.equal(visual.label, "Visual Captures");
+    assert.equal(visual.badge, "4 views");
+    assert.equal(visual.variants.length, 4);
+    assert.deepEqual(
+      visual.variants.map((v) => v.variantLabel),
+      ["MCP Dossier · Dark", "MCP Dossier · Light", "Sidecar Dossier · Desktop", "Sidecar Dossier · Mobile"],
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
