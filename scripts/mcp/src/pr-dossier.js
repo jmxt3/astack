@@ -1,7 +1,8 @@
 import { bootMcpApp, domEl, openFileInSidePane, renderErrorCard, renderStatus } from "./theme.js";
 
 let latestData = null;
-let activeSeverity = "all";
+let activeAxis = "all";
+let blockingOnly = false;
 let hostCaps = {};
 
 function tierClass(tier) {
@@ -108,56 +109,260 @@ function renderDossier(data, app) {
   intentStrip.append(intentLeft, rbWrap);
   shell.appendChild(intentStrip);
 
-  const axisGrid = domEl("section", "axis-grid");
-  axisGrid.setAttribute("aria-label", "Multi-Axis Review Strip");
-  const verAxis = vm.verifier || {};
-  const proveAxis = vm.proveTest || {};
-  const criticAxis = vm.critic || {};
-  const secAxis = vm.security || {};
-  const axes = [
-    {
-      label: "Verifier",
-      status: verAxis.attached ? (verAxis.verdict || "PENDING") : "PENDING",
-      tone: verAxis.attached ? verAxis.verdictTone : "neutral",
-      sub: verAxis.attached
-        ? `${verAxis.counts?.important ?? 0} important · ${verAxis.counts?.nit ?? 0} nit${verAxis.stale ? " (stale)" : ""}`
-        : "Not run yet",
+  const ver = vm.verifier || {};
+  const crit = vm.critic || {};
+  const secAx = vm.security || {};
+  const proveAx = vm.proveTest || {};
+  const rSum = vm.reviewSummary || {
+    attachedAxesCount: [ver.attached, crit.attached, secAx.attached].filter(Boolean).length,
+    blockingCount: (ver.counts?.important ?? 0) + (crit.position === "oppose" ? 1 : 0) + (secAx.importantCount ?? 0),
+    totalCount: (ver.counts?.all ?? 0) + (crit.smells?.length ?? 0) + (secAx.counts?.all ?? 0),
+    axes: {
+      verifier: {
+        key: "verifier",
+        label: "Verifier",
+        attached: Boolean(ver.attached),
+        status: ver.attached ? ver.verdict || "PENDING" : "NOT RUN",
+        tone: ver.attached ? ver.verdictTone : "neutral",
+        stale: Boolean(ver.stale),
+        blockingCount: ver.counts?.important ?? 0,
+        totalCount: ver.counts?.all ?? 0,
+        summary: ver.attached ? `${ver.counts?.important ?? 0} important · ${ver.counts?.nit ?? 0} nit` : "Not run yet",
+      },
+      critic: {
+        key: "critic",
+        label: "Critique",
+        attached: Boolean(crit.attached),
+        status: crit.attached ? crit.position || "PENDING" : "NOT RUN",
+        tone: crit.attached ? crit.tone : "neutral",
+        stale: Boolean(crit.stale),
+        blockingCount: crit.position === "oppose" ? Math.max(1, crit.smells?.length ?? 0) : 0,
+        totalCount: crit.smells?.length ?? 0,
+        summary: crit.strongestObjection || "Adversarial design audit",
+      },
+      security: {
+        key: "security",
+        label: "Security",
+        attached: Boolean(secAx.attached),
+        status: secAx.attached ? secAx.verdict || "PENDING" : "OPTIONAL",
+        tone: secAx.attached ? secAx.tone : "neutral",
+        stale: Boolean(secAx.stale),
+        blockingCount: secAx.importantCount ?? 0,
+        totalCount: secAx.counts?.all ?? 0,
+        summary: secAx.summary || "Conditional trust audit",
+      },
     },
-    {
-      label: "Prove-Test",
-      status: proveAxis.attached ? (proveAxis.status || "PENDING") : "NOT RUN",
-      tone: proveAxis.attached ? proveAxis.tone : "neutral",
-      sub: proveAxis.attached
-        ? `${proveAxis.implCount ?? 0} impl / ${proveAxis.testCount ?? 0} test${proveAxis.stale ? " (stale)" : ""}`
-        : "Worktree revert check",
-    },
-    {
-      label: "Critic",
-      status: criticAxis.attached ? (criticAxis.position || "PENDING") : "NOT RUN",
-      tone: criticAxis.attached ? criticAxis.tone : "neutral",
-      sub: criticAxis.attached
-        ? `Cost ${criticAxis.maintainabilityCost || "n/a"} · stranger ${criticAxis.wouldStrangerUnderstand ? "yes" : "no"}`
-        : "Adversarial design audit",
-    },
-    {
-      label: "Security",
-      status: secAxis.attached ? (secAxis.verdict || "PENDING") : "OPTIONAL",
-      tone: secAxis.attached ? secAxis.tone : "neutral",
-      sub: secAxis.attached
-        ? `${secAxis.importantCount ?? 0} important${secAxis.stale ? " (stale)" : ""}`
-        : "Conditional trust audit",
-    },
-  ];
-  for (const ax of axes) {
-    const card = domEl("div", `axis-card ${toneClass(ax.tone)}`);
-    const head = domEl("div", "axis-head");
-    head.appendChild(domEl("span", "axis-label", ax.label));
-    head.appendChild(domEl("span", `pill ${toneClass(ax.tone)}`, ax.status));
-    card.appendChild(head);
-    card.appendChild(domEl("div", "axis-sub", ax.sub));
-    axisGrid.appendChild(card);
+    items: [],
+  };
+
+  const wbCard = domEl("div", "card");
+  const wbHead = domEl("div", "card-head");
+  wbHead.appendChild(domEl("h3", "card-title", "Review Findings"));
+  const totalLabel = rSum.blockingCount > 0
+    ? `${rSum.blockingCount} blocking · ${rSum.totalCount} total`
+    : `${rSum.totalCount} item${rSum.totalCount === 1 ? "" : "s"} · 0 blocking`;
+  wbHead.appendChild(domEl("span", `pill ${rSum.blockingCount > 0 ? "err" : "ok"}`, totalLabel));
+  wbCard.appendChild(wbHead);
+
+  const axisGrid = domEl("div", "axis-grid");
+  for (const axisKey of ["verifier", "critic", "security"]) {
+    const ax = rSum.axes?.[axisKey] || {};
+    const tCls = ax.attached ? toneClass(ax.tone) : "";
+    const axBtn = domEl("button", `axis-card ${tCls}${activeAxis === axisKey ? " active" : ""}`.trim());
+    axBtn.type = "button";
+    axBtn.setAttribute("aria-pressed", String(activeAxis === axisKey));
+    const axHead = domEl("div", "axis-head");
+    axHead.appendChild(domEl("span", "axis-label", ax.label || axisKey));
+    axHead.appendChild(domEl("span", `pill ${tCls}`.trim(), ax.status || "NOT RUN"));
+    axBtn.appendChild(axHead);
+    const subText = ax.attached
+      ? `${ax.blockingCount ?? 0} blocking · ${ax.totalCount ?? 0} total${ax.stale ? " (stale)" : ""}`
+      : ax.summary || "Not run yet";
+    axBtn.appendChild(domEl("div", "axis-sub", subText));
+    axBtn.addEventListener("click", () => {
+      activeAxis = activeAxis === axisKey ? "all" : axisKey;
+      renderDossier(latestData, app);
+    });
+    axisGrid.appendChild(axBtn);
   }
-  shell.appendChild(axisGrid);
+  wbCard.appendChild(axisGrid);
+
+  for (const [label, isStale, commitSha, cmd] of [
+    ["findings.json", ver.stale, ver.verifiedHead, "/pre-pr"],
+    ["critique.json", crit.stale, crit.headSha, "design-critic"],
+    ["security-findings.json", secAx.stale, secAx.headSha, "security-auditor"],
+  ]) {
+    if (isStale) {
+      wbCard.appendChild(
+        domEl(
+          "div",
+          "stale-alert",
+          `Stale ${label}: audited ${commitSha || "an older commit"}, current HEAD is ${hdrInfo.shortHead}. Re-run ${cmd}.`,
+        ),
+      );
+    }
+  }
+
+  const itemsList = Array.isArray(rSum.items) ? rSum.items : [];
+  const wbBar = domEl("div", "workbench-bar");
+  const tabs = domEl("div", "tabs");
+  const axisCounts = {
+    all: itemsList.length,
+    verifier: itemsList.filter((i) => i.axis === "verifier").length,
+    critic: itemsList.filter((i) => i.axis === "critic").length,
+    security: itemsList.filter((i) => i.axis === "security").length,
+  };
+  for (const [tabKey, tabLabel] of [
+    ["all", "All"],
+    ["verifier", "Verifier"],
+    ["critic", "Critique"],
+    ["security", "Security"],
+  ]) {
+    const tab = domEl("button", `tab ${activeAxis === tabKey ? "active" : ""}`, `${tabLabel} (${axisCounts[tabKey]})`);
+    tab.type = "button";
+    tab.addEventListener("click", () => {
+      activeAxis = tabKey;
+      renderDossier(latestData, app);
+    });
+    tabs.appendChild(tab);
+  }
+  const blkTab = domEl("button", `tab ${blockingOnly ? "active" : ""}`, `Blocking only (${rSum.blockingCount})`);
+  blkTab.type = "button";
+  blkTab.addEventListener("click", () => {
+    blockingOnly = !blockingOnly;
+    renderDossier(latestData, app);
+  });
+  wbBar.append(tabs, blkTab);
+  wbCard.appendChild(wbBar);
+
+  if (crit.attached && (activeAxis === "all" || activeAxis === "critic")) {
+    const critBox = domEl("div", "critic-summary");
+    const critMeta = domEl("div", "pill-strip");
+    critMeta.appendChild(domEl("span", `pill ${toneClass(crit.tone)}`.trim(), `Position: ${crit.position || "concerns"}`));
+    if (crit.maintainabilityCost) {
+      critMeta.appendChild(domEl("span", "pill", `Maintainability: ${crit.maintainabilityCost}`));
+    }
+    if (typeof crit.wouldStrangerUnderstand === "boolean") {
+      critMeta.appendChild(domEl("span", `pill ${crit.wouldStrangerUnderstand ? "ok" : "warn"}`, `Stranger clarity: ${crit.wouldStrangerUnderstand ? "yes" : "no"}`));
+    }
+    critBox.appendChild(critMeta);
+    if (crit.strongestObjection) {
+      const p = domEl("p", "banner-line");
+      p.append(domEl("strong", "", "Strongest objection: "), document.createTextNode(crit.strongestObjection));
+      critBox.appendChild(p);
+    }
+    if (crit.simplerAlternative) {
+      const p = domEl("p", "banner-line");
+      p.append(domEl("strong", "", "Simpler alternative: "), document.createTextNode(crit.simplerAlternative));
+      critBox.appendChild(p);
+    }
+    if (Array.isArray(crit.assumptionsIntroduced) && crit.assumptionsIntroduced.length > 0) {
+      const det = domEl("details", "item-details");
+      det.appendChild(domEl("summary", "", `Assumptions introduced (${crit.assumptionsIntroduced.length})`));
+      const ul = domEl("ul", "dropped-list");
+      for (const a of crit.assumptionsIntroduced) ul.appendChild(domEl("li", "", a));
+      det.appendChild(ul);
+      critBox.appendChild(det);
+    }
+    wbCard.appendChild(critBox);
+  }
+
+  const visibleItems = itemsList.filter((item) => {
+    if (activeAxis !== "all" && item.axis !== activeAxis) return false;
+    if (blockingOnly && !item.blocking) return false;
+    return true;
+  });
+  if (rSum.attachedAxesCount === 0) {
+    wbCard.appendChild(domEl("p", "empty", "No review reports attached yet. Run /pre-pr to audit HEAD."));
+  } else if (visibleItems.length === 0) {
+    wbCard.appendChild(domEl("p", "empty", "No matching items in this view."));
+  } else {
+    for (const item of visibleItems) {
+      const card = domEl("div", "finding-card");
+      const fHead = domEl("div", "finding-head");
+      const meta = domEl("div", "finding-meta");
+      meta.appendChild(domEl("span", "pill", item.axisLabel || item.axis));
+      meta.appendChild(domEl("span", `pill ${item.blocking ? "err" : "warn"}`, item.severity));
+      meta.appendChild(domEl("span", "", `${item.id} · ${item.category}`));
+      fHead.appendChild(meta);
+      if (item.ruleRef) fHead.appendChild(domEl("span", "muted mono", item.ruleRef));
+      card.appendChild(fHead);
+      card.appendChild(domEl("div", "item-title", item.title));
+      if (item.detail) card.appendChild(domEl("div", "muted", item.detail));
+      if (item.uri || item.file) card.appendChild(makeFileLink(app, item.file, item.line || 1, item.uri));
+      if (item.evidence || item.suggestedFix) {
+        const det = domEl("details", "item-details");
+        det.appendChild(domEl("summary", "", "Evidence & fix"));
+        if (item.evidence) det.appendChild(domEl("div", "muted", `Evidence: ${item.evidence}`));
+        if (item.suggestedFix) det.appendChild(domEl("div", "", `Suggested fix: ${item.suggestedFix}`));
+        card.appendChild(det);
+      }
+      wbCard.appendChild(card);
+    }
+  }
+
+  if (ver.attached) {
+    const compStrip = domEl("div", "pill-strip");
+    const vCount = (ver.reviewMdViolations || []).length;
+    compStrip.appendChild(
+      domEl(
+        "span",
+        `pill ${vCount > 0 ? "err" : "ok"}`,
+        vCount > 0 ? `Base REVIEW.md: ${vCount} violation(s)` : "Base REVIEW.md: checked, 0 violations",
+      ),
+    );
+    wbCard.appendChild(compStrip);
+  }
+
+  if (Array.isArray(ver.dropped) && ver.dropped.length > 0 && (activeAxis === "all" || activeAxis === "verifier")) {
+    const det = domEl("details", "dropped-details");
+    const sum = domEl("summary");
+    sum.appendChild(
+      domEl("span", "", `Checked & ruled out (${ver.dropped.length} dropped ${ver.dropped.length === 1 ? "claim" : "claims"})`),
+    );
+    sum.appendChild(domEl("span", "muted", "Expand"));
+    det.appendChild(sum);
+    const list = domEl("ul", "dropped-list");
+    for (const d of ver.dropped) {
+      const li = domEl("li");
+      li.append(domEl("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
+      list.appendChild(li);
+    }
+    det.appendChild(list);
+    wbCard.appendChild(det);
+  }
+  if (proveAx.attached || vm.backPressure?.queueFull) {
+    const metaStrip = domEl("div", "pill-strip");
+    if (proveAx.attached) {
+      metaStrip.appendChild(
+        domEl(
+          "span",
+          `pill ${toneClass(proveAx.tone)}`.trim(),
+          `Prove-Test: ${proveAx.status || "PENDING"}${proveAx.stale ? " (stale)" : ""}`,
+        ),
+      );
+    }
+    if (vm.backPressure?.queueFull) {
+      metaStrip.appendChild(
+        domEl(
+          "span",
+          "pill err",
+          `Review queue full (${vm.backPressure.pendingHumanReviews}/${vm.backPressure.maxPendingHumanReviews})`,
+        ),
+      );
+    }
+    wbCard.appendChild(metaStrip);
+  }
+  if (proveAx.stale) {
+    wbCard.appendChild(
+      domEl(
+        "div",
+        "stale-alert",
+        `Stale prove-test: audited ${proveAx.headSha || "an older commit"}, current HEAD is ${hdrInfo.shortHead}.`,
+      ),
+    );
+  }
+  shell.appendChild(wbCard);
 
   const sigCard = domEl("div", "card");
   const sigHead = domEl("div", "card-head");
@@ -273,195 +478,6 @@ function renderDossier(data, app) {
     }
   }
   shell.appendChild(readCard);
-
-  const ver = vm.verifier;
-  const verCard = domEl("div", "card");
-  const verHead = domEl("div", "card-head");
-  verHead.appendChild(domEl("h3", "card-title", "Independent PR Verifier"));
-  if (ver.verdict) {
-    verHead.appendChild(domEl("span", `pill ${toneClass(ver.verdictTone)}`, ver.verdict));
-  }
-  verCard.appendChild(verHead);
-
-  if (!ver.attached) {
-    verCard.appendChild(domEl("p", "empty", "No findings.json attached yet. Run /pre-pr to audit HEAD."));
-  } else {
-    if (ver.stale) {
-      verCard.appendChild(
-        domEl(
-          "div",
-          "stale-alert",
-          `Stale report: verified ${ver.verifiedHead || "an older commit"}, current HEAD is ${hdrInfo.shortHead}. Re-run /pre-pr.`,
-        ),
-      );
-    }
-    if (ver.summary) {
-      verCard.appendChild(domEl("p", "banner-line", ver.summary));
-    }
-    const compStrip = domEl("div", "pill-strip");
-    const vCount = ver.reviewMdViolations.length;
-    compStrip.appendChild(
-      domEl(
-        "span",
-        `pill ${vCount > 0 ? "err" : "ok"}`,
-        vCount > 0 ? `Base REVIEW.md: ${vCount} violation(s)` : "Base REVIEW.md: checked, 0 violations",
-      ),
-    );
-    if (ver.counts.all === 0) {
-      compStrip.appendChild(domEl("span", "pill", "0 important · 0 nit · 0 pre-existing"));
-    }
-    verCard.appendChild(compStrip);
-
-    if (ver.counts.all > 0) {
-      const tabs = domEl("div", "tabs");
-      tabs.style.marginTop = "8px";
-      for (const sev of ["all", "important", "nit", "pre_existing"]) {
-        const cnt = ver.counts[sev] ?? 0;
-        const tab = domEl("button", `tab ${activeSeverity === sev ? "active" : ""}`, `${sev} (${cnt})`);
-        tab.type = "button";
-        tab.addEventListener("click", () => {
-          activeSeverity = sev;
-          renderDossier(latestData, app);
-        });
-        tabs.appendChild(tab);
-      }
-      verCard.appendChild(tabs);
-
-      const visible = activeSeverity === "all"
-        ? ver.findings
-        : ver.findings.filter((f) => f.severity === activeSeverity);
-      if (visible.length === 0) {
-        verCard.appendChild(domEl("p", "empty", "No matching findings in this category."));
-      } else {
-        for (const item of visible) {
-          const card = domEl("div", "finding-card");
-          const fHead = domEl("div", "finding-head");
-          const meta = domEl("div", "finding-meta");
-          meta.appendChild(domEl("span", `pill ${item.severity === "important" ? "err" : "warn"}`, item.severity));
-          meta.appendChild(domEl("span", "", `${item.id} · ${item.category}`));
-          fHead.appendChild(meta);
-          if (item.ruleRef) fHead.appendChild(domEl("span", "muted mono", item.ruleRef));
-          card.appendChild(fHead);
-          card.appendChild(domEl("div", "", item.claim));
-          if (item.evidence) card.appendChild(domEl("div", "muted", `Evidence: ${item.evidence}`));
-          if (item.suggestedFix) card.appendChild(domEl("div", "", `Suggested fix: ${item.suggestedFix}`));
-          if (item.file) card.appendChild(makeFileLink(app, item.file, item.line || 1, item.uri));
-          verCard.appendChild(card);
-        }
-      }
-    }
-
-    if (ver.dropped.length > 0) {
-      const det = domEl("details", "dropped-details");
-      const sum = domEl("summary");
-      sum.appendChild(
-        domEl("span", "", `Checked & ruled out (${ver.dropped.length} dropped ${ver.dropped.length === 1 ? "claim" : "claims"})`),
-      );
-      sum.appendChild(domEl("span", "muted", "Expand"));
-      det.appendChild(sum);
-      const list = domEl("ul", "dropped-list");
-      for (const d of ver.dropped) {
-        const li = domEl("li");
-        li.append(domEl("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
-        list.appendChild(li);
-      }
-      det.appendChild(list);
-      verCard.appendChild(det);
-    }
-  }
-  shell.appendChild(verCard);
-
-  if (criticAxis.attached) {
-    const critCard = domEl("div", "card");
-    const critHead = domEl("div", "card-head");
-    critHead.appendChild(domEl("h3", "card-title", "Adversarial Design Critic"));
-    critHead.appendChild(domEl("span", `pill ${toneClass(criticAxis.tone)}`, criticAxis.position || "concerns"));
-    critCard.appendChild(critHead);
-    if (criticAxis.stale) {
-      critCard.appendChild(
-        domEl("div", "stale-alert", `Stale critique: audited ${criticAxis.headSha || "an older commit"}, HEAD is ${hdrInfo.shortHead}.`),
-      );
-    }
-    if (criticAxis.strongestObjection) {
-      const objP = domEl("p", "banner-line");
-      objP.append(domEl("strong", "", "Strongest objection: "), document.createTextNode(criticAxis.strongestObjection));
-      critCard.appendChild(objP);
-    }
-    if (criticAxis.simplerAlternative) {
-      const altP = domEl("p", "banner-line");
-      altP.append(domEl("strong", "", "Simpler alternative: "), document.createTextNode(criticAxis.simplerAlternative));
-      critCard.appendChild(altP);
-    }
-    const metaStrip = domEl("div", "pill-strip");
-    if (criticAxis.maintainabilityCost) {
-      metaStrip.appendChild(domEl("span", "pill", `Maintainability cost: ${criticAxis.maintainabilityCost}`));
-    }
-    if (typeof criticAxis.wouldStrangerUnderstand === "boolean") {
-      metaStrip.appendChild(
-        domEl("span", `pill ${criticAxis.wouldStrangerUnderstand ? "ok" : "warn"}`, `6-mo stranger clarity: ${criticAxis.wouldStrangerUnderstand ? "yes" : "no"}`),
-      );
-    }
-    critCard.appendChild(metaStrip);
-    if (Array.isArray(criticAxis.assumptionsIntroduced) && criticAxis.assumptionsIntroduced.length > 0) {
-      const det = domEl("details", "dropped-details");
-      det.open = criticAxis.position === "oppose";
-      const sum = domEl("summary");
-      sum.appendChild(domEl("span", "", `Assumptions introduced (${criticAxis.assumptionsIntroduced.length})`));
-      sum.appendChild(domEl("span", "muted", "Expand"));
-      det.appendChild(sum);
-      const ul = domEl("ul", "dropped-list");
-      for (const a of criticAxis.assumptionsIntroduced) {
-        ul.appendChild(domEl("li", "", a));
-      }
-      det.appendChild(ul);
-      critCard.appendChild(det);
-    }
-    if (Array.isArray(criticAxis.smells) && criticAxis.smells.length > 0) {
-      for (const sm of criticAxis.smells) {
-        const sc = domEl("div", "finding-card");
-        const sh = domEl("div", "finding-head");
-        sh.appendChild(domEl("span", "finding-meta", sm.kind));
-        sh.appendChild(domEl("span", "muted mono", sm.line ? `${sm.file}:${sm.line}` : sm.file));
-        sc.append(sh, domEl("div", "muted", sm.detail));
-        critCard.appendChild(sc);
-      }
-    }
-    shell.appendChild(critCard);
-  }
-
-  if (secAxis.attached) {
-    const secCard = domEl("div", "card");
-    const secHead = domEl("div", "card-head");
-    secHead.appendChild(domEl("h3", "card-title", "Security Auditor"));
-    secHead.appendChild(domEl("span", `pill ${toneClass(secAxis.tone)}`, secAxis.verdict || "PASS"));
-    secCard.appendChild(secHead);
-    if (secAxis.stale) {
-      secCard.appendChild(
-        domEl("div", "stale-alert", `Stale security report: audited ${secAxis.headSha || "an older commit"}, HEAD is ${hdrInfo.shortHead}.`),
-      );
-    }
-    if (secAxis.summary) {
-      secCard.appendChild(domEl("p", "banner-line", secAxis.summary));
-    }
-    const secFindings = Array.isArray(secAxis.findings) ? secAxis.findings : [];
-    if (secFindings.length === 0) {
-      secCard.appendChild(domEl("p", "empty", "0 security findings reported."));
-    } else {
-      for (const item of secFindings) {
-        const fc = domEl("div", "finding-card");
-        const fh = domEl("div", "finding-head");
-        const meta = domEl("div", "finding-meta");
-        meta.appendChild(domEl("span", `pill ${item.severity === "important" ? "err" : "warn"}`, item.severity));
-        meta.appendChild(domEl("span", "", `${item.id} · ${item.category}`));
-        fh.appendChild(meta);
-        fc.append(fh, domEl("div", "", item.claim));
-        if (item.evidence) fc.appendChild(domEl("div", "muted", `Evidence: ${item.evidence}`));
-        if (item.file) fc.appendChild(makeFileLink(app, item.file, item.line || 1, item.uri));
-        secCard.appendChild(fc);
-      }
-    }
-    shell.appendChild(secCard);
-  }
 
   const actions = domEl("div", "actions");
   if (vm.actions.canOpenPrReview && vm.actions.prReviewUri) {

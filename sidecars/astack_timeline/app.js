@@ -29,7 +29,7 @@
             : params.get("view") === "audit" || location.hash === "#audit"
               ? "audit"
               : "timeline",
-    dossier: { loading: false, data: null, error: null, severity: "all", reqSeq: 0 },
+    dossier: { loading: false, data: null, error: null, severity: "all", axisTab: "all", blockingOnly: false, reqSeq: 0 },
     audit: { loading: false, data: null, error: null, reqSeq: 0 },
     guideExpandedStage: null,
     guideUserToggled: false,
@@ -913,6 +913,11 @@
     const container = document.getElementById("artifact-view");
     if (!container || !state.artifact) return;
     const art = state.artifact;
+    const variants = Array.isArray(art.variants) ? art.variants : [];
+    const activeIdx = variants.length > 0 ? Math.min(Math.max(0, art.activeVariantIndex || 0), variants.length - 1) : 0;
+    const activeVariant = variants.length > 0 ? variants[activeIdx] : null;
+    const activeName = activeVariant?.name || art.name;
+    const activeUri = activeVariant?.uri || art.uri;
 
     const header = el("header", "artifact-header");
     const navRow = el("div", "artifact-nav-row");
@@ -925,6 +930,21 @@
     backBtn.addEventListener("click", () => switchView("timeline", true));
     navRow.appendChild(backBtn);
 
+    const navActions = el("div", "artifact-nav-actions");
+    if (activeUri && typeof window.sidecar?.ui?.toggleAuxPane === "function") {
+      const editorBtn = el("button", "artifact-editor-btn", "Open in editor");
+      editorBtn.type = "button";
+      editorBtn.dataset.testid = "artifact-open-in-editor";
+      editorBtn.appendChild(svgIcon("external", 10));
+      editorBtn.addEventListener("click", async () => {
+        try {
+          await window.sidecar.ui.toggleAuxPane({ tabType: "fileView", uri: activeUri });
+        } catch {
+          showToast(`File path: ${activeName || activeUri}`);
+        }
+      });
+      navActions.appendChild(editorBtn);
+    }
     if (art.rawUrl) {
       const rawLink = el("a", "artifact-raw-link");
       rawLink.href = art.rawUrl;
@@ -932,20 +952,39 @@
       rawLink.rel = "noopener noreferrer";
       rawLink.appendChild(el("span", "", "Open raw"));
       rawLink.appendChild(svgIcon("external", 10));
-      navRow.appendChild(rawLink);
+      navActions.appendChild(rawLink);
     }
+    if (navActions.children.length > 0) navRow.appendChild(navActions);
     header.appendChild(navRow);
 
     const titleRow = el("div", "artifact-title-row");
-    titleRow.appendChild(el("h1", "title", art.label || art.name));
-    if (art.name) {
-      titleRow.appendChild(el("span", "artifact-filename", art.name));
+    titleRow.appendChild(el("h1", "title", art.label || activeName));
+    if (activeName) {
+      titleRow.appendChild(el("span", "artifact-filename", activeName));
     }
     header.appendChild(titleRow);
 
+    if (variants.length > 1) {
+      const bar = el("div", "artifact-variant-bar");
+      bar.setAttribute("role", "tablist");
+      bar.setAttribute("aria-label", "Visual capture variants");
+      bar.dataset.testid = "artifact-variant-bar";
+      variants.forEach((v, idx) => {
+        const chip = el("button", "artifact-variant-btn", v.variantLabel || v.label || v.name);
+        chip.type = "button";
+        chip.setAttribute("role", "tab");
+        chip.setAttribute("aria-selected", String(idx === activeIdx));
+        chip.setAttribute("aria-pressed", String(idx === activeIdx));
+        chip.dataset.variantName = v.name;
+        chip.addEventListener("click", () => selectArtifactVariant(idx));
+        bar.appendChild(chip);
+      });
+      header.appendChild(bar);
+    }
+
     const body = el("main", "artifact-body");
     if (art.loading) {
-      body.appendChild(el("p", "artifact-status", `Opening ${art.name || art.label}...`));
+      body.appendChild(el("p", "artifact-status", `Opening ${activeName || art.label}...`));
     } else if (art.error) {
       body.appendChild(el("p", "artifact-status error", art.error));
     } else if (art.data?.kind === "markdown") {
@@ -956,15 +995,15 @@
         const frame = el("div", "artifact-img-frame");
         const img = el("img", "artifact-viewer-img");
         img.src = imgSrc;
-        img.alt = art.label || art.name;
+        img.alt = activeVariant?.label || art.label || activeName;
         frame.appendChild(img);
         body.appendChild(frame);
       } else {
-        body.appendChild(el("p", "artifact-status error", `Could not load image preview for ${art.name}.`));
+        body.appendChild(el("p", "artifact-status error", `Could not load image preview for ${activeName}.`));
       }
     } else if (art.data?.kind === "pdf") {
       if (art.rawUrl) {
-        const note = el("p", "artifact-status", `PDF preview ready for ${art.name}. `);
+        const note = el("p", "artifact-status", `PDF preview ready for ${activeName}. `);
         const pdfLink = el("a", "md-link", "Open PDF in browser tab");
         pdfLink.href = art.rawUrl;
         pdfLink.target = "_blank";
@@ -972,7 +1011,7 @@
         note.appendChild(pdfLink);
         body.appendChild(note);
       } else {
-        body.appendChild(el("p", "artifact-status", `Open ${art.name} inside Antigravity to view the PDF.`));
+        body.appendChild(el("p", "artifact-status", `Open ${activeName} inside Antigravity to view the PDF.`));
       }
     } else if (art.data) {
       body.appendChild(el("pre", "artifact-viewer-pre", art.data.content || ""));
@@ -981,9 +1020,70 @@
     container.replaceChildren(header, body);
   }
 
+  function openDossierAtAxis(axisKey = "all", blockingOnly = false) {
+    state.dossier.axisTab = axisKey || "all";
+    state.dossier.blockingOnly = Boolean(blockingOnly);
+    switchView("dossier");
+  }
+
+  async function loadArtifactPreview(targetName) {
+    if (!targetName || !state.artifact) return;
+    const convId = getConversationId(true);
+    try {
+      const res = await apiFetch("/api/artifact", { conversationId: convId, name: targetName, raw: false });
+      if (!res.ok) {
+        const errPayload = await res.json().catch(() => ({}));
+        throw new Error(errPayload.error || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      if (!state.artifact || state.artifact.name !== targetName) return;
+      if (data?.kind === "image") {
+        const rawRes = await apiFetch("/api/artifact", { conversationId: convId, name: targetName, raw: true });
+        if (!rawRes.ok) {
+          throw new Error(`HTTP ${rawRes.status}`);
+        }
+        const blob = await rawRes.blob();
+        if (!state.artifact || state.artifact.name !== targetName) return;
+        state.artifact.objectUrl = URL.createObjectURL(blob);
+      }
+      state.artifact.loading = false;
+      state.artifact.data = data;
+      renderArtifactView();
+    } catch (err) {
+      if (!state.artifact || state.artifact.name !== targetName) return;
+      state.artifact.loading = false;
+      state.artifact.error = `Could not open ${targetName} (${err?.message || "request failed"}).`;
+      renderArtifactView();
+    }
+  }
+
+  async function selectArtifactVariant(index) {
+    const art = state.artifact;
+    const variants = Array.isArray(art?.variants) ? art.variants : [];
+    if (index < 0 || index >= variants.length || index === art.activeVariantIndex) return;
+    const chosen = variants[index];
+    if (!chosen?.name) return;
+    releaseArtifactObjectUrl();
+    art.activeVariantIndex = index;
+    art.name = chosen.name;
+    art.uri = chosen.uri || null;
+    art.rawUrl = isSdkHost() ? null : buildArtifactQuery(chosen.name, true);
+    art.loading = true;
+    art.error = null;
+    art.data = null;
+    renderArtifactView();
+    await loadArtifactPreview(chosen.name);
+  }
+
   async function openArtifact(artifact, triggerEl = null) {
     if (!artifact) return;
-    if (artifact.kind !== "pr" && artifact.uri && typeof window.sidecar?.ui?.toggleAuxPane === "function") {
+    if (artifact.id === "review") {
+      openDossierAtAxis("all", false);
+      return;
+    }
+    const variants = Array.isArray(artifact.variants) ? artifact.variants : [];
+    const hasMultiVariants = variants.length > 1;
+    if (!hasMultiVariants && artifact.kind !== "pr" && artifact.uri && typeof window.sidecar?.ui?.toggleAuxPane === "function") {
       try {
         await window.sidecar.ui.toggleAuxPane({ tabType: "fileView", uri: artifact.uri });
         return;
@@ -998,15 +1098,18 @@
       showToast(`${artifact.label || artifact.name} has no PR URL yet`);
       return;
     }
-    if (!artifact.name) return;
+    const initial = hasMultiVariants ? variants[0] : artifact;
+    const initialName = initial?.name || artifact.name;
+    if (!initialName) return;
     releaseArtifactObjectUrl();
     state.artifactReturnEl = triggerEl || document.activeElement;
-    const convId = getConversationId(true);
-    const rawUrl = isSdkHost() ? null : buildArtifactQuery(artifact.name, true);
+    const rawUrl = isSdkHost() ? null : buildArtifactQuery(initialName, true);
     state.artifact = {
-      label: artifact.label || artifact.name,
-      name: artifact.name,
-      uri: artifact.uri || null,
+      label: artifact.label || initialName,
+      name: initialName,
+      uri: initial?.uri || artifact.uri || null,
+      variants,
+      activeVariantIndex: 0,
       loading: true,
       error: null,
       data: null,
@@ -1014,32 +1117,7 @@
       objectUrl: null,
     };
     switchView("artifact");
-    try {
-      const res = await apiFetch("/api/artifact", { conversationId: convId, name: artifact.name, raw: false });
-      if (!res.ok) {
-        const errPayload = await res.json().catch(() => ({}));
-        throw new Error(errPayload.error || `HTTP ${res.status}`);
-      }
-      const data = await res.json();
-      if (!state.artifact || state.artifact.name !== artifact.name) return;
-      if (data?.kind === "image") {
-        const rawRes = await apiFetch("/api/artifact", { conversationId: convId, name: artifact.name, raw: true });
-        if (!rawRes.ok) {
-          throw new Error(`HTTP ${rawRes.status}`);
-        }
-        const blob = await rawRes.blob();
-        if (!state.artifact || state.artifact.name !== artifact.name) return;
-        state.artifact.objectUrl = URL.createObjectURL(blob);
-      }
-      state.artifact.loading = false;
-      state.artifact.data = data;
-      renderArtifactView();
-    } catch (err) {
-      if (!state.artifact || state.artifact.name !== artifact.name) return;
-      state.artifact.loading = false;
-      state.artifact.error = `Could not open ${artifact.name} (${err?.message || "request failed"}).`;
-      renderArtifactView();
-    }
+    await loadArtifactPreview(initialName);
   }
 
   async function openTaskLog(job, triggerEl = null) {
@@ -2197,6 +2275,46 @@
       detail.appendChild(aRow);
     }
     detail.appendChild(el("p", "detail-text", stage.detail));
+    if (stage.id === "build" && stage.remediationBanner) {
+      const remBtn = el("button", "stage-remediation-btn");
+      remBtn.type = "button";
+      remBtn.dataset.testid = "build-remediation-btn";
+      remBtn.appendChild(el("span", "dossier-badge err", "Stage 5"));
+      remBtn.appendChild(el("span", "", `${stage.remediationBanner.label} · View Findings`));
+      remBtn.appendChild(svgIcon("chevron", 10));
+      remBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openDossierAtAxis("all", true);
+      });
+      detail.appendChild(remBtn);
+    }
+    if (stage.id === "review" && stage.reviewSummary) {
+      const strip = el("div", "stage-review-strip");
+      strip.dataset.testid = "review-stage-summary";
+      for (const ax of stage.reviewSummary.axes || []) {
+        if (!ax.attached) continue;
+        const chip = el("button", `stage-review-chip ${dossierToneClass(ax.tone)}`.trim());
+        chip.type = "button";
+        chip.dataset.axis = ax.key;
+        const countPart = ax.blockingCount > 0 ? ` · ${ax.blockingCount}` : ax.totalCount > 0 ? ` · ${ax.totalCount}` : "";
+        chip.textContent = `${ax.label}: ${ax.status}${countPart}${ax.stale ? " (stale)" : ""}`;
+        chip.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openDossierAtAxis(ax.key, false);
+        });
+        strip.appendChild(chip);
+      }
+      const openBtn = el("button", "stage-review-open-btn", "Review Findings");
+      openBtn.type = "button";
+      openBtn.dataset.testid = "open-review-findings-btn";
+      openBtn.appendChild(svgIcon("chevron", 10));
+      openBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        openDossierAtAxis("all", false);
+      });
+      strip.appendChild(openBtn);
+      detail.appendChild(strip);
+    }
     if (stage.id === "review" && stage.status === "pending") {
       const buildStage = (snap.stages || []).find((s) => s.id === "build");
       if (buildStage?.status === "active" || buildStage?.status === "stale") {
@@ -3339,9 +3457,7 @@
       instruction = snap.nextAction?.instruction || "Review the PR dossier, then open or merge the PR.";
       cmdLabel = snap.nextAction?.command || "/astack-mode open the pr";
       cmdPrompt = snap.nextAction?.prompt || "/astack-mode open the pr";
-      secondaryAction = review.artifact
-        ? { type: "artifact", label: "Open Dossier", artifact: review.artifact }
-        : { type: "view", label: "Open Dossier", view: "dossier" };
+      secondaryAction = { type: "view", label: "Open Dossier", view: "dossier" };
     } else if (snap.nextAction) {
       guided = true;
       tone = "is-idle";
@@ -4187,57 +4303,272 @@
       intentSec.append(intentLeft, rbWrap);
       body.appendChild(intentSec);
 
-      const axisGrid = el("section", "dossier-axis-grid");
+      const ver = vm.verifier || {};
+      const crit = vm.critic || {};
+      const secAx = vm.security || {};
+      const proveAx = vm.proveTest || {};
+      const rSum = vm.reviewSummary || {
+        attachedAxesCount: [ver.attached, crit.attached, secAx.attached].filter(Boolean).length,
+        blockingCount: (ver.counts?.important ?? 0) + (crit.position === "oppose" ? 1 : 0) + (secAx.importantCount ?? 0),
+        totalCount: (ver.counts?.all ?? 0) + (crit.smells?.length ?? 0) + (secAx.counts?.all ?? 0),
+        axes: {
+          verifier: {
+            key: "verifier",
+            label: "Verifier",
+            attached: Boolean(ver.attached),
+            status: ver.attached ? ver.verdict || "PENDING" : "NOT RUN",
+            tone: ver.attached ? ver.verdictTone : "neutral",
+            stale: Boolean(ver.stale),
+            blockingCount: ver.counts?.important ?? 0,
+            totalCount: ver.counts?.all ?? 0,
+            summary: ver.attached ? `${ver.counts?.important ?? 0} important · ${ver.counts?.nit ?? 0} nit` : "Not run yet",
+          },
+          critic: {
+            key: "critic",
+            label: "Critique",
+            attached: Boolean(crit.attached),
+            status: crit.attached ? crit.position || "PENDING" : "NOT RUN",
+            tone: crit.attached ? crit.tone : "neutral",
+            stale: Boolean(crit.stale),
+            blockingCount: crit.position === "oppose" ? Math.max(1, crit.smells?.length ?? 0) : 0,
+            totalCount: crit.smells?.length ?? 0,
+            summary: crit.strongestObjection || "Adversarial design audit",
+          },
+          security: {
+            key: "security",
+            label: "Security",
+            attached: Boolean(secAx.attached),
+            status: secAx.attached ? secAx.verdict || "PENDING" : "OPTIONAL",
+            tone: secAx.attached ? secAx.tone : "neutral",
+            stale: Boolean(secAx.stale),
+            blockingCount: secAx.importantCount ?? 0,
+            totalCount: secAx.counts?.all ?? 0,
+            summary: secAx.summary || "Conditional trust audit",
+          },
+        },
+        items: [],
+      };
+
+      const wbSec = el("section", "dossier-section");
+      wbSec.dataset.testid = "dossier-review-workbench";
+      const wbHead = el("div", "dossier-section-head");
+      wbHead.appendChild(el("h2", "dossier-section-title", "Review Findings"));
+      const totalLabel = rSum.blockingCount > 0
+        ? `${rSum.blockingCount} blocking · ${rSum.totalCount} total`
+        : `${rSum.totalCount} item${rSum.totalCount === 1 ? "" : "s"} · 0 blocking`;
+      wbHead.appendChild(el("span", `dossier-badge ${rSum.blockingCount > 0 ? "err" : "done"}`, totalLabel));
+      wbSec.appendChild(wbHead);
+
+      const axisGrid = el("div", "dossier-axis-grid");
       axisGrid.dataset.testid = "dossier-multi-axis-strip";
       axisGrid.setAttribute("aria-label", "Multi-Axis Review Strip");
-      const verAx = vm.verifier || {};
-      const proveAx = vm.proveTest || {};
-      const critAx = vm.critic || {};
-      const secAx = vm.security || {};
-      const axes = [
-        {
-          label: "Verifier",
-          status: verAx.attached ? (verAx.verdict || "PENDING") : "PENDING",
-          cls: verAx.attached ? dossierToneClass(verAx.verdictTone) : "",
-          sub: verAx.attached
-            ? `${verAx.counts?.important ?? 0} important · ${verAx.counts?.nit ?? 0} nit${verAx.stale ? " (stale)" : ""}`
-            : "Not run yet",
-        },
-        {
-          label: "Prove-Test",
-          status: proveAx.attached ? (proveAx.status || "PENDING") : "NOT RUN",
-          cls: proveAx.attached ? dossierToneClass(proveAx.tone) : "",
-          sub: proveAx.attached
-            ? `${proveAx.implCount ?? 0} impl / ${proveAx.testCount ?? 0} test${proveAx.stale ? " (stale)" : ""}`
-            : "Worktree revert check",
-        },
-        {
-          label: "Critic",
-          status: critAx.attached ? (critAx.position || "PENDING") : "NOT RUN",
-          cls: critAx.attached ? dossierToneClass(critAx.tone) : "",
-          sub: critAx.attached
-            ? `Cost ${critAx.maintainabilityCost || "n/a"} · stranger ${critAx.wouldStrangerUnderstand ? "yes" : "no"}`
-            : "Adversarial design audit",
-        },
-        {
-          label: "Security",
-          status: secAx.attached ? (secAx.verdict || "PENDING") : "OPTIONAL",
-          cls: secAx.attached ? dossierToneClass(secAx.tone) : "",
-          sub: secAx.attached
-            ? `${secAx.importantCount ?? 0} important${secAx.stale ? " (stale)" : ""}`
-            : "Conditional trust audit",
-        },
-      ];
-      for (const ax of axes) {
-        const card = el("div", `dossier-axis-card ${ax.cls}`.trim());
+      for (const axisKey of ["verifier", "critic", "security"]) {
+        const ax = rSum.axes?.[axisKey] || {};
+        const toneCls = ax.attached ? dossierToneClass(ax.tone) : "";
+        const card = el("button", `dossier-axis-card ${toneCls}${slot.axisTab === axisKey ? " is-selected" : ""}`.trim());
+        card.type = "button";
+        card.dataset.axis = axisKey;
+        card.setAttribute("aria-pressed", String(slot.axisTab === axisKey));
         const head = el("div", "dossier-axis-head");
-        head.appendChild(el("span", "dossier-axis-label", ax.label));
-        head.appendChild(el("span", `dossier-badge ${ax.cls}`.trim(), ax.status));
+        head.appendChild(el("span", "dossier-axis-label", ax.label || axisKey));
+        head.appendChild(el("span", `dossier-badge ${toneCls}`.trim(), ax.status || "NOT RUN"));
         card.appendChild(head);
-        card.appendChild(el("div", "dossier-axis-sub", ax.sub));
+        const subText = ax.attached
+          ? `${ax.blockingCount ?? 0} blocking · ${ax.totalCount ?? 0} total${ax.stale ? " (stale)" : ""}`
+          : ax.summary || "Not run yet";
+        card.appendChild(el("div", "dossier-axis-sub", subText));
+        card.addEventListener("click", () => {
+          slot.axisTab = slot.axisTab === axisKey ? "all" : axisKey;
+          renderDossierView();
+        });
         axisGrid.appendChild(card);
       }
-      body.appendChild(axisGrid);
+      wbSec.appendChild(axisGrid);
+
+      for (const [label, isStale, commitSha, cmd] of [
+        ["findings.json", ver.stale, ver.verifiedHead, "/pre-pr"],
+        ["critique.json", crit.stale, crit.headSha, "design-critic"],
+        ["security-findings.json", secAx.stale, secAx.headSha, "security-auditor"],
+      ]) {
+        if (isStale) {
+          wbSec.appendChild(
+            el(
+              "div",
+              "dossier-stale-alert",
+              `Stale ${label}: audited ${commitSha || "an older commit"}, current HEAD is ${vm.header.shortHead}. Re-run ${cmd}.`,
+            ),
+          );
+        }
+      }
+
+      const itemsList = Array.isArray(rSum.items) ? rSum.items : [];
+      const tabBar = el("div", "dossier-workbench-bar");
+      const tabs = el("div", "guide-example-chips");
+      tabs.setAttribute("role", "tablist");
+      tabs.setAttribute("aria-label", "Filter review items by axis");
+      const axisCounts = {
+        all: itemsList.length,
+        verifier: itemsList.filter((i) => i.axis === "verifier").length,
+        critic: itemsList.filter((i) => i.axis === "critic").length,
+        security: itemsList.filter((i) => i.axis === "security").length,
+      };
+      for (const [tabKey, tabLabel] of [
+        ["all", "All"],
+        ["verifier", "Verifier"],
+        ["critic", "Critique"],
+        ["security", "Security"],
+      ]) {
+        const btn = el("button", "pick-chip", `${tabLabel} (${axisCounts[tabKey]})`);
+        btn.type = "button";
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", String(slot.axisTab === tabKey));
+        btn.setAttribute("aria-pressed", String(slot.axisTab === tabKey));
+        btn.addEventListener("click", () => {
+          slot.axisTab = tabKey;
+          renderDossierView();
+        });
+        tabs.appendChild(btn);
+      }
+      const blkBtn = el("button", "pick-chip", `Blocking only (${rSum.blockingCount})`);
+      blkBtn.type = "button";
+      blkBtn.dataset.testid = "dossier-blocking-toggle";
+      blkBtn.setAttribute("aria-pressed", String(Boolean(slot.blockingOnly)));
+      blkBtn.addEventListener("click", () => {
+        slot.blockingOnly = !slot.blockingOnly;
+        renderDossierView();
+      });
+      tabBar.append(tabs, blkBtn);
+      wbSec.appendChild(tabBar);
+
+      if (crit.attached && (slot.axisTab === "all" || slot.axisTab === "critic")) {
+        const critBox = el("div", "dossier-critic-summary");
+        const critMeta = el("div", "dossier-pill-strip");
+        critMeta.appendChild(el("span", `dossier-badge ${dossierToneClass(crit.tone)}`.trim(), `Position: ${crit.position || "concerns"}`));
+        if (crit.maintainabilityCost) {
+          critMeta.appendChild(el("span", "dossier-badge", `Maintainability: ${crit.maintainabilityCost}`));
+        }
+        if (typeof crit.wouldStrangerUnderstand === "boolean") {
+          critMeta.appendChild(el("span", `dossier-badge ${crit.wouldStrangerUnderstand ? "done" : "warn"}`, `Stranger clarity: ${crit.wouldStrangerUnderstand ? "yes" : "no"}`));
+        }
+        critBox.appendChild(critMeta);
+        if (crit.strongestObjection) {
+          const p = el("p", "dossier-banner-line");
+          p.append(el("strong", "", "Strongest objection: "), document.createTextNode(crit.strongestObjection));
+          critBox.appendChild(p);
+        }
+        if (crit.simplerAlternative) {
+          const p = el("p", "dossier-banner-line");
+          p.append(el("strong", "", "Simpler alternative: "), document.createTextNode(crit.simplerAlternative));
+          critBox.appendChild(p);
+        }
+        if (Array.isArray(crit.assumptionsIntroduced) && crit.assumptionsIntroduced.length > 0) {
+          const det = el("details", "dossier-item-details");
+          det.appendChild(el("summary", "dossier-item-details-sum", `Assumptions introduced (${crit.assumptionsIntroduced.length})`));
+          const ul = el("ul", "dossier-dropped-list");
+          for (const a of crit.assumptionsIntroduced) ul.appendChild(el("li", "", a));
+          det.appendChild(ul);
+          critBox.appendChild(det);
+        }
+        wbSec.appendChild(critBox);
+      }
+
+      const visibleItems = itemsList.filter((item) => {
+        if (slot.axisTab !== "all" && item.axis !== slot.axisTab) return false;
+        if (slot.blockingOnly && !item.blocking) return false;
+        return true;
+      });
+      if (rSum.attachedAxesCount === 0) {
+        wbSec.appendChild(el("p", "audit-empty", "No review reports attached yet. Run /pre-pr to audit HEAD."));
+      } else if (visibleItems.length === 0) {
+        wbSec.appendChild(el("p", "audit-empty", "No matching items in this view."));
+      } else {
+        for (const item of visibleItems) {
+          const card = el("div", "dossier-finding-card");
+          const fh = el("div", "dossier-finding-head");
+          const meta = el("div", "dossier-finding-meta");
+          meta.appendChild(el("span", "dossier-badge", item.axisLabel || item.axis));
+          meta.appendChild(el("span", `dossier-badge ${item.blocking ? "err" : "warn"}`, item.severity));
+          meta.appendChild(el("span", "", `${item.id} · ${item.category}`));
+          fh.appendChild(meta);
+          if (item.ruleRef) fh.appendChild(el("span", "dossier-section-sub", item.ruleRef));
+          card.appendChild(fh);
+          card.appendChild(el("div", "dossier-item-title", item.title));
+          if (item.detail) card.appendChild(el("div", "audit-detail", item.detail));
+          if (item.uri || item.file) card.appendChild(makeDossierFileBtn(item.file, item.line, item.uri));
+          if (item.evidence || item.suggestedFix) {
+            const det = el("details", "dossier-item-details");
+            det.appendChild(el("summary", "dossier-item-details-sum", "Evidence & fix"));
+            if (item.evidence) det.appendChild(el("div", "dossier-section-sub", `Evidence: ${item.evidence}`));
+            if (item.suggestedFix) det.appendChild(el("div", "audit-detail", `Suggested fix: ${item.suggestedFix}`));
+            card.appendChild(det);
+          }
+          wbSec.appendChild(card);
+        }
+      }
+
+      if (ver.attached) {
+        const compStrip = el("div", "dossier-pill-strip");
+        const vCount = (ver.reviewMdViolations || []).length;
+        compStrip.appendChild(
+          el(
+            "span",
+            `dossier-badge ${vCount > 0 ? "err" : "done"}`,
+            vCount > 0 ? `Base REVIEW.md: ${vCount} violation(s)` : "Base REVIEW.md: checked, 0 violations",
+          ),
+        );
+        wbSec.appendChild(compStrip);
+      }
+
+      if (Array.isArray(ver.dropped) && ver.dropped.length > 0 && (slot.axisTab === "all" || slot.axisTab === "verifier")) {
+        const det = el("details", "dossier-cluster");
+        const sum = el("summary", "dossier-cluster-sum");
+        sum.appendChild(
+          el("span", "", `Checked & ruled out (${ver.dropped.length} dropped ${ver.dropped.length === 1 ? "claim" : "claims"})`),
+        );
+        sum.appendChild(el("span", "dossier-section-sub", "Expand"));
+        det.appendChild(sum);
+        const list = el("ul", "dossier-dropped-list");
+        for (const d of ver.dropped) {
+          const li = el("li");
+          li.append(el("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
+          list.appendChild(li);
+        }
+        det.appendChild(list);
+        wbSec.appendChild(det);
+      }
+      if (proveAx.attached || vm.backPressure?.queueFull) {
+        const metaRow = el("div", "dossier-pill-strip");
+        if (proveAx.attached) {
+          const pTone = dossierToneClass(proveAx.tone);
+          metaRow.appendChild(
+            el(
+              "span",
+              `dossier-badge ${pTone}`.trim(),
+              `Prove-Test: ${proveAx.status || "PENDING"}${proveAx.stale ? " (stale)" : ""}`,
+            ),
+          );
+        }
+        if (vm.backPressure?.queueFull) {
+          metaRow.appendChild(
+            el(
+              "span",
+              "dossier-badge err",
+              `Review queue full (${vm.backPressure.pendingHumanReviews}/${vm.backPressure.maxPendingHumanReviews})`,
+            ),
+          );
+        }
+        wbSec.appendChild(metaRow);
+      }
+      if (proveAx.stale) {
+        wbSec.appendChild(
+          el(
+            "div",
+            "dossier-stale-alert",
+            `Stale prove-test: verified ${proveAx.headSha || "an older commit"}, current HEAD is ${vm.header.shortHead}.`,
+          ),
+        );
+      }
+      body.appendChild(wbSec);
 
       const sigSec = el("section", "dossier-section");
       const sigHead = el("div", "dossier-section-head");
@@ -4351,182 +4682,6 @@
       }
       body.appendChild(clSec);
 
-      const ver = vm.verifier;
-      const fSec = el("section", "dossier-section");
-      const fHead = el("div", "dossier-section-head");
-      fHead.appendChild(el("h2", "dossier-section-title", "Independent PR Verifier"));
-      if (ver.verdict) {
-        fHead.appendChild(el("span", `dossier-badge ${dossierToneClass(ver.verdictTone)}`.trim(), ver.verdict));
-      }
-      fSec.appendChild(fHead);
-
-      if (!ver.attached) {
-        fSec.appendChild(el("p", "audit-empty", "No findings.json attached yet. Run /pre-pr to audit HEAD."));
-      } else {
-        if (ver.stale) {
-          fSec.appendChild(
-            el(
-              "div",
-              "dossier-stale-alert",
-              `Stale report: verified ${ver.verifiedHead || "an older commit"}, current HEAD is ${vm.header.shortHead}. Re-run /pre-pr.`,
-            ),
-          );
-        }
-        if (ver.summary) {
-          fSec.appendChild(el("p", "dossier-banner-line", ver.summary));
-        }
-        const compStrip = el("div", "dossier-pill-strip");
-        const vCount = ver.reviewMdViolations.length;
-        compStrip.appendChild(
-          el(
-            "span",
-            `dossier-badge ${vCount > 0 ? "err" : "done"}`,
-            vCount > 0 ? `Base REVIEW.md: ${vCount} violation(s)` : "Base REVIEW.md: checked, 0 violations",
-          ),
-        );
-        if (ver.counts.all === 0) {
-          compStrip.appendChild(el("span", "dossier-badge", "0 important · 0 nit · 0 pre-existing"));
-        }
-        fSec.appendChild(compStrip);
-
-        if (ver.counts.all > 0) {
-          const tabs = el("div", "guide-example-chips");
-          tabs.setAttribute("role", "group");
-          tabs.setAttribute("aria-label", "Filter findings by severity");
-          for (const sev of ["all", "important", "nit", "pre_existing"]) {
-            const cnt = ver.counts[sev] ?? 0;
-            const tab = el("button", "pick-chip", `${sev} (${cnt})`);
-            tab.type = "button";
-            tab.setAttribute("aria-pressed", String(slot.severity === sev));
-            tab.addEventListener("click", () => {
-              slot.severity = sev;
-              renderDossierView();
-            });
-            tabs.appendChild(tab);
-          }
-          fSec.appendChild(tabs);
-
-          const visible = slot.severity === "all" ? ver.findings : ver.findings.filter((f) => f.severity === slot.severity);
-          if (visible.length === 0) {
-            fSec.appendChild(el("p", "audit-empty", "No matching findings in this category."));
-          } else {
-            for (const item of visible) {
-              const card = el("div", "dossier-finding-card");
-              const fh = el("div", "dossier-finding-head");
-              const meta = el("div", "dossier-finding-meta");
-              meta.appendChild(el("span", `dossier-badge ${item.severity === "important" ? "err" : "warn"}`, item.severity));
-              meta.appendChild(el("span", "", `${item.id} · ${item.category}`));
-              fh.appendChild(meta);
-              if (item.ruleRef) fh.appendChild(el("span", "dossier-section-sub", item.ruleRef));
-              card.appendChild(fh);
-              card.appendChild(el("div", "audit-detail", item.claim));
-              if (item.evidence) card.appendChild(el("div", "dossier-section-sub", `Evidence: ${item.evidence}`));
-              if (item.suggestedFix) card.appendChild(el("div", "audit-detail", `Suggested fix: ${item.suggestedFix}`));
-              if (item.uri || item.file) card.appendChild(makeDossierFileBtn(item.file, item.line, item.uri));
-              fSec.appendChild(card);
-            }
-          }
-        }
-
-        if (ver.dropped.length > 0) {
-          const det = el("details", "dossier-cluster");
-          const sum = el("summary", "dossier-cluster-sum");
-          sum.appendChild(
-            el("span", "", `Checked & ruled out (${ver.dropped.length} dropped ${ver.dropped.length === 1 ? "claim" : "claims"})`),
-          );
-          sum.appendChild(el("span", "dossier-section-sub", "Expand"));
-          det.appendChild(sum);
-          const list = el("ul", "dossier-dropped-list");
-          for (const d of ver.dropped) {
-            const li = el("li");
-            li.append(el("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
-            list.appendChild(li);
-          }
-          det.appendChild(list);
-          fSec.appendChild(det);
-        }
-      }
-      body.appendChild(fSec);
-
-      if (critAx.attached) {
-        const cSec = el("section", "dossier-section");
-        const cHead = el("div", "dossier-section-head");
-        cHead.appendChild(el("h2", "dossier-section-title", "Adversarial Design Critic"));
-        cHead.appendChild(el("span", `dossier-badge ${dossierToneClass(critAx.tone)}`.trim(), critAx.position || "concerns"));
-        cSec.appendChild(cHead);
-        if (critAx.stale) {
-          cSec.appendChild(
-            el(
-              "div",
-              "dossier-stale-alert",
-              `Stale critique: audited ${critAx.headSha || "an older commit"}, current HEAD is ${hdr.shortHead}. Re-run design-critic.`,
-            ),
-          );
-        }
-        if (critAx.strongestObjection) {
-          const objLine = el("p", "dossier-banner-line");
-          objLine.append(el("strong", "", "Strongest objection: "), document.createTextNode(critAx.strongestObjection));
-          cSec.appendChild(objLine);
-        }
-        if (critAx.simplerAlternative) {
-          const altLine = el("p", "dossier-banner-line");
-          altLine.append(el("strong", "", "Simpler alternative: "), document.createTextNode(critAx.simplerAlternative));
-          cSec.appendChild(altLine);
-        }
-        if (Array.isArray(critAx.assumptionsIntroduced) && critAx.assumptionsIntroduced.length > 0) {
-          const aLine = el("p", "dossier-section-sub", `Assumptions: ${critAx.assumptionsIntroduced.join("; ")}`);
-          cSec.appendChild(aLine);
-        }
-        if (Array.isArray(critAx.smells) && critAx.smells.length > 0) {
-          for (const sm of critAx.smells) {
-            const card = el("div", "dossier-finding-card");
-            const fh = el("div", "dossier-finding-head");
-            fh.appendChild(el("span", "dossier-finding-meta", sm.kind));
-            fh.appendChild(el("span", "dossier-section-sub", sm.line ? `${sm.file}:${sm.line}` : sm.file));
-            card.append(fh, el("div", "audit-detail", sm.detail));
-            cSec.appendChild(card);
-          }
-        }
-        body.appendChild(cSec);
-      }
-
-      if (secAx.attached) {
-        const sSec = el("section", "dossier-section");
-        const sHead = el("div", "dossier-section-head");
-        sHead.appendChild(el("h2", "dossier-section-title", "Security Auditor"));
-        sHead.appendChild(el("span", `dossier-badge ${dossierToneClass(secAx.tone)}`.trim(), secAx.verdict || "PASS"));
-        sSec.appendChild(sHead);
-        if (secAx.stale) {
-          sSec.appendChild(
-            el(
-              "div",
-              "dossier-stale-alert",
-              `Stale security report: audited ${secAx.headSha || "an older commit"}, current HEAD is ${hdr.shortHead}. Re-run security-auditor.`,
-            ),
-          );
-        }
-        if (secAx.summary) {
-          sSec.appendChild(el("p", "dossier-banner-line", secAx.summary));
-        }
-        const secList = Array.isArray(secAx.findings) ? secAx.findings : [];
-        if (secList.length === 0) {
-          sSec.appendChild(el("p", "audit-empty", "0 security findings reported."));
-        } else {
-          for (const item of secList) {
-            const card = el("div", "dossier-finding-card");
-            const fh = el("div", "dossier-finding-head");
-            const meta = el("div", "dossier-finding-meta");
-            meta.appendChild(el("span", `dossier-badge ${item.severity === "important" ? "err" : "warn"}`, item.severity));
-            meta.appendChild(el("span", "", `${item.id} · ${item.category}`));
-            fh.appendChild(meta);
-            card.append(fh, el("div", "audit-detail", item.claim));
-            if (item.uri || item.file) card.appendChild(makeDossierFileBtn(item.file, item.line, item.uri));
-            sSec.appendChild(card);
-          }
-        }
-        body.appendChild(sSec);
-      }
-
       const acts = el("div", "dossier-actions");
       if (vm.actions.canOpenPrReview && vm.actions.prReviewUri) {
         const openBtn = el("button", "subcmd-pill is-sans", "Open pr-review.md");
@@ -4538,7 +4693,7 @@
       if (vm.actions.canFixImportant) {
         acts.appendChild(
           buildCopyActionPill(
-            `Fix ${ver.counts.important} important`,
+            `Fix ${ver.counts?.important ?? 0} important`,
             "/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.",
           ),
         );

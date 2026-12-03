@@ -131,6 +131,21 @@ export const BASE_THEME_CSS = `
   .cluster-sub { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 3px; }
   .cluster-sub:first-child { margin-top: 6px; padding-top: 0; border-top: 0; }
   .cluster-sub-title { font-size: 11.5px; font-weight: 600; color: var(--fg-muted); }
+  .axis-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+  @media (max-width: 520px) { .axis-grid { grid-template-columns: minmax(0, 1fr); } }
+  .axis-card { appearance: none; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); text-align: left; cursor: pointer; min-width: 0; font: inherit; }
+  .axis-card:hover { border-color: var(--accent); }
+  .axis-card.active { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .axis-card.err { border-color: color-mix(in srgb, var(--err) 38%, transparent); }
+  .axis-card.warn { border-color: color-mix(in srgb, var(--warn) 38%, transparent); }
+  .axis-card.ok { border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+  .axis-head { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+  .axis-label { font-size: 12px; font-weight: 600; color: var(--fg); }
+  .axis-sub { font-size: 11px; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .workbench-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+  .critic-summary { border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+  .item-title { font-size: 12.5px; font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
+  .item-details { margin-top: 4px; padding: 4px 8px; font-size: 11.5px; }
 `;
 
 export function domEl(tag, cls = "", text = null) {
