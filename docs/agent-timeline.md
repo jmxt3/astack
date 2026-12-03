@@ -4,7 +4,7 @@ This guide shows an AI agent how to operate **AStack** (`astack`, sometimes call
 
 ## How AStack works for an AI agent
 
-AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0) backed by markdown skills, playbooks, custom agents, and Node 22+ scripts. It ships `69` skills (`18` auto-invocable workflow skills plus `51` manual-only skills made up of `24` `principle-*` skills and `27` explicit entrypoints listed in [`scripts/catalog.json`](../scripts/catalog.json)), `26` playbooks under `skills/astack-mode/playbooks/`, `6` custom agents ([`astack-engineer`](../agents/astack-engineer.md), [`astack-agent`](../agents/astack-agent.md), [`comment-sicko`](../agents/comment-sicko.md), [`pr-verifier`](../agents/pr-verifier.md), [`design-critic`](../agents/design-critic.md), and [`security-auditor`](../agents/security-auditor.md)), `1` conditional rule ([`rules/astack-orchestration.md`](../rules/astack-orchestration.md)), `10` lifecycle hooks (`3` passive observe-only plus `astack-verify-reminder --dirty-only` enabled by default and `6` opt-in blocking gates in [`hooks.json`](../hooks.json)), `1` local MCP server (`astack_trust`), `1` optional Timeline sidecar (`sidecars/astack_timeline/`), and `21` bundled CLI scripts.
+AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0) backed by markdown skills, playbooks, custom agents, and Node 22+ scripts. It ships `70` skills (`19` auto-invocable workflow skills plus `51` manual-only skills made up of `24` `principle-*` skills and `27` explicit entrypoints listed in [`scripts/catalog.json`](../scripts/catalog.json)), `26` playbooks under `skills/astack-mode/playbooks/`, `6` custom agents ([`astack-engineer`](../agents/astack-engineer.md), [`astack-agent`](../agents/astack-agent.md), [`comment-sicko`](../agents/comment-sicko.md), [`pr-verifier`](../agents/pr-verifier.md), [`design-critic`](../agents/design-critic.md), and [`security-auditor`](../agents/security-auditor.md)), `1` conditional rule ([`rules/astack-orchestration.md`](../rules/astack-orchestration.md)), `10` lifecycle hooks (`3` passive observe-only plus `astack-verify-reminder --dirty-only` enabled by default and `6` opt-in blocking gates in [`hooks.json`](../hooks.json)), `1` local MCP server (`astack_trust`), `1` optional Timeline sidecar (`sidecars/astack_timeline/`), and `22` bundled CLI scripts.
 
 Follow five core rules on every run:
 
@@ -84,7 +84,8 @@ Scan this chronological table to see every main AStack command, native Antigravi
 | 36 | Stage 6 | `/deslop` | Strip single-caller wrappers, dead shims, and bloat, then re-verify | [Deslop](#deslop) |
 | 37 | Stage 6 | `/no-comments` (`comment-sicko`) | Delete narrating comments and flag `MUST KILL` workarounds | [No Comments](#no-comments-comment-sicko) |
 | 38 | Stage 6 | `/unslop` and `/technical-writing` | Remove AI tells and enforce 4-layer technical writing rules | [Unslop and Technical Writing](#unslop-and-technical-writing) |
-| 39 | Stage 6 | `/interrogate` | Run adversarial branch review keeping only live-reproduced bugs | [Interrogate](#interrogate) |
+| 39 | Stage 6 | `/review-pr` (`route-pr-review.mjs`) | Auto-route colleague PR reviews by count, stack, and diff facts | [Review PR](#review-pr-route-pr-reviewmjs) |
+| 40 | Stage 6 | `/interrogate` | Run adversarial branch review keeping only live-reproduced bugs | [Interrogate](#interrogate) |
 | 40 | Stage 6 | `/blast-radius` | Prove downstream caller, wire, and DB safety with live code | [Blast Radius](#blast-radius) |
 | 41 | Stage 6 | `/security-audit` (`security-audit.md`) and `/audit-architecture` (`arch-audit.mjs`) | Run PR-diff security guidance, 6-phase audits, and module boundary scans | [Security & Architecture Audit](#security-audit-security-auditmd) |
 | 42 | Stage 7 | `/browser` and `/control-ui` | Boot isolated UI servers, drive user flows, and verify state | [Browser and Control UI](#browser-and-control-ui) |
@@ -114,7 +115,7 @@ Read the worked tutorials below whenever you need concrete command transcripts, 
 | [Tutorial 3. Run new features from rough idea to verified code](./tutorials/03-new-feature-workflows.md) | Direct build of a clear spec, gated plan review with inline comments, interactive ambiguity interview, and boundary design checkpoints | `/astack-mode`, `/plan /astack-mode`, `/plan /grill-me /astack-mode`, `/architect`, `/control-ui`, `/control-cli` |
 | [Tutorial 4. Harden UI, migrations, and security before pushing](./tutorials/04-pre-pr-audits-and-hardening.md) | Pre-PR UI accessibility audits, zero-downtime database migrations, Guidance and Full Audit security checks, and formal state checks | `/design-audit`, `safe-migration`, `/security-audit`, `astack-secret-guard`, `/create-formal-verification-skill` |
 | [Tutorial 5. Open PRs, babysit to green, land safely, and verify releases](./tutorials/05-pr-babysit-and-release.md) | Opening ready PRs, clearing CI and Bugbot threads, bottom-up stack merging, post-deploy smoke checks, and incident closure | `opening-a-pr`, `babysit` (`watch-pr.mjs`), `shipping`, `release-and-postmortem`, `/correct` |
-| [Tutorial 6. Review colleague PRs at scale with proven findings](./tutorials/06-reviewing-prs-at-scale.md) | Skeptical single-PR bug reproduction, downstream breakage proof, mapping an 800-line PR, 4-PR parallel triage, and 10+ or stacked PR audits | `/interrogate`, `/blast-radius`, `/teach`, `/fanout`, `/run-workflow`, `/swarm` |
+| [Tutorial 6. Review colleague PRs at scale with automatic routing](./tutorials/06-reviewing-prs-at-scale.md) | Auto-routed single-PR bug reproduction, downstream breakage proof, any-size parallel queue triage, and stacked PR audits | `/review-pr`, `/interrogate`, `/blast-radius`, `/teach`, `/fanout`, `/run-workflow`, `/swarm` |
 
 Additional reference documents in this repository complement the timeline:
 
@@ -274,7 +275,7 @@ Run these commands whenever entering unfamiliar code, checking why an invariant 
 ### `/teach`
 
 - **Function.** [`/teach`](../skills/teach/SKILL.md) runs `/how` and `/why` in parallel and weaves their findings into plain spoken English, building understanding up step by step with sequential Mermaid diagrams (or marker-on-whiteboard images for spatial concepts). It keeps `/why`'s epistemic hedges intact and avoids wall-of-text summaries.
-- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#understand-a-large-unfamiliar-pr-with-teach) (`PR #223`):
+- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#review-one-pr-automatically-with-review-pr) (`PR #223`):
 
 ```text
 /teach me what PR #223 changes in the dead-letter retry loop and prove whether it fixes the duplicate-delivery root cause.
@@ -328,8 +329,8 @@ For work that crosses module boundaries, introduces a new shared interface, or l
 
 ### `/fanout`
 
-- **Function.** [`/fanout`](../skills/fanout/SKILL.md) runs N independent slices or declared race arms concurrently via `invoke_subagent` without spinning up a full Swarm message board. Before launching workers, the parent frames the shape (`partition`, `race`, or `mixed`), upfront selection rule (`first pass`, `rank all`, or `best-of`), workspace isolation (`inherit` for readers, `share` for disjoint editors, `branch` for races), pinned `git rev-parse HEAD` SHA, and exact measurement method. Workers echo the SHA and observed command outputs, and the parent audits compliance (respawning once on missing proof) before returning one consolidated `PASS` / `ISSUES` / `BLOCKED` report.
-- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#triage-a-morning-batch-of-4-prs-in-parallel-with-fanout):
+- **Function.** [`/fanout`](../skills/fanout/SKILL.md) runs N independent slices or declared race arms concurrently, automatically scaling from `invoke_subagent` (`2–9` items) to `/run-workflow` (`10+` items) and native `/swarm` for dependent work. Before launching workers, the parent frames the shape (`partition`, `race`, or `mixed`), upfront selection rule (`first pass`, `rank all`, or `best-of`), workspace isolation (`inherit` for readers, `share` for disjoint editors, `branch` for races), pinned `git rev-parse HEAD` SHA, and exact measurement method. Workers echo the SHA and observed command outputs, and the parent audits compliance (respawning once on missing proof) before returning one consolidated `PASS` / `ISSUES` / `BLOCKED` report.
+- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#triage-any-pr-queue-automatically-with-review-pr):
 
 ```text
 /fanout review refs/remotes/origin/pr/231, pr/232, pr/235, and pr/238 in isolated branch workspaces. one worker per PR. state intent, run affected tests plus one boundary break script against real code, skip style nitpicks, and return one consolidated report.
@@ -543,10 +544,19 @@ Before committing or opening a PR, run code cleanup, comment pruning, prose tigh
 /technical-writing and /unslop the new docs/agent-timeline.md guide. check Diataxis clarity, active voice, and zero em dashes.
 ```
 
+### `/review-pr` (`route-pr-review.mjs`)
+
+- **Function.** [`/review-pr`](../skills/review-pr/SKILL.md) inspects PR count, `baseRefName -> headRefName` stack chains, diff size, shared-contract edits, and security-sensitive paths via [`route-pr-review.mjs`](../skills/review-pr/scripts/route-pr-review.mjs), then automatically executes `/interrogate` (plus triggered `/teach`, `/blast-radius`, `/security-audit`), `/fanout`, `/run-workflow` (`pr-queue-triage.py`), or `/swarm` read-only.
+- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md):
+
+```text
+/review-pr Triage all open PRs requesting my review and run deep bug checks on any PRs flagged ISSUES.
+```
+
 ### `/interrogate`
 
 - **Function.** [`/interrogate`](../skills/interrogate/SKILL.md) performs skeptical, read-only adversarial code and design review on concrete built diffs or prototypes. It restates the change's intent via `/in-your-own-words`, launches 2 to 3 isolated `Workspace: "branch"` adversaries (across different attack angles or distinct model families via `/swarm` when requested) ordered to break the change against real code, **reruns every reported failure command in the parent workspace**, keeps only reproduced defects that break stated intent, records every rejected claim under `Dropped` with reasons, cleans up temporary branch workspaces, and applies zero edits itself.
-- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#prove-real-bugs-and-drop-noise-on-one-pr-with-interrogate) (`PR #214`):
+- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#review-one-pr-automatically-with-review-pr) (`PR #214`):
 
 ```text
 /interrogate this branch against origin/main skeptically. don't change anything. skip nitpicks unless it's an actual bug or regression in behavior.
@@ -555,7 +565,7 @@ Before committing or opening a PR, run code cleanup, comment pruning, prose tigh
 ### `/blast-radius`
 
 - **Function.** [`/blast-radius`](../skills/blast-radius/SKILL.md) finds hidden non-local breakage that symbol grep misses (wire JSON contracts, DB columns, library version internals, microtask and teardown timing, code three hops downstream). It reads the change and PR history (`why` step 2), identifies the **single fact** the change's safety depends on, writes and executes a small script importing and exercising real downstream callers to prove that fact (or marks it `unproven`), and reports `What it does`, `The one fact it's safe because of`, `Risks` (`file:line` + proof), `Cleared`, and `Before you merge`.
-- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#check-hidden-downstream-breakage-with-blast-radius) (`PR #219`):
+- **Practical example.** From [Tutorial 6](./tutorials/06-reviewing-prs-at-scale.md#review-one-pr-automatically-with-review-pr) (`PR #219`):
 
 ```text
 /blast-radius of stripping null keys inside serializeEvent on this branch.
@@ -782,7 +792,7 @@ When `/astack-mode` applies a principle, read its leaf `SKILL.md` first and cite
 - Autonomy & orchestration: [`autonomous-run.md`](../skills/astack-mode/playbooks/autonomous-run.md), [`orchestrate.md`](../skills/astack-mode/playbooks/orchestrate.md), [`autopilot-full.md`](../skills/astack-mode/playbooks/autopilot-full.md), [`autopilot-stack.md`](../skills/astack-mode/playbooks/autopilot-stack.md), [`pause-safely.md`](../skills/astack-mode/playbooks/pause-safely.md)
 - Security, PR delivery & maintenance: [`security-audit.md`](../skills/astack-mode/playbooks/security-audit.md), [`opening-a-pr.md`](../skills/astack-mode/playbooks/opening-a-pr.md), [`babysit.md`](../skills/astack-mode/playbooks/babysit.md), [`shipping.md`](../skills/astack-mode/playbooks/shipping.md), [`release-and-postmortem.md`](../skills/astack-mode/playbooks/release-and-postmortem.md), [`worktree-cleanup.md`](../skills/astack-mode/playbooks/worktree-cleanup.md)
 
-### All 18 bundled Node 22+ CLI entrypoints
+### All 19 bundled Node 22+ CLI entrypoints
 
 Every bundled CLI below supports `-h` / `--help` with exit code `0` and zero module-type warnings:
 
@@ -802,5 +812,6 @@ Every bundled CLI below supports `-h` / `--help` with exit code `0` and zero mod
 14. [`skills/security-audit/scripts/validate-findings.cjs`](../skills/security-audit/scripts/validate-findings.cjs) validates `findings.json` against the security-audit schema.
 15. [`skills/security-audit/scripts/validate-coverage-ledger.cjs`](../skills/security-audit/scripts/validate-coverage-ledger.cjs) validates `coverage-ledger.json` canonical RFC-3986 entries.
 16. [`skills/pre-pr/scripts/pr-dossier.mjs`](../skills/pre-pr/scripts/pr-dossier.mjs) compiles Risk Tier 0-3 blast radius, receipts, and PR proof blocks for `pr-review.md` and GitHub PR bodies.
-17. [`skills/audit-architecture/scripts/arch-audit.mjs`](../skills/audit-architecture/scripts/arch-audit.mjs) enforces `.agents/boundaries.json`, banned patterns, and shallow-module checks.
-18. [`sidecars/astack_timeline/main.mjs`](../sidecars/astack_timeline/main.mjs) serves the read-only AStack Timeline sidecar UI (`sidecar_sdk` or standalone HTTP).
+17. [`skills/review-pr/scripts/route-pr-review.mjs`](../skills/review-pr/scripts/route-pr-review.mjs) inspects PR count, stack links, diff size, shared contracts, and security paths to compute the automatic `/review-pr` route.
+18. [`skills/audit-architecture/scripts/arch-audit.mjs`](../skills/audit-architecture/scripts/arch-audit.mjs) enforces `.agents/boundaries.json`, banned patterns, and shallow-module checks.
+19. [`sidecars/astack_timeline/main.mjs`](../sidecars/astack_timeline/main.mjs) serves the read-only AStack Timeline sidecar UI (`sidecar_sdk` or standalone HTTP).
