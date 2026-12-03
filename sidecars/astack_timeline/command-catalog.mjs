@@ -42,7 +42,7 @@ export function loadCommandCatalog(catalogPath = DEFAULT_CATALOG_PATH) {
     commandDocs,
     stageCatalog,
     delegateGuide: raw.delegateGuide ?? { stages: [], delegateMenu: [] },
-    colleagueReviewGuide: raw.colleagueReviewGuide ?? { intents: [] },
+    colleagueReviewGuide: raw.colleagueReviewGuide ?? { primary: null, autoRoutes: [], manualChecks: [] },
   };
 }
 

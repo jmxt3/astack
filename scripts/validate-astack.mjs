@@ -556,7 +556,42 @@ function checkTimelineCatalog(rootDir, { validSkillNames, nativeCommandSet }, er
     checkSlashText(`delegateMenu.${item.id}`, item.command);
     checkSlashText(`delegateMenu.${item.id}.prompt`, item.prompt);
   }
-  for (const intent of catalog.colleagueReviewGuide?.intents ?? []) {
+  const guide = catalog.colleagueReviewGuide;
+  if (guide?.primary) {
+    if (!commands[guide.primary.command]) {
+      errors.push({
+        file: catalogRel,
+        message: `colleagueReviewGuide.primary references unknown command ${guide.primary.command}`,
+      });
+    }
+    checkSlashText("colleagueReviewGuide.primary", guide.primary.command);
+    checkSlashText("colleagueReviewGuide.primary.prompt", guide.primary.prompt);
+    for (const preset of guide.primary.presets ?? []) {
+      checkSlashText(`colleagueReviewGuide.primary.presets.${preset.id}`, preset.prompt);
+    }
+  }
+  for (const route of guide?.autoRoutes ?? []) {
+    for (const step of route.steps ?? []) {
+      if (!commands[step.command]) {
+        errors.push({
+          file: catalogRel,
+          message: `colleagueReviewGuide.autoRoutes.${route.id} references unknown command ${step.command}`,
+        });
+      }
+      checkSlashText(`colleagueReviewGuide.autoRoutes.${route.id}.${step.command}`, step.command);
+    }
+  }
+  for (const chk of guide?.manualChecks ?? []) {
+    if (!commands[chk.command]) {
+      errors.push({
+        file: catalogRel,
+        message: `colleagueReviewGuide.manualChecks references unknown command ${chk.command}`,
+      });
+    }
+    checkSlashText(`colleagueReviewGuide.manualChecks.${chk.command}`, chk.command);
+    checkSlashText(`colleagueReviewGuide.manualChecks.${chk.command}.prompt`, chk.prompt);
+  }
+  for (const intent of guide?.intents ?? []) {
     for (const step of [...(intent.steps ?? []), ...(intent.moreChecks ?? [])]) {
       if (!commands[step.command]) {
         errors.push({

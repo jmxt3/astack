@@ -223,6 +223,28 @@
       "description": "Compile pr-review.md and run an isolated verifier pass before opening a PR.",
       "docsPath": "skills/pre-pr/SKILL.md"
     },
+    "/review-pr": {
+      "kind": "skill",
+      "invocable": true,
+      "description": "Auto-route colleague PR reviews (1 PR, any-size queue, or PR stack) from observed git and GitHub facts.",
+      "docsPath": "skills/review-pr/SKILL.md"
+    },
+    "route-pr-review.mjs": {
+      "kind": "script",
+      "invocable": false,
+      "backingPath": "skills/review-pr/scripts/route-pr-review.mjs",
+      "invokedBy": "/review-pr",
+      "description": "Inspect PR count, stack links, diff size, shared contracts, and security paths to select the review sequence.",
+      "docsPath": "skills/review-pr/SKILL.md"
+    },
+    "pr-queue-triage.py": {
+      "kind": "script",
+      "invocable": false,
+      "backingPath": "skills/review-pr/scripts/workflows/pr-queue-triage.py",
+      "invokedBy": "/review-pr",
+      "description": "Parallel Python run_workflow pipeline returning one ranked verdict line per PR for 10+ PR queues.",
+      "docsPath": "skills/review-pr/SKILL.md"
+    },
     "pr-dossier.mjs": {
       "kind": "script",
       "invocable": false,
@@ -798,47 +820,48 @@
       {
         "id": "colleague-pr",
         "title": "Review a Colleague's PR",
-        "subtitle": "Audit someone else's open PR",
+        "subtitle": "Auto-routed audit for open PRs",
         "icon": "pr",
         "examples": [
           {
+            "id": "review-pr-auto",
+            "label": "Auto-routed review (default)",
+            "kicker": "Auto-routed · /review-pr",
+            "commands": ["/review-pr"],
+            "prompt": "/review-pr Review this PR branch skeptically and run any needed checks automatically.",
+            "how": "Inspects PR count, stack links, diff size, shared contracts, and security paths to run the exact review sequence automatically.",
+            "ownership": "AStack runs"
+          },
+          {
+            "id": "review-queue-auto",
+            "label": "Any PR queue (auto)",
+            "kicker": "PR queue · /review-pr",
+            "commands": ["/review-pr"],
+            "prompt": "/review-pr Triage all open PRs requesting my review and run deep bug checks on any PRs flagged ISSUES.",
+            "how": "Scales automatically from parallel subagents to a ranked Python pipeline as queue size grows.",
+            "ownership": "AStack runs"
+          },
+          {
+            "id": "review-stack-auto",
+            "label": "PR stack (auto)",
+            "kicker": "PR stack · /review-pr",
+            "commands": ["/review-pr"],
+            "prompt": "/review-pr Review stacked PRs #240, #241, and #242 end-to-end.",
+            "how": "Detects chained branch dependencies automatically and coordinates reviewers plus an independent @verifier.",
+            "ownership": "AStack runs"
+          },
+          {
             "id": "interrogate",
-            "label": "Hunt bugs (default)",
-            "kicker": "Hunt bugs · /interrogate",
+            "label": "Hunt bugs directly",
+            "kicker": "Manual check · /interrogate",
             "commands": ["/interrogate"],
             "prompt": "/interrogate Review this branch skeptically for real bugs and regressions. Keep only live-reproduced findings.",
-            "how": "Challenges assumptions adversarially and filters out style noise.",
-            "ownership": "You start"
-          },
-          {
-            "id": "teach",
-            "label": "Understand large PR",
-            "kicker": "Understand large PR · /teach",
-            "commands": ["/teach"],
-            "prompt": "/teach Explain what this PR changes and whether it preserves prior invariants.",
-            "how": "Combines /how and /why so you understand the change before reviewing line by line.",
-            "ownership": "You start"
-          },
-          {
-            "id": "fanout",
-            "label": "Queue of 2 to 9 PRs",
-            "kicker": "Queue of 2 to 9 PRs · /fanout",
-            "commands": ["/fanout"],
-            "prompt": "/fanout Review PR #231, #232, and #235 in isolated branch workspaces, run affected tests, and return one consolidated report.",
-            "how": "Runs parallel subagent checks without spinning up a swarm board.",
-            "ownership": "You start"
-          },
-          {
-            "id": "swarm-stack",
-            "label": "Stacked PRs",
-            "kicker": "Stacked PRs · /swarm",
-            "commands": ["/swarm"],
-            "prompt": "/swarm Review stacked PRs #240, #241, and #242 with one reviewer per PR in branch workspaces plus an independent @verifier.",
-            "how": "Coordinates reviewers across dependent PRs with independent bug reproduction.",
+            "how": "Runs adversarial live reproduction directly when you want one targeted pass.",
             "ownership": "You start"
           }
         ],
         "commands": [
+          "/review-pr",
           "/interrogate",
           "/teach",
           "/blast-radius",
@@ -1002,93 +1025,133 @@
     ]
   },
   "colleagueReviewGuide": {
-    "intents": [
+    "primary": {
+      "title": "Smart PR Review",
+      "subtitle": "Inspects PR count, stack links, diff size, shared contracts, and security boundaries to run the right sequence automatically.",
+      "badge": "Auto-routed",
+      "icon": "single-falcon",
+      "command": "/review-pr",
+      "prompt": "/review-pr Review this PR branch skeptically and run any needed checks automatically.",
+      "presets": [
+        {
+          "id": "current",
+          "label": "Current PR",
+          "prompt": "/review-pr Review this PR branch skeptically and run any needed checks automatically."
+        },
+        {
+          "id": "queue",
+          "label": "My review queue",
+          "prompt": "/review-pr Triage all open PRs requesting my review and run deep bug checks on any PRs flagged ISSUES."
+        },
+        {
+          "id": "stack",
+          "label": "PR stack",
+          "prompt": "/review-pr Review stacked PRs #240, #241, and #242 end-to-end."
+        }
+      ]
+    },
+    "autoRoutes": [
       {
         "id": "single",
-        "title": "Review one PR",
-        "subtitle": "Default for most daily reviews",
+        "title": "Single PR",
+        "summary": "Runs /interrogate always, adding deeper checks only when diff facts trigger them.",
         "icon": "single-falcon",
-        "defaultOpen": true,
         "steps": [
           {
-            "step": 1,
-            "title": "Understand first",
-            "condition": "Only if large or unfamiliar",
-            "badge": "Optional",
-            "icon": "teach-owl",
-            "command": "/teach",
-            "prompt": "/teach me what PR #123 changes and whether it preserves prior invariants."
-          },
-          {
-            "step": 2,
-            "title": "Hunt real bugs",
-            "condition": "Recommended default",
-            "badge": "Default",
-            "icon": "interrogate-beetle",
             "command": "/interrogate",
-            "prompt": "/interrogate this branch against origin/main skeptically. Don't change anything. Keep only live-reproduced bugs."
+            "label": "Hunt real bugs",
+            "when": "Always",
+            "icon": "interrogate-beetle"
           },
           {
-            "step": 3,
-            "title": "Check downstream impact",
-            "condition": "Only if shared helper, API, or schema",
-            "badge": "Optional",
-            "icon": "blast-volcano",
-            "command": "/blast-radius",
-            "prompt": "/blast-radius Prove downstream callers, wire formats, and persisted state stay safe on this branch."
-          }
-        ],
-        "moreChecks": [
+            "command": "/teach",
+            "label": "Map architecture",
+            "when": "Auto if large diff",
+            "icon": "teach-owl"
+          },
           {
-            "title": "Security check",
-            "condition": "Only if auth, secrets, or untrusted input",
-            "icon": "security-scorpion",
+            "command": "/blast-radius",
+            "label": "Downstream safety",
+            "when": "Auto if shared contract",
+            "icon": "blast-volcano"
+          },
+          {
             "command": "/security-audit",
-            "prompt": "/security-audit Review trust boundaries, input validation, and auth paths touched by this PR."
+            "label": "Boundary audit",
+            "when": "Auto if auth or boundary",
+            "icon": "security-scorpion"
           }
         ]
       },
       {
         "id": "queue",
-        "title": "Triage a queue of PRs",
-        "subtitle": "Multiple independent PRs",
+        "title": "Independent PR Queue",
+        "summary": "Chooses parallel subagents or Python pipeline from PR count, then auto-runs /interrogate on ISSUES.",
         "icon": "queue-fish",
-        "defaultOpen": false,
         "steps": [
           {
-            "title": "2 to 9 PRs",
-            "condition": "Run /interrogate only on PRs flagged ISSUES",
-            "badge": "2-9 PRs",
-            "icon": "fanout-octopus",
             "command": "/fanout",
-            "prompt": "/fanout Review PR #231, #232, and #235 in isolated branch workspaces, run affected tests, and return one consolidated report."
+            "label": "Subagent batch",
+            "when": "Auto (2-9 PRs)",
+            "icon": "fanout-octopus"
           },
           {
-            "title": "10 or more PRs",
-            "condition": "Parallel Python pipeline with one ranked verdict per PR",
-            "badge": "10+ PRs",
-            "icon": "workflow-abacus",
             "command": "/run-workflow",
-            "prompt": "/run-workflow List open PRs requesting my review, check out each in parallel temp worktrees, run tests and boundary checks, and return one ranked line per PR."
+            "label": "Python pipeline",
+            "when": "Auto (10+ PRs)",
+            "icon": "workflow-abacus"
+          },
+          {
+            "command": "/interrogate",
+            "label": "Deep bug check",
+            "when": "Auto on ISSUES",
+            "icon": "interrogate-beetle"
           }
         ]
       },
       {
         "id": "stack",
-        "title": "Review a PR stack",
-        "subtitle": "Dependent PRs with shared contracts",
+        "title": "Stacked PRs",
+        "summary": "Detects chained branch bases automatically and verifies cross-PR contracts.",
         "icon": "stack-cairn",
-        "defaultOpen": false,
         "steps": [
           {
-            "title": "Stacked PRs (#A -> #B -> #C)",
-            "condition": "One reviewer per PR plus independent @verifier",
-            "badge": "Stack",
-            "icon": "swarm-bee",
             "command": "/swarm",
-            "prompt": "/swarm Review stacked PRs #240, #241, and #242 with one reviewer per PR in branch workspaces plus an independent @verifier that reruns every candidate bug."
+            "label": "Swarm + @verifier",
+            "when": "Auto on chained PRs",
+            "icon": "swarm-bee"
           }
         ]
+      }
+    ],
+    "manualChecks": [
+      {
+        "title": "Understand first",
+        "condition": "Map a large or unfamiliar diff",
+        "icon": "teach-owl",
+        "command": "/teach",
+        "prompt": "/teach me what PR #123 changes and whether it preserves prior invariants."
+      },
+      {
+        "title": "Hunt real bugs",
+        "condition": "Skeptical live reproduction only",
+        "icon": "interrogate-beetle",
+        "command": "/interrogate",
+        "prompt": "/interrogate this branch against origin/main skeptically. Don't change anything. Keep only live-reproduced bugs."
+      },
+      {
+        "title": "Check downstream impact",
+        "condition": "Verify shared helper, API, or schema callers",
+        "icon": "blast-volcano",
+        "command": "/blast-radius",
+        "prompt": "/blast-radius Prove downstream callers, wire formats, and persisted state stay safe on this branch."
+      },
+      {
+        "title": "Security check",
+        "condition": "Audit auth, secrets, or untrusted input",
+        "icon": "security-scorpion",
+        "command": "/security-audit",
+        "prompt": "/security-audit Review trust boundaries, input validation, and auth paths touched by this PR."
       }
     ]
   }

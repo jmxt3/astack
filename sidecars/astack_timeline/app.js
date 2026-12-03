@@ -41,8 +41,7 @@
     lastConversationId: "",
     lastCycleNumber: 1,
     priorCyclesExpanded: false,
-    reviewPrExpandedIntent: null,
-    reviewPrMoreOpen: false,
+    reviewPrManualOpen: false,
     expanded: new Set(),
     moreExpanded: new Set(),
     subExpanded: { swarm: false, goal: false, more: false },
@@ -5064,8 +5063,7 @@
       state.lastCycleNumber = snap?.cycles?.currentNumber || 1;
       state.priorCyclesExpanded = false;
       state.panelModeUserToggled = false;
-      state.reviewPrExpandedIntent = null;
-      state.reviewPrMoreOpen = false;
+      state.reviewPrManualOpen = false;
       state.riskCardExpanded = { files: false, more: false, rollback: false, outcome: false };
       resetExpansionState();
       clearCompletionFadeTimer();
@@ -5080,6 +5078,18 @@
     const reviewBtn = document.getElementById("mode-btn-review");
     if (buildBtn) buildBtn.setAttribute("aria-pressed", String(state.panelMode === "build"));
     if (reviewBtn) reviewBtn.setAttribute("aria-pressed", String(state.panelMode === "review_pr"));
+  }
+
+  function popSfIcon(sfSvg) {
+    if (!sfSvg) return;
+    if (sfSvg._popTimer) clearTimeout(sfSvg._popTimer);
+    sfSvg.classList.remove("is-popping");
+    void sfSvg.getBoundingClientRect?.();
+    sfSvg.classList.add("is-popping");
+    sfSvg._popTimer = setTimeout(() => {
+      sfSvg.classList.remove("is-popping");
+      sfSvg._popTimer = null;
+    }, 480);
   }
 
   function renderColleagueReviewStep(step, snap, detectedSet, idx, isNumbered) {
@@ -5120,16 +5130,7 @@
     copyBtn.appendChild(el("span", "", "Copy prompt"));
     copyBtn.addEventListener("click", (ev) => {
       ev.stopPropagation();
-      if (sfSvg) {
-        if (sfSvg._popTimer) clearTimeout(sfSvg._popTimer);
-        sfSvg.classList.remove("is-popping");
-        void sfSvg.getBoundingClientRect?.();
-        sfSvg.classList.add("is-popping");
-        sfSvg._popTimer = setTimeout(() => {
-          sfSvg.classList.remove("is-popping");
-          sfSvg._popTimer = null;
-        }, 480);
-      }
+      popSfIcon(sfSvg);
       copyCommand({ command: step.command, copyText: step.prompt }, copyBtn, true);
     });
     actions.appendChild(copyBtn);
@@ -5145,19 +5146,25 @@
   function renderColleagueReviewPanel(snap) {
     const container = document.getElementById("colleague-review-panel");
     if (!container) return;
-    const intents = Array.isArray(window.ASTACK_CATALOG?.colleagueReviewGuide?.intents)
-      ? window.ASTACK_CATALOG.colleagueReviewGuide.intents
-      : [];
+    const guide = window.ASTACK_CATALOG?.colleagueReviewGuide || {};
+    const primary = guide.primary || null;
+    const autoRoutes = Array.isArray(guide.autoRoutes) ? guide.autoRoutes : [];
+    const manualChecks = Array.isArray(guide.manualChecks) ? guide.manualChecks : [];
     const cr = snap?.colleagueReview || {};
     const detectedSet = new Set(Array.isArray(cr.detectedCommands) ? cr.detectedCommands : []);
-    const activeIntentId = cr.activeIntent || intents.find((i) => i.defaultOpen)?.id || intents[0]?.id || "single";
-    const expandedId = state.reviewPrExpandedIntent || activeIntentId;
+    const plannedSet = new Set(Array.isArray(cr.plannedCommands) ? cr.plannedCommands : []);
 
     const intro = el("div", "cr-intro");
     const introTop = el("div", "cr-intro-top");
     const introCopy = el("div", "cr-intro-copy");
     introCopy.appendChild(el("div", "cr-intro-title", "Review a Colleague's PR"));
-    introCopy.appendChild(el("p", "cr-intro-sub", "Pick the workflow matching your review scope. Authoring stages are hidden."));
+    introCopy.appendChild(
+      el(
+        "p",
+        "cr-intro-sub",
+        "One command inspects PR count, stack links, and diff risk to run the right sequence automatically.",
+      ),
+    );
     introTop.appendChild(introCopy);
 
     if (snap?.hasConversation && snap?.workspace) {
@@ -5187,81 +5194,188 @@
       intro.appendChild(prRow);
     }
 
-    const groups = el("div", "cr-intent-groups");
-    for (const intent of intents) {
-      const isOpen = expandedId === intent.id;
-      const isDetected = cr.activeIntent === intent.id;
-      const sec = el("section", isDetected ? "guide-stage-group is-context" : "guide-stage-group");
-      sec.dataset.testid = `cr-intent-section-${intent.id}`;
+    const nodes = [intro];
 
-      const btn = el("button", "guide-acc-btn");
-      btn.type = "button";
-      btn.dataset.testid = `cr-intent-${intent.id}`;
-      btn.setAttribute("aria-expanded", String(isOpen));
-      btn.addEventListener("click", () => {
-        state.reviewPrExpandedIntent = intent.id;
-        renderColleagueReviewPanel(state.snap);
+    if (primary) {
+      const primaryCard = el(
+        "section",
+        detectedSet.has(primary.command) ? "cr-primary-card is-active" : "cr-primary-card",
+      );
+      primaryCard.dataset.testid = "cr-primary-card";
+
+      const primaryHead = el("div", "cr-primary-head");
+      const primarySf = primary.icon ? reviewSfIcon(primary.icon, 22) : null;
+      if (primarySf) {
+        const iconWell = el("span", "cr-step-icon");
+        iconWell.dataset.testid = "cr-primary-icon";
+        iconWell.appendChild(primarySf);
+        primaryHead.appendChild(iconWell);
+      }
+
+      const primaryBody = el("div", "cr-step-body");
+      const titleRow = el("div", "cr-step-head");
+      titleRow.appendChild(el("span", "cr-step-title", primary.title));
+      if (primary.badge) {
+        titleRow.appendChild(el("span", "cr-badge is-default", primary.badge));
+      }
+      if (detectedSet.has(primary.command)) {
+        titleRow.appendChild(el("span", "cr-badge is-ran", cr.running ? "Running" : "Ran"));
+      }
+      primaryBody.appendChild(titleRow);
+      if (primary.subtitle) {
+        primaryBody.appendChild(el("p", "cr-step-cond", primary.subtitle));
+      }
+
+      const actions = el("div", "cr-step-actions");
+      actions.appendChild(buildGuideCommandChip(primary.command, snap));
+      const copyBtn = el("button", "copy-inline-btn");
+      copyBtn.type = "button";
+      copyBtn.dataset.testid = "cr-primary-copy";
+      copyBtn.setAttribute("aria-label", `Copy ${primary.command} prompt`);
+      copyBtn.appendChild(svgIcon("copy", 11));
+      copyBtn.appendChild(el("span", "", "Copy prompt"));
+      copyBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        popSfIcon(primarySf);
+        copyCommand({ command: primary.command, copyText: primary.prompt }, copyBtn, true);
       });
+      actions.appendChild(copyBtn);
+      primaryBody.appendChild(actions);
 
-      const intentSvg = intent.icon ? reviewSfIcon(intent.icon, 20) : null;
-      if (intentSvg) {
-        const iconWrap = el("span", "cr-intent-icon");
-        iconWrap.dataset.testid = `cr-intent-icon-${intent.id}`;
-        iconWrap.appendChild(intentSvg);
-        btn.appendChild(iconWrap);
-      }
-
-      const copyWrap = el("span", "guide-acc-copy");
-      copyWrap.appendChild(el("span", "guide-acc-title", intent.title));
-      copyWrap.appendChild(el("span", "guide-acc-sub", intent.subtitle));
-      btn.appendChild(copyWrap);
-
-      if (isDetected) {
-        btn.appendChild(el("span", "guide-live-badge active", cr.running ? "running" : "active"));
-      }
-      const chev = svgIcon("chevron", 13);
-      chev.classList.add("chev");
-      btn.appendChild(chev);
-      sec.appendChild(btn);
-
-      if (isOpen) {
-        const body = el("div", "cr-intent-body");
-        body.dataset.testid = `cr-intent-body-${intent.id}`;
-        const steps = Array.isArray(intent.steps) ? intent.steps : [];
-        steps.forEach((step, idx) => {
-          body.appendChild(renderColleagueReviewStep(step, snap, detectedSet, idx, intent.id === "single"));
-        });
-
-        const moreChecks = Array.isArray(intent.moreChecks) ? intent.moreChecks : [];
-        if (moreChecks.length > 0) {
-          const moreWrap = el("div", "more-section");
-          const moreBtn = el("button", "more-toggle");
-          moreBtn.type = "button";
-          moreBtn.dataset.testid = "cr-more-toggle";
-          moreBtn.setAttribute("aria-expanded", String(state.reviewPrMoreOpen));
-          const mChev = svgIcon("chevron", 11);
-          mChev.classList.add("chev");
-          moreBtn.appendChild(mChev);
-          moreBtn.appendChild(el("span", "", `More checks (${moreChecks.length})`));
-          moreBtn.addEventListener("click", () => {
-            state.reviewPrMoreOpen = !state.reviewPrMoreOpen;
-            renderColleagueReviewPanel(state.snap);
+      const presets = Array.isArray(primary.presets) ? primary.presets : [];
+      if (presets.length > 0) {
+        const presetRow = el("div", "cr-preset-row");
+        for (const preset of presets) {
+          const btn = el("button", "cr-preset-btn");
+          btn.type = "button";
+          btn.dataset.testid = `cr-preset-${preset.id}`;
+          btn.appendChild(svgIcon("copy", 10));
+          btn.appendChild(el("span", "", preset.label));
+          btn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            popSfIcon(primarySf);
+            copyCommand({ command: primary.command, copyText: preset.prompt }, btn, true);
           });
-          moreWrap.appendChild(moreBtn);
-          if (state.reviewPrMoreOpen) {
-            moreChecks.forEach((chk, idx) => {
-              moreWrap.appendChild(renderColleagueReviewStep(chk, snap, detectedSet, idx, false));
-            });
-          }
-          body.appendChild(moreWrap);
+          presetRow.appendChild(btn);
         }
-        sec.appendChild(body);
+        primaryBody.appendChild(presetRow);
       }
 
-      groups.appendChild(sec);
+      primaryHead.appendChild(primaryBody);
+      primaryCard.appendChild(primaryHead);
+      nodes.push(primaryCard);
     }
 
-    container.replaceChildren(intro, groups);
+    if (cr.detected && (cr.routeReason || cr.activeIntent)) {
+      const banner = el("div", "cr-route-banner");
+      banner.dataset.testid = "cr-route-banner";
+      banner.appendChild(el("span", "guide-live-badge active", cr.running ? "running" : "active"));
+      const fallbackText =
+        cr.activeIntent === "stack"
+          ? "PR stack detected: routing through /swarm with an independent @verifier."
+          : cr.activeIntent === "queue"
+            ? "PR queue detected: scaling automatically by PR count."
+            : "Single PR detected: running /interrogate plus triggered risk checks.";
+      banner.appendChild(el("span", "cr-route-banner-text", cr.routeReason || fallbackText));
+      nodes.push(banner);
+    }
+
+    if (autoRoutes.length > 0) {
+      const routesWrap = el("section", "cr-routes-wrap");
+      routesWrap.dataset.testid = "cr-auto-routes";
+      routesWrap.appendChild(el("div", "cr-routes-heading", "Automatic routing by observed facts"));
+
+      for (const route of autoRoutes) {
+        const isActive = Boolean(cr.detected && cr.activeIntent === route.id);
+        const card = el("div", isActive ? "cr-route-card is-active" : "cr-route-card");
+        card.dataset.testid = `cr-route-${route.id}`;
+
+        const head = el("div", "cr-route-head");
+        const routeSvg = route.icon ? reviewSfIcon(route.icon, 20) : null;
+        if (routeSvg) {
+          const iconWrap = el("span", "cr-intent-icon");
+          iconWrap.dataset.testid = `cr-route-icon-${route.id}`;
+          iconWrap.appendChild(routeSvg);
+          head.appendChild(iconWrap);
+        }
+        const copyWrap = el("div", "cr-route-copy");
+        copyWrap.appendChild(el("div", "cr-step-title", route.title));
+        if (route.summary) {
+          copyWrap.appendChild(el("div", "cr-step-cond", route.summary));
+        }
+        head.appendChild(copyWrap);
+        if (isActive) {
+          head.appendChild(el("span", "guide-live-badge active", cr.running ? "running" : "active"));
+        }
+        card.appendChild(head);
+
+        const steps = Array.isArray(route.steps) ? route.steps : [];
+        if (steps.length > 0) {
+          const stepsRow = el("div", "cr-route-steps");
+          steps.forEach((step, idx) => {
+            const isRan = detectedSet.has(step.command);
+            const isPlanned = !isRan && isActive && plannedSet.has(step.command);
+            const pillCls = isRan
+              ? "cr-route-step-pill is-ran"
+              : isPlanned
+                ? "cr-route-step-pill is-planned"
+                : "cr-route-step-pill";
+            const pill = el("div", pillCls);
+            pill.dataset.testid = `cr-route-step-${route.id}-${idx}`;
+
+            const stepSvg = step.icon ? reviewSfIcon(step.icon, 16) : null;
+            if (stepSvg) {
+              const iconSlot = el("span", "cr-route-step-icon");
+              iconSlot.dataset.testid = `cr-route-step-icon-${route.id}-${step.icon}`;
+              iconSlot.appendChild(stepSvg);
+              pill.appendChild(iconSlot);
+            }
+            pill.appendChild(el("span", "cr-route-step-cmd", step.command));
+            if (step.when) {
+              pill.appendChild(el("span", "cr-route-step-when", step.when));
+            }
+            if (isRan) {
+              pill.appendChild(el("span", "cr-badge is-ran", "Ran"));
+            } else if (isPlanned) {
+              pill.appendChild(el("span", "cr-badge is-default", "Planned"));
+            }
+            stepsRow.appendChild(pill);
+          });
+          card.appendChild(stepsRow);
+        }
+        routesWrap.appendChild(card);
+      }
+      nodes.push(routesWrap);
+    }
+
+    if (manualChecks.length > 0) {
+      const moreWrap = el("div", "more-section");
+      moreWrap.dataset.testid = "cr-manual-section";
+      const moreBtn = el("button", "more-toggle");
+      moreBtn.type = "button";
+      moreBtn.dataset.testid = "cr-manual-toggle";
+      moreBtn.setAttribute("aria-expanded", String(state.reviewPrManualOpen));
+      const mChev = svgIcon("chevron", 11);
+      mChev.classList.add("chev");
+      moreBtn.appendChild(mChev);
+      moreBtn.appendChild(el("span", "", `Run one check manually (${manualChecks.length})`));
+      moreBtn.addEventListener("click", () => {
+        state.reviewPrManualOpen = !state.reviewPrManualOpen;
+        renderColleagueReviewPanel(state.snap);
+      });
+      moreWrap.appendChild(moreBtn);
+      if (state.reviewPrManualOpen) {
+        const list = el("div", "cr-intent-body");
+        list.dataset.testid = "cr-manual-list";
+        manualChecks.forEach((chk, idx) => {
+          list.appendChild(renderColleagueReviewStep(chk, snap, detectedSet, idx, false));
+        });
+        moreWrap.appendChild(list);
+      }
+      nodes.push(moreWrap);
+    }
+
+    container.replaceChildren(...nodes);
   }
 
   function clearLoadingTimer() {
