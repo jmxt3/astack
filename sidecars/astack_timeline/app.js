@@ -5092,7 +5092,7 @@
     }, 480);
   }
 
-  function renderColleagueReviewStep(step, snap, detectedSet, idx, isNumbered) {
+  function renderColleagueReviewStep(step, snap, detectedSet, idx) {
     const card = el("div", detectedSet.has(step.command) ? "cr-step-card is-active" : "cr-step-card");
     card.dataset.testid = `cr-step-${step.command.replace(/[^a-z0-9_-]/gi, "")}-${idx}`;
 
@@ -5106,12 +5106,7 @@
 
     const body = el("div", "cr-step-body");
     const head = el("div", "cr-step-head");
-    const titleText = isNumbered && step.step ? `${step.step}. ${step.title}` : step.title;
-    head.appendChild(el("span", "cr-step-title", titleText));
-    if (step.badge) {
-      const badgeCls = step.badge === "Default" ? "cr-badge is-default" : "cr-badge";
-      head.appendChild(el("span", badgeCls, step.badge));
-    }
+    head.appendChild(el("span", "cr-step-title", step.title));
     if (detectedSet.has(step.command)) {
       head.appendChild(el("span", "cr-badge is-ran", "Ran"));
     }
@@ -5368,7 +5363,7 @@
         const list = el("div", "cr-intent-body");
         list.dataset.testid = "cr-manual-list";
         manualChecks.forEach((chk, idx) => {
-          list.appendChild(renderColleagueReviewStep(chk, snap, detectedSet, idx, false));
+          list.appendChild(renderColleagueReviewStep(chk, snap, detectedSet, idx));
         });
         moreWrap.appendChild(list);
       }

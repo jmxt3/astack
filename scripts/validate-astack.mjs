@@ -591,18 +591,6 @@ function checkTimelineCatalog(rootDir, { validSkillNames, nativeCommandSet }, er
     checkSlashText(`colleagueReviewGuide.manualChecks.${chk.command}`, chk.command);
     checkSlashText(`colleagueReviewGuide.manualChecks.${chk.command}.prompt`, chk.prompt);
   }
-  for (const intent of guide?.intents ?? []) {
-    for (const step of [...(intent.steps ?? []), ...(intent.moreChecks ?? [])]) {
-      if (!commands[step.command]) {
-        errors.push({
-          file: catalogRel,
-          message: `colleagueReviewGuide.${intent.id} references unknown command ${step.command}`,
-        });
-      }
-      checkSlashText(`colleagueReviewGuide.${intent.id}.${step.command}`, step.command);
-      checkSlashText(`colleagueReviewGuide.${intent.id}.${step.command}.prompt`, step.prompt);
-    }
-  }
 }
 
 function checkDocCountClaims(rootDir, counts, errors) {

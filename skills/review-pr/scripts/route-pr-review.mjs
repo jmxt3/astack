@@ -21,6 +21,7 @@ const SECURITY_PATH_RE =
 const SECURITY_SINK_RE =
   /^\+[^\n]*(?:\bchild_process\b|\bexecSync\b|\bexec\s*\(|\beval\s*\(|\bdangerouslySetInnerHTML\b)/m;
 const DEFAULT_BASE_BRANCHES = new Set(["main", "master", "trunk", "develop"]);
+const GH_PR_JSON_FIELDS = "number,title,url,baseRefName,headRefName,additions,deletions,files";
 
 function normalizeRepoPath(relPath) {
   return String(relPath ?? "").replace(/\\/g, "/").replace(/^\.\//, "").trim();
@@ -240,6 +241,23 @@ function formatTargetLabel(pr) {
   return "current PR";
 }
 
+function appendTriggeredSignals(sequence, signals) {
+  if (signals.touchesSharedContract) {
+    sequence.push({
+      command: "/blast-radius",
+      when: "Triggered",
+      reason: signals.reasons.touchesSharedContract[0],
+    });
+  }
+  if (signals.touchesSecurityBoundary) {
+    sequence.push({
+      command: "/security-audit",
+      when: "Triggered",
+      reason: signals.reasons.touchesSecurityBoundary[0],
+    });
+  }
+}
+
 /**
  * Computes the deterministic PR review execution plan from PR topology and diff facts.
  */
@@ -267,6 +285,7 @@ export function planPrReviewRoute({
       facts: {
         autoDiscovered: Boolean(autoDiscovered),
         isStack: false,
+        chainEdges: [],
         locChanged: 0,
         fileCount: 0,
         largeOrUnfamiliar: false,
@@ -365,20 +384,7 @@ export function planPrReviewRoute({
         reason: `Stacked PR dependency chain detected (${stackOrder.map((n) => `#${n}`).join(" -> ")}).`,
       },
     ];
-    if (signals.touchesSharedContract) {
-      sequence.push({
-        command: "/blast-radius",
-        when: "Triggered",
-        reason: signals.reasons.touchesSharedContract[0],
-      });
-    }
-    if (signals.touchesSecurityBoundary) {
-      sequence.push({
-        command: "/security-audit",
-        when: "Triggered",
-        reason: signals.reasons.touchesSecurityBoundary[0],
-      });
-    }
+    appendTriggeredSignals(sequence, signals);
     return {
       schemaVersion: 1,
       topology: "stack",
@@ -407,20 +413,7 @@ export function planPrReviewRoute({
         reason: "Deep adversarial bug reproduction on any PR flagged ISSUES.",
       },
     ];
-    if (signals.touchesSharedContract) {
-      sequence.push({
-        command: "/blast-radius",
-        when: "Triggered",
-        reason: signals.reasons.touchesSharedContract[0],
-      });
-    }
-    if (signals.touchesSecurityBoundary) {
-      sequence.push({
-        command: "/security-audit",
-        when: "Triggered",
-        reason: signals.reasons.touchesSecurityBoundary[0],
-      });
-    }
+    appendTriggeredSignals(sequence, signals);
     return {
       schemaVersion: 1,
       topology: "queue_small",
@@ -483,13 +476,7 @@ function fetchPrMetadataViaGh(prNumber, cwd) {
   if (!Number.isFinite(cleanNum) || cleanNum <= 0) return null;
   const raw = tryExec(
     "gh",
-    [
-      "pr",
-      "view",
-      String(cleanNum),
-      "--json",
-      "number,title,url,baseRefName,headRefName,additions,deletions,files",
-    ],
+    ["pr", "view", String(cleanNum), "--json", GH_PR_JSON_FIELDS],
     cwd,
   );
   if (!raw) return null;
@@ -513,7 +500,7 @@ function discoverReviewQueueViaGh(cwd) {
       "--limit",
       "50",
       "--json",
-      "number,title,url,baseRefName,headRefName,additions,deletions,files",
+      GH_PR_JSON_FIELDS,
     ],
     cwd,
   );

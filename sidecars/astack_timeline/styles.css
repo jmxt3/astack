@@ -3678,12 +3678,6 @@ h4.md-heading { font-size: 13px; }
   text-decoration: underline;
 }
 
-.cr-intent-groups {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .cr-intent-body {
   display: flex;
   flex-direction: column;

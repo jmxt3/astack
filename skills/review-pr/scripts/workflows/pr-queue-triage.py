@@ -1,39 +1,8 @@
 import json
 import os
-import shlex
 
 raw_prs = args.get("prs", [])
 repo_dir = os.path.realpath(str(args.get("cwd") or (WORKSPACES[0] if WORKSPACES else os.getcwd())))
-
-
-def quote_shell_arg(value: str) -> str:
-    if any(ch in value for ch in ("\0", "\r", "\n")):
-        raise ValueError("Shell argument contains unsupported control character")
-    if os.name == "nt":
-        if any(
-            ch in value
-            for ch in (
-                "%",
-                "&",
-                "|",
-                "<",
-                ">",
-                "^",
-                ";",
-                "$",
-                "`",
-                "(",
-                ")",
-                "!",
-                "\u2018",
-                "\u2019",
-                "\u201a",
-                "\u201b",
-            )
-        ):
-            raise ValueError("Windows shell argument contains unsupported metacharacter")
-        return "'" + value.replace("'", "''") + "'"
-    return shlex.quote(value)
 
 
 def normalize_pr_targets(items):
@@ -87,12 +56,6 @@ if not targets:
         "gh pr list --search 'review-requested:@me' --state open --limit 50 "
         "--json number,title,url,baseRefName,headRefName"
     )
-    if os.name != "nt":
-        gh_cmd = (
-            "gh pr list --search "
-            + quote_shell_arg("review-requested:@me")
-            + " --state open --limit 50 --json number,title,url,baseRefName,headRefName"
-        )
     raw_list = await call_tool(
         "run_command",
         CommandLine=gh_cmd,
@@ -101,7 +64,8 @@ if not targets:
     )
     try:
         targets = normalize_pr_targets(json.loads(raw_list))
-    except Exception:
+    except (json.JSONDecodeError, TypeError) as exc:
+        log(f"Invalid JSON from gh pr list during queue discovery: {exc}")
         targets = []
 
 if not targets:
