@@ -561,6 +561,7 @@ function createTrustSettingsResponder({
           source: "timeline",
           note: typeof ro.note === "string" ? ro.note : "",
           dataDir,
+          conversationId: rawConv || null,
         });
         onMutation?.();
         return { status: 200, body: { ok: true, entry: res.entry, trust: res.trust } };
@@ -588,9 +589,13 @@ function createTrustSettingsResponder({
       if (Object.keys(action).length === 0) {
         return { status: 400, body: { error: "No valid trust settings action supplied" } };
       }
+      if (typeof action.beastOn === "boolean" && !rawConv) {
+        return { status: 400, body: { error: "Auto Mode requires an active conversationId" } };
+      }
 
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
+        conversationId: rawConv || null,
         policy,
         action,
         dataDir,
@@ -757,6 +762,7 @@ function createDossierResponder({
   defaultConversationId = "",
   allowFixtureIds = false,
   workspaceResolver,
+  dataDir = null,
 }) {
   return async ({ conversationId = "", workspaceUri = "" } = {}) => {
     const rawConv = String(conversationId || defaultConversationId || "").trim();
@@ -783,6 +789,8 @@ function createDossierResponder({
       const result = compilePrDossier({
         cwd: scope.repoRoot,
         artifactDir,
+        conversationId: rawConv || null,
+        dataDir,
         writeEvidence: false,
       });
       const {
@@ -982,6 +990,7 @@ function createSidecarResponders(options = {}, defaultConvOverride = "") {
     defaultConversationId,
     allowFixtureIds,
     workspaceResolver,
+    dataDir,
   });
   const respondArchAudit = createArchAuditResponder({
     defaultConversationId,

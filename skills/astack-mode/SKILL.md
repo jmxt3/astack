@@ -69,6 +69,7 @@ Remaining triggers:
 - Any PR-status request ("babysit this", "get it green", "address review comments", "check on PR X") -> run `playbooks/babysit.md`. Declare its mode (`drive`, `background`, `threads-only`, `check`) before polling.
 - Asked to land or ship a green stack -> run `playbooks/shipping.md`. Green CI alone is not safe: require an independent `@verifier` verdict per PR and land only the contiguous verified run from the bottom.
 - Automated review bot or security reviewer commented -> skeptical posture. Verify every claim against code and dismiss noise with concrete evidence per [`references/bugbot-triage.md`](./references/bugbot-triage.md).
+- Human or external PR review feedback received -> follow [`references/review-reception.md`](./references/review-reception.md) before fixing or pushing back.
 - Broken skill mid-task -> fix it cleanly (in its own PR/commit when outside the repo) instead of silently working around it.
 - Long, autonomous, or multi-phase work, or whenever the user steps away -> maintain an auditable TSV decision trail via [`show-me-your-work`](../show-me-your-work/SKILL.md).
 

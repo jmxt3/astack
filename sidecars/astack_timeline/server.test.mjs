@@ -2447,6 +2447,72 @@ test("Review PR panel renders all 10 animated hierarchical SF Symbols icons with
   }
 });
 
+test("Review PR panel manual drawer toggles cleanly, persists across polls, and resets on conversation switch", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-cr-toggle-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  try {
+    const [catalogJs, appJs] = await Promise.all([
+      (await fetch(`${srv.url}catalog.js`)).text(),
+      (await fetch(`${srv.url}app.js`)).text(),
+    ]);
+    let currentSnap = makeFakeSnapshot("etag-cr-toggle-1");
+    const harness = createAppJsTestHarness({
+      appJs,
+      catalogJs,
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        json: async () => currentSnap,
+      }),
+    });
+
+    await harness.advanceBy(100);
+    harness.byId.get("mode-btn-review").click();
+
+    const panel = harness.byId.get("colleague-review-panel");
+    const assertManualOpen = (expectedOpen) => {
+      assert.equal(panel.findByTestId("cr-manual-toggle").getAttribute("aria-expanded"), String(expectedOpen));
+      assert.equal(Boolean(panel.findByTestId("cr-manual-list")), expectedOpen);
+    };
+
+    assertManualOpen(false);
+
+    panel.findByTestId("cr-manual-toggle").click();
+    assertManualOpen(true);
+
+    currentSnap = makeFakeSnapshot("etag-cr-toggle-2");
+    await harness.advanceBy(2000);
+    assertManualOpen(true);
+
+    panel.findByTestId("cr-manual-toggle").click();
+    assertManualOpen(false);
+
+    panel.findByTestId("cr-manual-toggle").click();
+    assertManualOpen(true);
+
+    currentSnap = {
+      ...makeFakeSnapshot("etag-cr-toggle-3"),
+      conversationId: "22222222-3333-4444-8555-666666666666",
+      panelDefaultMode: "review_pr",
+      colleagueReview: {
+        detected: true,
+        activeIntent: "queue",
+        detectedCommands: ["/fanout"],
+        running: false,
+        targetPrs: [{ number: 231, state: "open", url: "https://github.com/acme/demo/pull/231" }],
+      },
+    };
+    await harness.advanceBy(2000);
+    assertManualOpen(false);
+    assert.ok(panel.findByTestId("cr-route-queue").className.includes("is-active"));
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("startTimelineSidecar overrides /_sidecar/get-conversation-metadata asynchronously, deduplicates with /api/timeline, bounds empty-fallback waits, and caches empty workspaces", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-meta-dedupe-"));
   const brainDir = path.join(root, "brain");
@@ -4105,6 +4171,148 @@ test("app.js opens subagent conversation on click without interfering with /btw 
   }
 });
 
+test("Timeline sidecar isolates Auto/Manual mode per conversationId, rejects missing conversationId on beastOn, and resets beast UI on chat switch", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-conv-iso-"));
+  const brainDir = path.join(root, "brain");
+  const dataDir = path.join(root, "plugin_data");
+  const enrolledRepo = path.join(root, "enrolled");
+  const convA = "11111111-1111-4111-8111-111111111111";
+  const convB = "22222222-2222-4222-8222-222222222222";
+  fs.mkdirSync(enrolledRepo, { recursive: true });
+  execFileSync("git", ["init", "-b", "main"], { cwd: enrolledRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: enrolledRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "T"], { cwd: enrolledRepo, stdio: "ignore" });
+  writeText(
+    path.join(enrolledRepo, ".agents", "risk-policy.json"),
+    JSON.stringify({ schemaVersion: 1, autonomy: { defaultCeiling: 2, ceilings: { ui: 3 } } }, null, 2),
+  );
+  execFileSync("git", ["add", "."], { cwd: enrolledRepo, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "enroll"], { cwd: enrolledRepo, stdio: "ignore" });
+  for (const cid of [convA, convB]) {
+    writeText(
+      path.join(brainDir, cid, ".system_generated", "logs", "transcript.jsonl"),
+      JSON.stringify({ step_index: 0, type: "USER_INPUT", created_at: "2026-11-21T11:00:00Z", content: "hello" }) + "\n",
+    );
+  }
+
+  const srv = await createTimelineServer({
+    brainDir,
+    workspaceDir: enrolledRepo,
+    conversationId: "",
+    token: "iso-tok",
+    dataDir,
+    port: 0,
+    enableGhLookup: false,
+  });
+
+  try {
+    const authHeaders = { "Content-Type": "application/json", "X-Sidecar-Token": "iso-tok" };
+
+    const missingConvRes = await fetch(`${srv.url}api/trust/settings`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ beastOn: true }),
+    });
+    assert.equal(missingConvRes.status, 400);
+    assert.match((await missingConvRes.json()).error, /conversationId/i);
+
+    const toggleA = await fetch(`${srv.url}api/trust/settings`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ conversationId: convA, beastOn: true }),
+    });
+    assert.equal(toggleA.status, 200);
+    assert.equal((await toggleA.json()).trust.beastOn, true);
+
+    const promoA = await fetch(`${srv.url}api/trust/settings`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ conversationId: convA, promotionMode: "auto" }),
+    });
+    assert.equal(promoA.status, 200);
+
+    const snapA = await (await fetch(`${srv.url}api/timeline?conversationId=${convA}`, { headers: authHeaders })).json();
+    const snapB = await (await fetch(`${srv.url}api/timeline?conversationId=${convB}`, { headers: authHeaders })).json();
+    assert.equal(snapA.trust.beastOn, true);
+    assert.equal(snapB.trust.beastOn, false, "Untouched conversation must stay Manual");
+    assert.equal(snapA.trust.promotionMode, "auto");
+    assert.equal(snapB.trust.promotionMode, "auto", "Repo-level promotionMode remains shared per repo");
+
+    let activeConv = convA;
+    let activeBeast = true;
+    const makeDomSnap = (cid, beastOn, etag) => ({
+      ...makeFakeSnapshot(etag),
+      conversationId: cid,
+      stages: [
+        { id: "plan", number: 1, label: "Plan", status: "active", railState: "running", summary: "Plan", collapsedSummary: "Drafting plan.", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "build", number: 2, label: "Build & Prove", status: "pending", railState: "queued", summary: "Build", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "review", number: 3, label: "Pre-PR Check", status: "pending", railState: "suggested", summary: "Review", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+        { id: "ship", number: 4, label: "Ship", status: "pending", railState: "pending", summary: "Ship", artifacts: [], commands: [], autoSubCommands: [], moreCommands: [] },
+      ],
+      activity: {
+        liveStageIds: ["plan"],
+        liveAgentsByStage: { plan: 1 },
+        agentsWorkingCount: 1,
+        agentsTotalCount: 1,
+        subagents: [],
+        schedules: [],
+        automations: [],
+        backgroundJobs: { count: 0, runningCount: 0, items: [] },
+        prs: { totalCount: 0, openCount: 0, mergedCount: 0, closedCount: 0, items: [] },
+      },
+      trust: {
+        scopeKind: "enrolled_repo",
+        enrolled: true,
+        beastOn,
+        promotionMode: "manual",
+        promotionLockedByPolicy: false,
+        chainValid: true,
+        frozen: false,
+        totalOutcomes: 0,
+        activeCategory: "ui",
+        activeCatState: { id: "ui", level: 1, ceiling: 2, maxCeiling: 3, score: 0.7, brier: 0.05 },
+        categories: [{ id: "ui", level: 1, ceiling: 2, maxCeiling: 3, score: 0.7, brier: 0.05, clean: 0, edited: 0, reverted: 0 }],
+      },
+    });
+
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    const harness = createAppJsTestHarness({
+      appJs,
+      fetchImpl: async (url) => {
+        if (url === "/api/timeline") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => makeDomSnap(activeConv, activeBeast, `${activeConv}-${activeBeast}`),
+          };
+        }
+        throw new Error(`Unexpected endpoint: ${url}`);
+      },
+    });
+
+    await harness.advanceBy(100);
+    assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast"), true);
+    harness.byId.get("meta-row").findByTestId("timeline-beast-toggle").click();
+    assert.equal(harness.byId.get("beast-drawer").classList.contains("hidden"), false);
+
+    activeConv = convB;
+    activeBeast = false;
+    await harness.advanceBy(2000);
+    assert.equal(harness.byId.get("beast-drawer").classList.contains("hidden"), true, "Switching conversation must close beast drawer");
+    assert.equal(harness.byId.get("timeline-view").classList.contains("is-beast"), false);
+
+    activeConv = "33333333-3333-4333-8333-333333333333";
+    activeBeast = true;
+    await harness.advanceBy(2000);
+    const glow = harness.byId.get("beast-glow-slot").findByTestId("beast-glow-frame");
+    assert.ok(glow);
+    assert.equal(glow.classList.contains("is-igniting"), false, "Switching into an already-Auto conversation must not replay ignition");
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("GET /api/timeline exposes Visual Captures variants and /api/artifact serves each image variant", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-visual-variants-"));
   const brainDir = path.join(root, "brain");
@@ -4166,4 +4374,3 @@ test("GET /api/timeline exposes Visual Captures variants and /api/artifact serve
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
-

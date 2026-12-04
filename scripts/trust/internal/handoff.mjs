@@ -11,14 +11,15 @@ import {
   classifyCommandCategory,
   computeFreshness,
   findLatestFreshProveTestReceipt,
+  readConversationReceipts,
   readEvidenceSnapshot,
   readHeadShaFast,
-  readMergedReceipts,
   resolveTrustDir,
 } from "./ledger.mjs";
 import { classifyActionClass, resolveResidual } from "./mitigation.mjs";
 import {
   isProtectedTrustStorePath,
+  readConversationMode,
   readTrustSettings,
   resolvePluginDataDir,
   resolveRealPathBestEffort,
@@ -79,6 +80,7 @@ const TRUST_CLI_VALUE_FLAGS = new Set([
   "--cwd",
   "--data-dir",
   "--base",
+  "--conversation",
   "--sha",
   "--risk",
   "--pr",
@@ -115,7 +117,7 @@ const SHELL_AND_INTERPRETER_VERBS = new Set([
 const PWSH_ENCODED_FLAG_RE =
   /^[-/](?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)(?::.*)?$/i;
 const PROTECTED_INLINE_CODE_RE =
-  /(?:plugin[-_]data[\\/]astack[\\/]trust|scripts[\\/]trust|\bsettings\.json\b|\bledger\.jsonl\b|\bcli\.mjs\b|\bapplyTrustSettingsAction\b|\bappendOutcome\b|\bwriteTrustSettingsAtomic\b)/i;
+  /(?:plugin[-_]data[\\/]astack[\\/]trust|scripts[\\/]trust|\bsettings\.json\b|\bledger\.jsonl\b|\bcli\.mjs\b|\bapplyTrustSettingsAction\b|\bappendOutcome\b|\bwriteTrustSettingsAtomic\b|\bwriteConversationModeAtomic\b)/i;
 const PROTECTED_INLINE_PARTS_RE =
   /\bscripts\b[^;\n]{0,40}\btrust\b|\bplugin[-_]data\b[^;\n]{0,40}\btrust\b/i;
 const TAINTED_VAR_VALUE_RE =
@@ -1330,6 +1332,70 @@ function buildActionAssessment({
   });
 }
 
+function loadHookTrustContext(event, options = {}) {
+  const scope =
+    options.scope ?? resolveEnrolledWorkspaceScope(event.workspaceDir, { baseRef: options.baseRef });
+  if (!scope || scope.kind !== "enrolled_repo" || !scope.repoId) {
+    return null;
+  }
+
+  const policyLoaded = options.policy
+    ? { policy: options.policy, error: null }
+    : loadRiskPolicy(scope.repoRoot, { baseRef: scope.baseRef });
+  if (policyLoaded.error) {
+    return null;
+  }
+  const policy = policyLoaded.policy;
+
+  const settingsRes = readTrustSettings(scope.repoId, { dataDir: options.dataDir });
+  if (settingsRes.parseError) {
+    return null;
+  }
+
+  if (event.conversationId) {
+    const convModeRes = readConversationMode(scope.repoId, event.conversationId, { dataDir: options.dataDir });
+    if (convModeRes.parseError) {
+      return null;
+    }
+  }
+
+  const trust =
+    options.trust ??
+    evaluateRepoTrust({
+      repoId: scope.repoId,
+      conversationId: event.conversationId || null,
+      policy,
+      dataDir: options.dataDir,
+      nowMs: options.nowMs,
+    });
+  if (!trust || trust.frozen || !trust.chainValid) {
+    return null;
+  }
+
+  return { scope, policy, trust };
+}
+
+function loadHookSessionEvidence(event, scope, options = {}) {
+  const trustDir = options.trustDir ?? resolveTrustDir(event);
+  const headSha = options.headSha ?? readHeadShaFast(scope.repoRoot);
+  const evidence = options.evidence !== undefined ? options.evidence : readEvidenceSnapshot(trustDir);
+  const receipts =
+    options.receipts !== undefined
+      ? options.receipts
+      : readConversationReceipts({
+          trustDir,
+          conversationId: event.conversationId,
+          workspaceDir: event.workspaceDir,
+          artifactDir: event.artifactDir,
+          headSha,
+        });
+  const intent =
+    options.intent !== undefined
+      ? options.intent
+      : readIntentCard(trustDir, event.conversationId || "default");
+  return { trustDir, headSha, evidence, receipts, intent };
+}
+
 /**
  * Evaluates `PreToolUse` autonomy decisions strictly on enrolled repos while denying agent mutations to `${PLUGIN_DATA}/trust/**`.
  */
@@ -1371,50 +1437,18 @@ export function evaluateTrustGate(event, options = {}) {
   }
 
   try {
-    const scope =
-      options.scope ?? resolveEnrolledWorkspaceScope(event.workspaceDir, { baseRef: options.baseRef });
-    if (!scope || scope.kind !== "enrolled_repo" || !scope.repoId) {
+    const ctx = loadHookTrustContext(event, options);
+    if (!ctx) {
       return { decision: "allow" };
     }
+    const { scope, policy, trust } = ctx;
 
     const action = options.action ?? classifyActionClass(event);
     if (action === "read") {
       return { decision: "allow" };
     }
 
-    const policyLoaded = options.policy
-      ? { policy: options.policy, error: null }
-      : loadRiskPolicy(scope.repoRoot, { baseRef: scope.baseRef });
-    if (policyLoaded.error) {
-      return { decision: "allow" };
-    }
-    const policy = policyLoaded.policy;
-
-    const settingsRes = readTrustSettings(scope.repoId, { dataDir: options.dataDir });
-    if (settingsRes.parseError) {
-      return { decision: "allow" };
-    }
-
-    const trust =
-      options.trust ??
-      evaluateRepoTrust({
-        repoId: scope.repoId,
-        policy,
-        dataDir: options.dataDir,
-        nowMs: options.nowMs,
-      });
-    if (!trust || trust.frozen || !trust.chainValid) {
-      return { decision: "allow" };
-    }
-
-    const trustDir = options.trustDir ?? resolveTrustDir(event);
-    const evidence = options.evidence !== undefined ? options.evidence : readEvidenceSnapshot(trustDir);
-    const receipts = options.receipts !== undefined ? options.receipts : readMergedReceipts(trustDir);
-    const headSha = options.headSha ?? readHeadShaFast(scope.repoRoot);
-    const intent =
-      options.intent !== undefined
-        ? options.intent
-        : readIntentCard(trustDir, event.conversationId || "default");
+    const { trustDir, headSha, evidence, receipts, intent } = loadHookSessionEvidence(event, scope, options);
     const headless = options.headless ?? isHeadless();
     const unattended = resolveUnattended({ unattended: options.unattended, headless, trust });
     const pendingHumanReviews = resolvePendingHumanReviews(options.pendingHumanReviews);
@@ -1615,41 +1649,12 @@ export function evaluateStageHandoff(event, options = {}) {
   }
 
   try {
-    const scope =
-      options.scope ?? resolveEnrolledWorkspaceScope(event.workspaceDir, { baseRef: options.baseRef });
-    if (!scope || scope.kind !== "enrolled_repo" || !scope.repoId) {
+    const ctx = loadHookTrustContext(event, options);
+    if (!ctx || !ctx.trust.beastOn) {
       return { decision: "allow" };
     }
-
-    const policyLoaded = options.policy
-      ? { policy: options.policy, error: null }
-      : loadRiskPolicy(scope.repoRoot, { baseRef: scope.baseRef });
-    if (policyLoaded.error) return { decision: "allow" };
-    const policy = policyLoaded.policy;
-
-    const settingsRes = readTrustSettings(scope.repoId, { dataDir: options.dataDir });
-    if (settingsRes.parseError) return { decision: "allow" };
-
-    const trust =
-      options.trust ??
-      evaluateRepoTrust({
-        repoId: scope.repoId,
-        policy,
-        dataDir: options.dataDir,
-        nowMs: options.nowMs,
-      });
-    if (!trust || !trust.beastOn || trust.frozen || !trust.chainValid) {
-      return { decision: "allow" };
-    }
-
-    const trustDir = options.trustDir ?? resolveTrustDir(event);
-    const evidence = options.evidence !== undefined ? options.evidence : readEvidenceSnapshot(trustDir);
-    const receipts = options.receipts !== undefined ? options.receipts : readMergedReceipts(trustDir);
-    const headSha = options.headSha ?? readHeadShaFast(scope.repoRoot);
-    const intent =
-      options.intent !== undefined
-        ? options.intent
-        : readIntentCard(trustDir, event.conversationId || "default");
+    const { scope, policy, trust } = ctx;
+    const { trustDir, headSha, evidence, receipts, intent } = loadHookSessionEvidence(event, scope, options);
     const headless = options.headless ?? isHeadless();
     const unattended = resolveUnattended({ unattended: options.unattended, headless, trust });
     const pendingHumanReviews = resolvePendingHumanReviews(options.pendingHumanReviews);
@@ -1834,41 +1839,12 @@ export function evaluateStageContext(event, options = {}) {
   if (!event || event.kind !== "pre-invocation") return {};
 
   try {
-    const scope =
-      options.scope ?? resolveEnrolledWorkspaceScope(event.workspaceDir, { baseRef: options.baseRef });
-    if (!scope || scope.kind !== "enrolled_repo" || !scope.repoId) {
+    const ctx = loadHookTrustContext(event, options);
+    if (!ctx || !ctx.trust.beastOn) {
       return {};
     }
-
-    const policyLoaded = options.policy
-      ? { policy: options.policy, error: null }
-      : loadRiskPolicy(scope.repoRoot, { baseRef: scope.baseRef });
-    if (policyLoaded.error) return {};
-    const policy = policyLoaded.policy;
-
-    const settingsRes = readTrustSettings(scope.repoId, { dataDir: options.dataDir });
-    if (settingsRes.parseError) return {};
-
-    const trust =
-      options.trust ??
-      evaluateRepoTrust({
-        repoId: scope.repoId,
-        policy,
-        dataDir: options.dataDir,
-        nowMs: options.nowMs,
-      });
-    if (!trust || !trust.beastOn || trust.frozen || !trust.chainValid) {
-      return {};
-    }
-
-    const trustDir = options.trustDir ?? resolveTrustDir(event);
-    const evidence = options.evidence !== undefined ? options.evidence : readEvidenceSnapshot(trustDir);
-    const receipts = options.receipts !== undefined ? options.receipts : readMergedReceipts(trustDir);
-    const headSha = options.headSha ?? readHeadShaFast(scope.repoRoot);
-    const intent =
-      options.intent !== undefined
-        ? options.intent
-        : readIntentCard(trustDir, event.conversationId || "default");
+    const { scope, policy, trust } = ctx;
+    const { trustDir, headSha, evidence, receipts, intent } = loadHookSessionEvidence(event, scope, options);
 
     const changedFiles = collectReceiptPaths(receipts);
     const freshness = computeFreshness({ receipts, headSha, priorEvidence: evidence });

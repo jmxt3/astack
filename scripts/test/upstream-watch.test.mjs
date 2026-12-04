@@ -226,3 +226,76 @@ test("mapUpstreamPathToCounterpart maps security-audit-skill files into referenc
     "skills/security-audit/scripts/report-schema.json",
   );
 });
+
+test("pinned inspiration sources report up-to-date at baseline, classify new commits as inspiration-change, and exist in upstream-watch.json", () => {
+  const tmp = makeTempDir("astack-watch-inspiration-");
+  try {
+    const upstreamRepo = path.join(tmp, "upstream-skills");
+    const fakeRoot = path.join(tmp, "astack-root");
+    fs.mkdirSync(upstreamRepo, { recursive: true });
+    git(upstreamRepo, ["init"]);
+
+    writeFile(path.join(upstreamRepo, "skills", "tdd", "SKILL.md"), "# V0\n");
+    const c0 = commitAll(upstreamRepo, "baseline c0");
+
+    writeFile(
+      path.join(fakeRoot, "scripts", "upstream-watch.json"),
+      JSON.stringify({
+        sources: {
+          "mattpocock-skills": {
+            id: "mattpocock-skills",
+            name: "mattpocock/skills",
+            repoUrl: upstreamRepo,
+            subdir: "skills",
+            relationship: "inspiration (MIT, no code copied)",
+            lastReviewed: c0,
+            skillRenames: {},
+            agentRenames: {},
+            ignoredPaths: [],
+          },
+        },
+      }),
+    );
+
+    const beforeHashes = hashTree(fakeRoot);
+    const upToDate = watchUpstream({
+      rootDir: fakeRoot,
+      sourceId: "mattpocock-skills",
+      sourceDir: upstreamRepo,
+    });
+    assert.equal(upToDate.hasUpdates, false);
+    assert.equal(upToDate.sources[0]?.status, "up-to-date");
+    assert.equal(upToDate.sources[0]?.aheadCount, 0);
+
+    writeFile(path.join(upstreamRepo, "skills", "tdd", "SKILL.md"), "# V1\n");
+    commitAll(upstreamRepo, "c1 update upstream skill");
+
+    const updated = watchUpstream({
+      rootDir: fakeRoot,
+      sourceId: "mattpocock-skills",
+      sourceDir: upstreamRepo,
+    });
+    assert.equal(updated.hasUpdates, true);
+    assert.equal(updated.sources[0]?.status, "updates-available");
+    assert.equal(updated.sources[0]?.changes[0]?.category, "inspiration-change");
+    assert.equal(updated.sources[0]?.changes[0]?.counterpart, null);
+    assert.deepEqual(hashTree(fakeRoot), beforeHashes);
+
+    const liveConfig = JSON.parse(
+      fs.readFileSync(path.join(DEFAULT_ROOT_DIR, "scripts", "upstream-watch.json"), "utf8"),
+    );
+    for (const [id, expectedSha] of [
+      ["mattpocock-skills", "58af1d77d729302e277e034758973e42561a63f8"],
+      ["superpowers", "22f0b463e7a5e579904dd6211a520321035526f7"],
+    ]) {
+      const entry = liveConfig.sources?.[id];
+      assert.ok(entry, `Missing ${id} in scripts/upstream-watch.json`);
+      assert.match(entry.baselineCommit, /^[0-9a-f]{40}$/);
+      assert.equal(entry.baselineCommit, expectedSha);
+      assert.equal(entry.lastReviewed, expectedSha);
+      assert.equal(entry.relationship, "inspiration (MIT, no code copied)");
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -12,11 +12,19 @@ Invoked at the end of build playbooks. Prepare small ordered local commits and r
 
 **Descriptions.** The PR body pairs a concise human briefing at the top with the compiled `PASS`/`FAIL`/`SKIP`/`UNREACHABLE` proof block below it (and an optional `Statechart` section when stateful). Keep the top narrative short and simple without walls of text. Configure GitHub squash merges to use the PR title (or pass explicit `gh pr merge --squash --subject ... --body ...`) so Mermaid graphs and tables do not bloat `git log`. Use `##` headings, not bold lead-ins, in this order, and drop a section with nothing to say:
 
-- `## Why`: the problem and approach, 1-3 short sentences. No SHAs, rebase genealogy, or "based on main" preamble.
-- `## What changed`: 1-3 short bullets. Name a real symbol or path only when it carries the change. Name both sides of a rename or retarget.
-- `## Scope`: always. 1-3 short items on what it covers and what it deliberately leaves out (a follow-up, a known gap). No symbols, paths, or file-by-file essay.
+- `## Why`: the problem and approach, 1 to 3 short sentences. No SHAs, rebase genealogy, or "based on main" preamble.
+- `## What changed`: 1 to 3 short bullets. Name a real symbol or path only when it carries the change, and name both sides of a rename or retarget. Include at most 1 to 2 compact ASCII **Smallest Visual Summaries** (call-tree diff, component-tree diff, file-layout diff, or pseudocode state-flow diff) only when they clarify structure faster than prose.
+- `## Scope`: always. 1 to 3 short items on what it covers and what it deliberately leaves out (a follow-up, a known gap). No symbols, paths, or file-by-file essay.
 - `## Tradeoffs`: only rejected alternatives a reviewer would otherwise ask about. Skip when there was no real choice.
-- `## Blast Radius`: 1-2 sentences on Risk Tier (`Tier 0..3`), who or what it touches, and why that is safe or risky. If main is red, state the cost of leaving it red.
+- `## Blast Radius`: 1 to 2 sentences naming Risk Tier (`Tier 0..3`), **Reversibility** (`Two-Way Door` easy revert vs `One-Way Door` schema, data, or public wire migration), who or what it touches, and why it is safe or risky.
+
+**Local Branch Finish Menu.** When finishing local non-PR branch work (or stopping at verified local commits instead of opening a PR), verify the full test suite passes first, then present **three** options:
+
+1. Merge locally into the base branch and re-verify the merged tree.
+2. Push and create a Pull Request (keeping the worktree intact for follow-up commits).
+3. Keep the branch and worktree as-is for later review.
+
+Never delete or reset a branch unless the user explicitly asks to discard it and confirms by typing `discard`.
 
 Below those narrative headings, embed the deterministic `<!-- astack:pr-proof:start -->` block from `pr-dossier.mjs --format github` (containing `<!-- astack:proof-meta {...} -->`, `## Verification Proof`, optional `## Statechart` when earned via `--statechart` or feature-mapped `proof-manifest.json`, and collapsible receipts/verifier details). Keep local UI screenshots in Antigravity's `<artifact-dir>/pr-review.md` via `--screenshots` rather than embedding binary screenshot galleries in GitHub PR descriptions. Full SHAs, swarm or arena lane recitals, lever-correction essays, and file-by-file checklists belong in a linked local artifact, not the PR body.
 

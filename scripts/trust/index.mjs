@@ -112,11 +112,14 @@ import {
   classifyObservedOutcome,
   computeBrierScore,
   isProtectedTrustStorePath,
+  readConversationMode,
   readOutcomeLedger,
   readTrustSettings,
+  resolveConversationModePath,
   resolvePluginDataDir,
   resolveTrustStoreDir,
   verifyLedgerChain,
+  writeConversationModeAtomic,
   writeTrustSettingsAtomic,
 } from "./internal/outcomes.mjs";
 import {
@@ -225,6 +228,7 @@ export {
   parseHookPayload,
   parseHookStdin,
   readBaseReviewContext,
+  readConversationMode,
   readEvidenceSnapshot,
   readHeadShaFast,
   readIntentCard,
@@ -240,6 +244,7 @@ export {
   renderDossierMarkdown,
   renderGitHubPrProof,
   resolveBaseRef,
+  resolveConversationModePath,
   resolveEffectiveAutonomy,
   resolveGitDirs,
   resolvePluginDataDir,
@@ -258,6 +263,7 @@ export {
   validatePrBodyContract,
   validateProofManifest,
   verifyLedgerChain,
+  writeConversationModeAtomic,
   writeEvidenceSnapshotAtomic,
   writeTrustSettingsAtomic,
 };

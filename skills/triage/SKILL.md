@@ -21,13 +21,16 @@ Classify every item into exactly one state:
 | `in-review` | Active PR exists and awaits review or `/pre-pr` checks | Route to `/pre-pr` or `playbooks/babysit.md` |
 | `wontfix` | Duplicate, invalid premise, or matches `.out-of-scope/` | Cite exact duplicate or `.out-of-scope/` entry politely and let maintainer close |
 
-## 2. Read-Only Discovery & Memory Checks
+## 2. Attention Queue & Read-Only Discovery
+
+When triaging a backlog, prioritize three attention buckets (`Unlabeled`, `needs-triage`, and `needs-info` items with new reporter activity since the last **Triage Notes**). For bulk PR triage sweeps, filter to **external PRs only** while still triaging any explicitly named PR directly.
 
 Before posting or labeling anything:
 
-1. **Check `.out-of-scope/` first.** Read `.out-of-scope/*.md` (when present in the repo) to see explicitly rejected ideas, deferred scope, and prior rationale so the team never re-litigates closed decisions.
-2. **Check duplicates & existing PRs.** Search open and recently closed issues/PRs (`gh issue list --search ...`, `gh pr list --search ...`) for overlapping reports or in-flight fixes.
-3. **Verify against live code.** Inspect referenced files and symbols read-only (`read_file` / `research` subagent) to verify whether the reported behavior still reproduces on the base branch and estimate likely `riskTier` and `expectedFiles`.
+1. **Check `.out-of-scope/` and run domain-concept redundancy check.** Read `.out-of-scope/*.md` (when present) for explicitly closed rationale, then check live code by **domain concept** (not just identical keywords). Never log already-implemented closures into `.out-of-scope/`.
+2. **Resume prior Triage Notes without re-asking.** Read existing issue comments first and carry forward settled answers rather than repeating previously answered questions.
+3. **Check duplicates & existing PRs.** Search open and recently closed issues/PRs (`gh issue list --search ...`, `gh pr list --search ...`) for overlapping reports or in-flight fixes.
+4. **Verify against live code.** Inspect referenced files and symbols read-only (`read_file` / `research` subagent) to verify whether the reported behavior still reproduces on the base branch and estimate likely `riskTier` and `expectedFiles`.
 
 ## 3. Non-Blocking `Triage Notes` Exit
 

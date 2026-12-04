@@ -4029,7 +4029,7 @@
     );
 
     const picker = el("section", "delegate-picker");
-    picker.appendChild(el("span", "delegate-picker-label", "Autonomy & Promotion Settings (local plugin data, protected from agent writes)"));
+    picker.appendChild(el("span", "delegate-picker-label", "Autonomy & Promotion Settings (Auto Mode is per chat; promotion and ceilings are per repo)"));
     const row1 = el("div", "delegate-pick-chips");
     for (const [val, lbl] of [[false, "Auto Mode: Off"], [true, "Auto Mode: On"]]) {
       const b = el("button", "pick-chip", lbl);
@@ -5065,6 +5065,13 @@
       state.panelModeUserToggled = false;
       state.reviewPrManualOpen = false;
       state.riskCardExpanded = { files: false, more: false, rollback: false, outcome: false };
+      state.beastDrawerOpen = false;
+      clearBeastTimers();
+      state.beast.initialized = false;
+      state.beast.igniting = false;
+      state.beast.haloMode = "none";
+      state.beast.prevOn = false;
+      state.beast.pendingOn = false;
       resetExpansionState();
       clearCompletionFadeTimer();
       state.completion.initialized = false;
@@ -5141,6 +5148,10 @@
   function renderColleagueReviewPanel(snap) {
     const container = document.getElementById("colleague-review-panel");
     if (!container) return;
+    const activeEl = container.contains(document.activeElement) ? document.activeElement : null;
+    const activeTestId = activeEl?.dataset?.testid || null;
+    const restoreFocusVisible = Boolean(activeTestId && activeEl?.matches?.(":focus-visible"));
+
     const guide = window.ASTACK_CATALOG?.colleagueReviewGuide || {};
     const primary = guide.primary || null;
     const autoRoutes = Array.isArray(guide.autoRoutes) ? guide.autoRoutes : [];
@@ -5371,6 +5382,12 @@
     }
 
     container.replaceChildren(...nodes);
+
+    if (restoreFocusVisible && activeTestId && typeof container.querySelector === "function") {
+      const escapeId = (id) => (typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(id) : id);
+      const target = container.querySelector(`[data-testid="${escapeId(activeTestId)}"]`);
+      if (target && !target.disabled) target.focus({ preventScroll: true });
+    }
   }
 
   function clearLoadingTimer() {
@@ -5675,7 +5692,7 @@
         beastDrawer.classList.remove("hidden");
 
         const r1 = el("div", "beast-ctrl-row");
-        r1.appendChild(el("span", "beast-ctrl-label", "Auto Mode (run up to earned level)"));
+        r1.appendChild(el("span", "beast-ctrl-label", "Auto Mode (this chat)"));
         const g1 = el("div", "beast-seg-group");
         for (const [val, lbl] of [[false, "Off"], [true, "On"]]) {
           const b = el("button", "subcmd-pill is-sans", lbl);

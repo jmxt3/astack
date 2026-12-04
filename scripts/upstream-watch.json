@@ -59,6 +59,38 @@
         "LICENSE",
         "README.md"
       ]
+    },
+    "mattpocock-skills": {
+      "id": "mattpocock-skills",
+      "name": "mattpocock/skills (@mattpocock)",
+      "repoUrl": "https://github.com/mattpocock/skills.git",
+      "subdir": "skills",
+      "relationship": "inspiration (MIT, no code copied)",
+      "license": "MIT",
+      "baselineCommit": "58af1d77d729302e277e034758973e42561a63f8",
+      "lastReviewed": "58af1d77d729302e277e034758973e42561a63f8",
+      "skillRenames": {},
+      "agentRenames": {},
+      "ignoredPaths": [
+        "LICENSE",
+        "README.md"
+      ]
+    },
+    "superpowers": {
+      "id": "superpowers",
+      "name": "obra/superpowers (@obra / Jesse Vincent)",
+      "repoUrl": "https://github.com/obra/superpowers.git",
+      "subdir": "skills",
+      "relationship": "inspiration (MIT, no code copied)",
+      "license": "MIT",
+      "baselineCommit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "lastReviewed": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "skillRenames": {},
+      "agentRenames": {},
+      "ignoredPaths": [
+        "LICENSE",
+        "README.md"
+      ]
     }
   }
 }

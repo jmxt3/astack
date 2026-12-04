@@ -179,6 +179,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
     }
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "sl-enrolled",
       policy,
       action: { beastOn: true, promotionMode: "auto" },
       dataDir,
@@ -211,6 +212,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
 
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "sl-enrolled",
       policy,
       action: { beastOn: false },
       dataDir,
@@ -222,6 +224,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
 
     applyTrustSettingsAction({
       repoId: scope.repoId,
+      conversationId: "sl-enrolled",
       policy,
       action: { beastOn: true },
       dataDir,
@@ -288,6 +291,12 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
     const deletedPolicyWide = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
     assert.match(deletedPolicyWide, /Beast ui L2/);
     assert.match(deletedPolicyWide, /R 0\.18/);
+
+    const otherChatWide = stripAnsi(
+      runScript(statuslineScript, JSON.stringify({ ...basePayload, conversation_id: "sl-other" }), env).stdout,
+    );
+    assert.doesNotMatch(otherChatWide, /\bBeast\b/, "Statusline must keep Beast off for unrelated conversationId");
+    assert.match(otherChatWide, /ui L2/);
 
     execFileSync("git", ["init", "-b", "main"], { cwd: unregRepo, stdio: "ignore" });
     execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: unregRepo, stdio: "ignore" });

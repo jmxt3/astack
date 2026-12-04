@@ -29,6 +29,7 @@ Options:
   --head <ref>                  Head git ref (defaults to HEAD)
   --cwd <dir>                   Repository working directory (defaults to cwd)
   --data-dir <dir>              Optional trust plugin data directory override
+  --conversation <id>           Optional conversation ID for per-chat Auto Mode lookup
   --artifact-dir <dir>          Conversation artifact directory for receipts & evidence.json
   --findings <path>             Optional path to pr-verifier findings.json
   --critique <path>             Optional path to design-critic critique.json
@@ -57,6 +58,7 @@ function main() {
       head: { type: "string", default: "HEAD" },
       cwd: { type: "string" },
       "data-dir": { type: "string" },
+      conversation: { type: "string" },
       "artifact-dir": { type: "string" },
       findings: { type: "string" },
       critique: { type: "string" },
@@ -194,6 +196,8 @@ function main() {
     throw new Error(`Invalid --pending-human-reviews "${rawPendingReviews}": expected non-negative integer`);
   }
 
+  const conversationId = String(values.conversation ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? "").trim() || null;
+
   const result = compilePrDossier({
     cwd,
     baseRef: values.base,
@@ -213,6 +217,7 @@ function main() {
     repoUrl: values["repo-url"] ?? null,
     mergeBodyPath: values["merge-body"] ?? null,
     dataDir: values["data-dir"] ?? null,
+    conversationId,
   });
 
   if (values.json) {

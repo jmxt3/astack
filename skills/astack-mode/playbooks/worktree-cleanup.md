@@ -4,9 +4,9 @@
 2. The bucket is advice, not permission. Active swarm boards, active subagent workspaces (`manage_subagents`), and open conversations are the real artifact (`principle-prove-it-works`). Cross-check every candidate against live conversations and pinned sessions before removing anything.
 3. Verify usage before deleting. For every `verify-recent-chat` row, use `invoke_subagent` (`TypeName: "research"`) to inspect referenced `transcript.jsonl` files and confirm whether work is ongoing (`principle-guard-the-context-window`). Parallel `arena` or `swarm` workers with `Workspace: "branch"` stay live while their board runs.
 4. Pause on irreversible loss. `wip:N` is N tracked uncommitted edits. Show the diff and get a decision first, since removing a clean worktree is recoverable from its branch while uncommitted edits vanish. Clean, merged, unused worktrees can proceed per Autonomy.
-5. Prune the confirmed set with `git worktree remove --force <path>` (then delete surviving ignored artifact directories if needed) followed by `git worktree prune`. Confirm disk space reclaimed.
+5. Prune the confirmed set with `git worktree remove <path>` (without `--force` by default) followed by `git worktree prune`. **Non-Force Refusal Recovery:** whenever `git worktree remove` refuses due to modified or untracked files, never pass `--force` unilaterally. Inspect `git -C <path> status --porcelain -uall` and offer three explicit choices (commit the changes to the branch, move wanted files to the main repo root, or explicitly confirm force deletion), then delete surviving ignored artifact directories only after explicit user consent. Confirm disk space reclaimed.
 6. Reclaiming OS/simulator caches (optional). On macOS/iOS repos, prune unused Xcode `DerivedData` and `xcrun simctl delete unavailable`; on all platforms, audit large stale package caches (`node_modules`, `pnpm` store, `uv` cache) only when requested.
 
-This is the one playbook that deletes local working state with no PR review to catch a slip, so steps 1–4 are the review gate.
+This is the one playbook that deletes local working state with no PR review to catch a slip, so steps 1 to 5 are the review gate.
 
 **Reply:** disk free space before and after with bytes reclaimed, worktrees pruned, and one line per held worktree (why it was kept).

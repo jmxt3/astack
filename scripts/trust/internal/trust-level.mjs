@@ -4,9 +4,12 @@ import {
   appendOutcome,
   computeBrierScore,
   readOutcomeLedger,
+  readConversationMode,
   readTrustSettings,
+  resolveConversationModePath,
   resolveTrustStoreDir,
   withTrustStoreLock,
+  writeConversationModeAtomic,
   writeTrustSettingsAtomic,
 } from "./outcomes.mjs";
 import { DEFAULT_RISK_POLICY } from "./policy.mjs";
@@ -310,6 +313,7 @@ export function evaluateCategoryState({
  */
 export function evaluateRepoTrust({
   repoId,
+  conversationId = null,
   policy = DEFAULT_RISK_POLICY,
   dataDir = null,
   nowMs = Date.now(),
@@ -320,6 +324,10 @@ export function evaluateRepoTrust({
   const settingsRes = repoId
     ? readTrustSettings(repoId, { dataDir })
     : { present: false, settingsPath: null, settings: null };
+  const convModeRes =
+    repoId && conversationId
+      ? readConversationMode(repoId, conversationId, { dataDir })
+      : null;
   const settings = settingsRes.settings;
   const effective = resolveEffectiveAutonomy(policy, settings);
 
@@ -349,13 +357,15 @@ export function evaluateRepoTrust({
 
   return {
     repoId: repoId ?? null,
+    conversationId: convModeRes?.conversationId ?? null,
     chainValid: ledger.chainValid,
     brokenAtLine: ledger.brokenAtLine,
     chainError: ledger.reason,
     frozen: !ledger.chainValid,
     ledgerPath: ledger.ledgerPath,
     settingsPath: settingsRes.settingsPath,
-    beastOn: Boolean(settings?.beastOn) && ledger.chainValid,
+    modePath: convModeRes?.modePath ?? null,
+    beastOn: Boolean(convModeRes?.mode?.beastOn) && !convModeRes?.parseError && ledger.chainValid,
     promotionMode: effective.promotionMode,
     promotionLockedByPolicy: effective.promotionLockedByPolicy,
     auditSampleRate: effective.auditSampleRate,
@@ -392,6 +402,7 @@ function syncCategoryPolicyHashes(next, policy, resetTs) {
  */
 export function applyTrustSettingsAction({
   repoId,
+  conversationId = null,
   policy = DEFAULT_RISK_POLICY,
   action,
   dataDir = null,
@@ -402,129 +413,157 @@ export function applyTrustSettingsAction({
   const storeDir = resolveTrustStoreDir(repoId, { dataDir });
   if (!storeDir) throw new Error("Invalid repoId for trust settings action");
 
-  return withTrustStoreLock(storeDir, "settings.lock", () => {
-    const nowMs = Date.parse(now) || Date.now();
-    const before = evaluateRepoTrust({ repoId, policy, dataDir, nowMs });
-    const current = readTrustSettings(repoId, { dataDir }).settings;
+  const hasBeastAction = typeof action.beastOn === "boolean";
+  const hasRepoAction =
+    action.promotionMode === "manual" ||
+    action.promotionMode === "auto" ||
+    Boolean(action.setCeiling && typeof action.setCeiling === "object") ||
+    (typeof action.promoteCategory === "string" && Boolean(action.promoteCategory)) ||
+    action.undoAutoPromo === true;
 
-    const next = {
-      ...current,
-      ceilings: { ...current.ceilings },
-      confirmedLevels: { ...current.confirmedLevels },
-      categoryPolicyHashes: { ...current.categoryPolicyHashes },
-      categoryPolicyResets: { ...(current.categoryPolicyResets ?? {}) },
-    };
-    syncCategoryPolicyHashes(next, policy, now);
+  if (hasBeastAction && !resolveConversationModePath(repoId, conversationId, { dataDir })) {
+    throw new Error("conversationId is required to toggle Auto Mode (beastOn)");
+  }
 
-    if (typeof action.beastOn === "boolean") {
-      next.beastOn = action.beastOn;
-    }
+  const nowMs = Date.parse(now) || Date.now();
+  let saved = null;
+  if (hasRepoAction) {
+    saved = withTrustStoreLock(storeDir, "settings.lock", () => {
+      const before = evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs });
+      const current = readTrustSettings(repoId, { dataDir }).settings;
 
-    if (action.promotionMode === "manual" || action.promotionMode === "auto") {
-      if (action.promotionMode === "auto" && before.promotionLockedByPolicy) {
-        throw new Error("Base-branch policy locks promotion mode to manual");
+      const next = {
+        ...current,
+        ceilings: { ...current.ceilings },
+        confirmedLevels: { ...current.confirmedLevels },
+        categoryPolicyHashes: { ...current.categoryPolicyHashes },
+        categoryPolicyResets: { ...(current.categoryPolicyResets ?? {}) },
+      };
+      syncCategoryPolicyHashes(next, policy, now);
+
+      if (action.promotionMode === "manual" || action.promotionMode === "auto") {
+        if (action.promotionMode === "auto" && before.promotionLockedByPolicy) {
+          throw new Error("Base-branch policy locks promotion mode to manual");
+        }
+        next.promotionMode = action.promotionMode;
+        if (action.promotionMode === "auto") {
+          for (const cat of before.categoryList) {
+            if (cat.id === "governance") continue;
+            if (cat.earnedLevel > cat.level && cat.earnedLevel <= cat.ceiling) {
+              next.confirmedLevels[cat.id] = cat.earnedLevel;
+              next.lastAutoPromo = {
+                catId: cat.id,
+                fromLvl: cat.level,
+                toLvl: cat.earnedLevel,
+                score: cat.score,
+                ceiling: cat.ceiling,
+                ts: now,
+              };
+            }
+          }
+        }
       }
-      next.promotionMode = action.promotionMode;
-      if (action.promotionMode === "auto") {
-        for (const cat of before.categoryList) {
-          if (cat.id === "governance") continue;
-          if (cat.earnedLevel > cat.level && cat.earnedLevel <= cat.ceiling) {
-            next.confirmedLevels[cat.id] = cat.earnedLevel;
+
+      if (action.setCeiling && typeof action.setCeiling === "object") {
+        const { category, ceiling } = action.setCeiling;
+        if (!TRUST_CATEGORIES.includes(category)) {
+          throw new Error(`Unknown category: ${category}`);
+        }
+        const maxCap = before.categories[category].maxCeiling;
+        const requested = Number.parseInt(String(ceiling), 10);
+        if (!Number.isFinite(requested) || requested < 1 || requested > 3) {
+          throw new Error("ceiling must be 1, 2, or 3");
+        }
+        if (requested > maxCap) {
+          throw new Error(`${category} ceiling cannot exceed policy limit L${maxCap}`);
+        }
+        next.ceilings[category] = requested;
+        if (next.confirmedLevels[category] > requested) {
+          next.confirmedLevels[category] = requested;
+        }
+        if (next.lastAutoPromo?.catId === category && requested < next.lastAutoPromo.toLvl) {
+          next.lastAutoPromo = null;
+        }
+        const effectiveAfter = resolveEffectiveAutonomy(policy, next);
+        if (!before.frozen && effectiveAfter.promotionMode === "auto" && category !== "governance") {
+          const ledger = readOutcomeLedger(repoId, { dataDir });
+          const catAfter = evaluateCategoryState({
+            category,
+            entries: ledger.entries,
+            ceiling: effectiveAfter.ceilings[category],
+            maxCeiling: effectiveAfter.maxCeilings[category],
+            promotionMode: effectiveAfter.promotionMode,
+            confirmedLevel: next.confirmedLevels[category] ?? 0,
+            maxBrierScore: effectiveAfter.maxBrierScore,
+            policyReset: false,
+            policyResetAtTs: next.categoryPolicyResets?.[category] ?? null,
+            chainValid: ledger.chainValid,
+            nowMs,
+          });
+          const prevLevel = before.categories[category].level;
+          if (catAfter.level > prevLevel) {
+            next.confirmedLevels[category] = catAfter.level;
             next.lastAutoPromo = {
-              catId: cat.id,
-              fromLvl: cat.level,
-              toLvl: cat.earnedLevel,
-              score: cat.score,
-              ceiling: cat.ceiling,
+              catId: category,
+              fromLvl: prevLevel,
+              toLvl: catAfter.level,
+              score: catAfter.score,
+              ceiling: catAfter.ceiling,
               ts: now,
             };
           }
         }
       }
-    }
 
-    if (action.setCeiling && typeof action.setCeiling === "object") {
-      const { category, ceiling } = action.setCeiling;
-      if (!TRUST_CATEGORIES.includes(category)) {
-        throw new Error(`Unknown category: ${category}`);
-      }
-      const maxCap = before.categories[category].maxCeiling;
-      const requested = Number.parseInt(String(ceiling), 10);
-      if (!Number.isFinite(requested) || requested < 1 || requested > 3) {
-        throw new Error("ceiling must be 1, 2, or 3");
-      }
-      if (requested > maxCap) {
-        throw new Error(`${category} ceiling cannot exceed policy limit L${maxCap}`);
-      }
-      next.ceilings[category] = requested;
-      if (next.confirmedLevels[category] > requested) {
-        next.confirmedLevels[category] = requested;
-      }
-      if (next.lastAutoPromo?.catId === category && requested < next.lastAutoPromo.toLvl) {
-        next.lastAutoPromo = null;
-      }
-      const effectiveAfter = resolveEffectiveAutonomy(policy, next);
-      if (!before.frozen && effectiveAfter.promotionMode === "auto" && category !== "governance") {
-        const ledger = readOutcomeLedger(repoId, { dataDir });
-        const catAfter = evaluateCategoryState({
-          category,
-          entries: ledger.entries,
-          ceiling: effectiveAfter.ceilings[category],
-          maxCeiling: effectiveAfter.maxCeilings[category],
-          promotionMode: effectiveAfter.promotionMode,
-          confirmedLevel: next.confirmedLevels[category] ?? 0,
-          maxBrierScore: effectiveAfter.maxBrierScore,
-          policyReset: false,
-          policyResetAtTs: next.categoryPolicyResets?.[category] ?? null,
-          chainValid: ledger.chainValid,
-          nowMs,
-        });
-        const prevLevel = before.categories[category].level;
-        if (catAfter.level > prevLevel) {
-          next.confirmedLevels[category] = catAfter.level;
-          next.lastAutoPromo = {
-            catId: category,
-            fromLvl: prevLevel,
-            toLvl: catAfter.level,
-            score: catAfter.score,
-            ceiling: catAfter.ceiling,
-            ts: now,
-          };
+      if (typeof action.promoteCategory === "string" && action.promoteCategory) {
+        const catId = action.promoteCategory;
+        if (!TRUST_CATEGORIES.includes(catId)) {
+          throw new Error(`Unknown category: ${catId}`);
+        }
+        const catState = before.categories[catId];
+        if (before.frozen) {
+          throw new Error("Cannot promote while ledger hash chain is broken");
+        }
+        if (!catState.promoReady || catState.eligibleNextLevel === null) {
+          throw new Error(`${catId} is not currently eligible for promotion`);
+        }
+        next.confirmedLevels[catId] = Math.min(catState.ceiling, catState.eligibleNextLevel);
+        if (next.lastAutoPromo?.catId === catId) {
+          next.lastAutoPromo = null;
         }
       }
-    }
 
-    if (typeof action.promoteCategory === "string" && action.promoteCategory) {
-      const catId = action.promoteCategory;
-      if (!TRUST_CATEGORIES.includes(catId)) {
-        throw new Error(`Unknown category: ${catId}`);
-      }
-      const catState = before.categories[catId];
-      if (before.frozen) {
-        throw new Error("Cannot promote while ledger hash chain is broken");
-      }
-      if (!catState.promoReady || catState.eligibleNextLevel === null) {
-        throw new Error(`${catId} is not currently eligible for promotion`);
-      }
-      next.confirmedLevels[catId] = Math.min(catState.ceiling, catState.eligibleNextLevel);
-      if (next.lastAutoPromo?.catId === catId) {
+      if (action.undoAutoPromo === true) {
+        const banner = current.lastAutoPromo;
+        next.promotionMode = "manual";
+        if (banner && TRUST_CATEGORIES.includes(banner.catId)) {
+          next.confirmedLevels[banner.catId] = Math.max(0, Number(banner.fromLvl) || 0);
+        }
         next.lastAutoPromo = null;
       }
-    }
 
-    if (action.undoAutoPromo === true) {
-      const banner = current.lastAutoPromo;
-      next.promotionMode = "manual";
-      if (banner && TRUST_CATEGORIES.includes(banner.catId)) {
-        next.confirmedLevels[banner.catId] = Math.max(0, Number(banner.fromLvl) || 0);
-      }
-      next.lastAutoPromo = null;
-    }
+      return writeTrustSettingsAtomic(repoId, next, { dataDir, now, alreadyLocked: true });
+    });
+  }
 
-    const saved = writeTrustSettingsAtomic(repoId, next, { dataDir, now, alreadyLocked: true });
-    const trust = evaluateRepoTrust({ repoId, policy, dataDir, nowMs });
-    return { ...saved, trust };
-  });
+  let modeSaved = null;
+  if (hasBeastAction) {
+    modeSaved = writeConversationModeAtomic(
+      repoId,
+      conversationId,
+      { beastOn: action.beastOn },
+      { dataDir, now },
+    );
+  }
+
+  const finalSettings = saved ?? readTrustSettings(repoId, { dataDir });
+  const trust = evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs });
+  return {
+    settings: finalSettings.settings,
+    settingsPath: finalSettings.settingsPath,
+    ...(modeSaved ? { mode: modeSaved.mode, modePath: modeSaved.modePath } : {}),
+    trust,
+  };
 }
 
 /**
@@ -547,10 +586,11 @@ export function recordOutcomeWithTrustSync({
   now = new Date().toISOString(),
   dataDir = null,
   baseRef = undefined,
+  conversationId = null,
 } = {}) {
   const nowMs = Date.parse(now) || Date.now();
   const repoId = scope?.repoId ?? null;
-  const before = repoId ? evaluateRepoTrust({ repoId, policy, dataDir, nowMs }) : null;
+  const before = repoId ? evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs }) : null;
   const appended = appendOutcome({
     workspaceDir,
     scope,
@@ -570,7 +610,7 @@ export function recordOutcomeWithTrustSync({
   });
   const effectiveRepoId = appended.entry.repoId;
   if (appended.duplicate) {
-    const unchangedTrust = before ?? evaluateRepoTrust({ repoId: effectiveRepoId, policy, dataDir, nowMs });
+    const unchangedTrust = before ?? evaluateRepoTrust({ repoId: effectiveRepoId, conversationId, policy, dataDir, nowMs });
     return { ...appended, trust: unchangedTrust };
   }
   const storeDir = resolveTrustStoreDir(effectiveRepoId, { dataDir });
@@ -633,6 +673,6 @@ export function recordOutcomeWithTrustSync({
     });
   }
 
-  const finalTrust = evaluateRepoTrust({ repoId: effectiveRepoId, policy, dataDir, nowMs });
+  const finalTrust = evaluateRepoTrust({ repoId: effectiveRepoId, conversationId, policy, dataDir, nowMs });
   return { ...appended, trust: finalTrust };
 }

@@ -1,6 +1,6 @@
 ---
 name: review-pr
-description: "Auto-route colleague PR reviews (1 PR, any-size queue, or PR stack) from git/GitHub facts, choosing /teach, /interrogate, /blast-radius, /security-audit, /fanout, /run-workflow, or /swarm automatically. Use for reviewing colleague PRs; use /pre-pr for your own branch proof gate."
+description: "Use when reviewing colleague PRs (1 PR, any-size queue, or stack) to auto-route /teach, /interrogate, /blast-radius, /security-audit, /fanout, /run-workflow, or /swarm from git facts."
 ---
 
 # Auto-Routed Colleague PR Review (`/review-pr`)

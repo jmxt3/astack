@@ -3,20 +3,35 @@ name: tdd
 description: "Use only when the user explicitly asks for TDD, a failing test, or a regression test, OR when the bug has an obvious cheap local test target. Skip when the test path is unclear, expensive, integration-heavy, or not requested."
 ---
 
-# TDD Bug Fix
+# TDD (Features & Bug Fixes)
 
-When fixing a bug with a clear, cheap test path, make the broken behavior executable before changing production code. The goal is a focused regression test that fails before the fix and passes after it.
+When fixing a bug or implementing a requested feature with a clear, cheap test path, make the expected behavior executable before writing production code. The goal is focused vertical slices tested through public seams that fail before the change and pass after it.
 
 Do not force a test when it would be impractical. If the available test would require broad harness setup, brittle mocks, slow end-to-end infrastructure, production-only state, vague reproduction steps, or large unrelated fixture churn, skip adding a new test and use the closest useful verification instead.
 
+See [`./references/writing-good-tests-and-mocks.md`](./references/writing-good-tests-and-mocks.md) for assertion quality, boundary-only mocking, and test-isolation rules.
+
 ## Workflow
 
-1. **Understand the bug.** Identify the intended behavior, current behavior, affected path, and smallest observable reproduction.
-2. **Choose the narrowest executable check.** Prefer the closest unit, component, integration, or regression test already used for that codepath. If no practical test path is obvious, do not create one from scratch just to satisfy the workflow.
-3. **Write the failing test first.** Add the smallest focused test that would have caught the bug. The test should encode intended behavior, not mirror the current implementation.
-4. **Run the new test before fixing.** Confirm it fails for the intended reason. If it passes or fails for an unrelated reason, correct the test or reproduction before editing the implementation.
-5. **Fix the bug.** Make the smallest production change that satisfies the intended behavior while preserving nearby contracts.
-6. **Rerun the regression test.** Confirm the test now passes.
+1. **Pre-agree public seams.** Before writing tests, state each public seam you will exercise, what bug or behavior it catches, and what it intentionally leaves uncovered.
+2. **Choose the narrowest executable check.** Prefer the closest unit, component, integration, or regression test already used for that codepath.
+3. **Run one vertical tracer-bullet cycle at a time.** Pick one seam, write one failing test, and watch it fail for the expected reason. Then write the minimal production code to make it pass, confirm green, and move to the next vertical slice. Never write a whole file of horizontal failing tests ahead of implementation.
+4. **Keep refactoring outside the red loop.** Only clean up structure after the active slice is green, then rerun tests before starting the next slice.
+
+## Scoped Anti-Rationalization Table
+
+Once TDD is active for a seam, never skip the failing step:
+
+| Excuse | Reality | Required Action |
+| --- | --- | --- |
+| "It is too simple to watch red first" | Unwatched tests often pass trivially on stale code or wrong assertions | Run the single test first and record the expected failure |
+| "The production edit is already written" | An unverified post-hoc test can be tautological or non-load-bearing | Prove it catches failure via `skills/pre-pr/scripts/prove-test.mjs`, or revert and write test-first |
+| "Writing all tests up front saves time" | Bulk speculative tests lock internal shapes and fail noisily before code exists | Go one vertical slice at a time (`red -> green -> next slice`) |
+| "This unit file passed, so the suite is green" | Passing only one new file misses regressions in callers and shared fixtures | Run the full project test suite before reporting done |
+
+## Full-Suite Honesty Rule
+
+Passing only the newly added test file is not a green suite. Run the project's real test command before closing work, and report every observed failure by exact test name without masking or skipping failing suites.
 
 ## If a Failing Test Is Impractical
 

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: "Explore an engineering or API design across competing candidate architectures in parallel, screen for Ousterhout design red flags, synthesize one coherent winner via /arena, and hand off a type sketch + rationale before implementation. Use for /architect or \"design this before coding\"."
+description: "Use for /architect or when designing a new module, API, or cross-boundary change before writing implementation code."
 ---
 
 # Architect
@@ -14,9 +14,11 @@ Read before proposing structure (`principle-prove-it-works`):
 1. Run [`how`](../how/SKILL.md) over the subsystems, callers, wire schemas, and state ownership this design touches. Cite real files and symbols you read.
 2. Run [`why`](../why/SKILL.md) whenever the change moves ownership, alters layer boundaries, or replaces an existing abstraction so past constraints are not silently broken.
 3. Capture a crisp grounding brief (under one page) stating:
-   - Core problem and domain invariants (`principle-model-the-domain`, `principle-foundational-thinking`).
+   - Core problem, domain invariants, and any `GLOSSARY.md` term conflicts sharpened during grounding (`principle-model-the-domain`, `principle-foundational-thinking`).
    - External boundary constraints and what illegal states types should exclude (`principle-boundary-discipline`, `principle-type-system-discipline`, `principle-encode-lessons-in-structure`).
    - Empirical forks settled via throwaway experiments (`playbooks/prototype.md`), reserving `ask_question` or `/grill-me` strictly for genuine product decisions code cannot decide.
+
+- **3-Criteria Lean ADR Bar.** Write a short `docs/adr/NNNN-slug.md` record only when all three hold: (1) **Hard to reverse**, (2) **Surprising without context**, and (3) **Real trade-off** with rejected options. Delete superseded ADRs cleanly once a later architectural decision replaces them.
 
 ## Phase B. Sketch
 

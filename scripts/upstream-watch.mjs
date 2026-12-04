@@ -10,7 +10,7 @@ import { DEFAULT_ROOT_DIR, RESERVED_SKILL_NAMES } from "./catalog.mjs";
 const WATCH_USAGE = `Usage: node scripts/upstream-watch.mjs [options]
 
 Options:
-  --source-id <id>     Upstream source id: pstack, gstack, security-audit-skill, or all (default: pstack)
+  --source-id <id>     Upstream source id: pstack, gstack, security-audit-skill, mattpocock-skills, superpowers, or all (default: pstack)
   --source <git-dir>   Local git repository checkout to inspect instead of temp cache
   --fetch              Clone or fetch upstream into OS temp dir before diffing
   --since <ref>        Override baseline/lastReviewed git ref for diffing

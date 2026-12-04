@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sanitizeConversationId } from "./envelope.mjs";
 import { resolveEnrolledWorkspaceScope } from "./policy.mjs";
 import { TRUST_CATEGORIES } from "./risk.mjs";
 
@@ -32,7 +33,6 @@ const SAFE_REPO_ID_RE = /^[0-9a-f]{8,64}$/i;
 export const DEFAULT_TRUST_SETTINGS = {
   schemaVersion: 1,
   updatedAt: null,
-  beastOn: false,
   promotionMode: "manual",
   ceilings: {
     docs: 2,
@@ -561,7 +561,6 @@ function normalizeSettings(raw) {
   return {
     schemaVersion: 1,
     updatedAt: typeof src.updatedAt === "string" ? src.updatedAt : null,
-    beastOn: Boolean(src.beastOn),
     promotionMode,
     ceilings,
     confirmedLevels,
@@ -668,6 +667,141 @@ export function writeTrustSettingsAtomic(repoId, patchOrSettings, options = {}) 
     return doWrite();
   }
   return withTrustStoreLock(storeDir, "settings.lock", doWrite);
+}
+
+function normalizeRawConversationId(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || /[\\/\0]/.test(trimmed) || trimmed.includes("..") || trimmed === ".") {
+    return null;
+  }
+  const safeId = sanitizeConversationId(trimmed);
+  if (!safeId || (safeId === "default" && trimmed !== "default")) {
+    return null;
+  }
+  return safeId;
+}
+
+function assertPathNotSymlink(targetPath, label) {
+  try {
+    if (fs.lstatSync(targetPath).isSymbolicLink()) {
+      throw new Error(`Refusing symlink ${label}: ${path.basename(targetPath)}`);
+    }
+  } catch (err) {
+    if (err?.code === "ENOENT") return;
+    throw err;
+  }
+}
+
+/**
+ * Resolves `${PLUGIN_DATA}/trust/<repoId>/sessions/<conversationId>.json` safely after validating both IDs.
+ */
+export function resolveConversationModePath(repoId, conversationId, options = {}) {
+  const storeDir = resolveTrustStoreDir(repoId, options);
+  if (!storeDir) return null;
+  const safeId = normalizeRawConversationId(conversationId);
+  if (!safeId) return null;
+  const sessionsDir = path.resolve(storeDir, "sessions");
+  const modePath = path.resolve(sessionsDir, `${safeId}.json`);
+  if (path.dirname(modePath) !== sessionsDir) {
+    return null;
+  }
+  return { storeDir, sessionsDir, safeId, modePath };
+}
+
+/**
+ * Reads per-conversation Auto/Manual mode from `${PLUGIN_DATA}/trust/<repoId>/sessions/<conversationId>.json`.
+ */
+export function readConversationMode(repoId, conversationId, options = {}) {
+  const resolved = resolveConversationModePath(repoId, conversationId, options);
+  const safeId = resolved?.safeId ?? null;
+  const fallbackMode = {
+    schemaVersion: 1,
+    conversationId: safeId,
+    beastOn: false,
+    updatedAt: null,
+  };
+  if (!resolved) {
+    return {
+      present: false,
+      parseError: null,
+      conversationId: null,
+      modePath: null,
+      mode: fallbackMode,
+    };
+  }
+  if (!fs.existsSync(resolved.modePath)) {
+    return {
+      present: false,
+      parseError: null,
+      conversationId: safeId,
+      modePath: resolved.modePath,
+      mode: fallbackMode,
+    };
+  }
+  try {
+    assertPathNotSymlink(resolved.sessionsDir, "session directory");
+    assertPathNotSymlink(resolved.modePath, "session mode file");
+    const parsed = JSON.parse(fs.readFileSync(resolved.modePath, "utf8"));
+    return {
+      present: true,
+      parseError: null,
+      conversationId: safeId,
+      modePath: resolved.modePath,
+      mode: {
+        schemaVersion: 1,
+        conversationId: safeId,
+        beastOn: Boolean(parsed?.beastOn),
+        updatedAt: typeof parsed?.updatedAt === "string" ? parsed.updatedAt : null,
+      },
+    };
+  } catch (err) {
+    return {
+      present: false,
+      parseError: err?.message ?? "Invalid conversation mode JSON",
+      conversationId: safeId,
+      modePath: resolved.modePath,
+      mode: fallbackMode,
+    };
+  }
+}
+
+/**
+ * Atomically persists per-conversation Auto/Manual mode to `${PLUGIN_DATA}/trust/<repoId>/sessions/<conversationId>.json`.
+ */
+export function writeConversationModeAtomic(repoId, conversationId, patch = {}, options = {}) {
+  const resolved = resolveConversationModePath(repoId, conversationId, options);
+  if (!resolved) {
+    throw new Error("Valid repoId and conversationId are required for conversation mode write");
+  }
+  assertPathNotSymlink(resolved.storeDir, "trust store directory");
+  assertPathNotSymlink(resolved.sessionsDir, "session directory");
+  assertPathNotSymlink(resolved.modePath, "session mode file");
+
+  const nextMode = {
+    schemaVersion: 1,
+    conversationId: resolved.safeId,
+    beastOn: Boolean(patch?.beastOn),
+    updatedAt: options.now ?? new Date().toISOString(),
+  };
+
+  const doWrite = () => {
+    fs.mkdirSync(resolved.sessionsDir, { recursive: true });
+    assertPathNotSymlink(resolved.sessionsDir, "session directory");
+    assertPathNotSymlink(resolved.modePath, "session mode file");
+    const tmp = path.join(
+      resolved.sessionsDir,
+      `${resolved.safeId}.json.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
+    );
+    fs.writeFileSync(tmp, `${JSON.stringify(nextMode, null, 2)}\n`, "utf8");
+    renameWithRetrySync(tmp, resolved.modePath);
+    return { mode: nextMode, modePath: resolved.modePath };
+  };
+
+  if (options.alreadyLocked === true) {
+    return doWrite();
+  }
+  return withTrustStoreLock(resolved.storeDir, `session.${resolved.safeId}.lock`, doWrite);
 }
 
 /**

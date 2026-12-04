@@ -1,6 +1,6 @@
 ---
 name: unslop
-description: Cut AI tells from any writing.
+description: "Use when drafting or editing replies, docs, commit messages, or PR prose to strip AI writing tells."
 ---
 
 # Unslop
