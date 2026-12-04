@@ -1,13 +1,13 @@
 ---
 name: deslop
-description: "Pre-commit anti-slop cleanup pass: inspect the entire branch diff, strip unnecessary helpers, defensive fallbacks, dead compatibility layers, justificatory comments, and scope creep, then re-verify everything cleanly after the final edit."
+description: "Use when inspecting a branch diff before committing to remove unnecessary helpers, dead compatibility layers, defensive clutter, and scope creep."
 ---
 
 # Deslop
 
 Before calling any non-trivial change done, step back and audit your own diff like an unforgiving senior staff reviewer (`principle-laziness-protocol`, `principle-subtract-before-you-add`, `principle-minimize-reader-load`).
 
-Pair this pass with [`no-comments`](../no-comments/SKILL.md) (or the `comment-sicko` subagent) for pure comment/type-suppression hygiene, and [`unslop`](../unslop/SKILL.md) when a larger module needs structural surgery.
+Pair this pass with [`no-comments`](../no-comments/SKILL.md) (or the `comment-sicko` subagent) for pure comment/type-suppression hygiene, [`unslop`](../unslop/SKILL.md) for prose AI-tell cleanup, and [`audit-architecture`](../audit-architecture/SKILL.md) or [`architect`](../architect/SKILL.md) when a larger module needs structural surgery.
 
 ## 1. Inspect the Entire Diff Unfiltered
 

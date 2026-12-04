@@ -1,6 +1,8 @@
 {
   "maxAutoInvokeSkills": 20,
-  "maxAutoInvokeDescriptionBytes": 5500,
+  "maxAutoInvokeDescriptionBytes": 4200,
+  "maxAutoInvokeSkillDescriptionBytes": 260,
+  "requireAutoInvokeTriggerClause": true,
   "maxSubagents": 5,
   "maxSubagentDescriptionBytes": 900,
   "manualOnlySkills": [

@@ -1,6 +1,6 @@
 ---
 name: architect
-description: "Explore an engineering or API design across competing candidate architectures in parallel, screen for Ousterhout design red flags, synthesize one coherent winner via /arena, and hand off a type sketch + rationale before implementation. Use for /architect or \"design this before coding\"."
+description: "Use for /architect or when designing a new module, API, or cross-boundary change before writing implementation code."
 ---
 
 # Architect

@@ -541,11 +541,11 @@ test("validateAStack rejects inspiration leaks outside README.md and CREDITS.md 
     );
     writeFile(
       path.join(tmp, "README.md"),
-      "# AStack\n\nInspired by Lauren Tan (@poteto) pstack, Garry Tan (@garrytan) gstack, and cloudflare/security-audit-skill.\n",
+      "# AStack\n\nInspired by Lauren Tan (@poteto) pstack, Garry Tan (@garrytan) gstack, cloudflare/security-audit-skill, Matt Pocock (mattpocock), and Jesse Vincent (obra/superpowers).\n",
     );
     writeFile(
       path.join(tmp, "CREDITS.md"),
-      "# Credits\n\nCredits pstack, gstack, Lauren Tan, Garry Tan, and cloudflare/security-audit-skill.\n",
+      "# Credits\n\nCredits pstack, gstack, Lauren Tan, Garry Tan, cloudflare/security-audit-skill, mattpocock, and obra/superpowers.\n",
     );
     writeFile(
       path.join(tmp, "skills", "clean", "SKILL.md"),
@@ -585,7 +585,7 @@ test("validateAStack rejects inspiration leaks outside README.md and CREDITS.md 
     );
     writeFile(
       path.join(tmp, "docs", "bad-doc.md"),
-      "# Bad Doc\n\nSee https://github.com/garrytan/gstack and pstack.\n",
+      "# Bad Doc\n\nSee https://github.com/garrytan/gstack and pstack, plus Matt Pocock, @mattpocock, Jesse Vincent, and obra/superpowers.\n",
     );
     writeFile(
       path.join(tmp, "scripts", "mcp", "tools.mjs"),
@@ -612,6 +612,11 @@ test("validateAStack rejects inspiration leaks outside README.md and CREDITS.md 
     assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-garrytan/);
     assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-gstack/);
     assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-pstack/);
+    assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-matt-pocock/);
+    assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-mattpocock/);
+    assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-jesse-vincent/);
+    assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-obra-superpowers/);
+    assert.match((byFile.get("docs/bad-doc.md") ?? []).join("\n"), /inspiration-superpowers/);
     assert.match((byFile.get("scripts/mcp/tools.mjs") ?? []).join("\n"), /inspiration-pstack/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -786,6 +791,76 @@ test("audit-surfaces.mjs --help/-h and --json pass on live repo and fail on drif
     assert.ok(
       failJson.unknownSlashCommands.some((u) => u.command === "/nonexistent-slash-cmd"),
       "Expected unrecognized /nonexistent-slash-cmd report",
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("validateAStack enforces opt-in requireAutoInvokeTriggerClause and maxAutoInvokeSkillDescriptionBytes", () => {
+  const tmp = makeTempDir("astack-auto-desc-guard-");
+  try {
+    writeFile(path.join(tmp, "plugin.json"), JSON.stringify({ name: "astack", author: { name: "João Machete" } }));
+    writeFile(path.join(tmp, "LICENSE"), "Lauren Tan\nJoão Machete\n");
+    writeFile(
+      path.join(tmp, "skills", "good-when", "SKILL.md"),
+      '---\nname: good-when\ndescription: "Use when verifying CLI behavior."\n---\n\n# Good When\n',
+    );
+    writeFile(
+      path.join(tmp, "skills", "good-for", "SKILL.md"),
+      '---\nname: good-for\ndescription: "Use for design reviews."\n---\n\n# Good For\n',
+    );
+    writeFile(
+      path.join(tmp, "skills", "good-slug", "SKILL.md"),
+      '---\nname: good-slug\ndescription: "Use /good-slug for targeted runs."\n---\n\n# Good Slug\n',
+    );
+    writeFile(
+      path.join(tmp, "skills", "manual-no-trigger", "SKILL.md"),
+      '---\nname: manual-no-trigger\ndescription: "Summary only without trigger clause."\ndisable-model-invocation: true\n---\n\n# Manual\n',
+    );
+    writeFile(
+      path.join(tmp, "skills", "missing-trigger", "SKILL.md"),
+      '---\nname: missing-trigger\ndescription: "Runs a workflow without stating when to trigger it."\n---\n\n# Missing Trigger\n',
+    );
+
+    writeFile(
+      path.join(tmp, "scripts", "catalog.json"),
+      JSON.stringify({
+        manualOnlySkills: ["manual-no-trigger"],
+      }),
+    );
+    const baseline = validateAStack(tmp, { withAgy: false });
+    assert.equal(baseline.ok, true, JSON.stringify(baseline.errors));
+
+    writeFile(
+      path.join(tmp, "scripts", "catalog.json"),
+      JSON.stringify({
+        requireAutoInvokeTriggerClause: true,
+        maxAutoInvokeSkillDescriptionBytes: 60,
+        manualOnlySkills: ["manual-no-trigger"],
+      }),
+    );
+    writeFile(
+      path.join(tmp, "skills", "too-long", "SKILL.md"),
+      `---\nname: too-long\ndescription: "Use when ${"x".repeat(60)}."\n---\n\n# Too Long\n`,
+    );
+
+    const strict = validateAStack(tmp, { withAgy: false });
+    assert.equal(strict.ok, false);
+    const msgs = strict.errors.map((e) => `${e.file}: ${e.message}`);
+    assert.equal(msgs.some((m) => m.includes("good-when")), false);
+    assert.equal(msgs.some((m) => m.includes("good-for")), false);
+    assert.equal(msgs.some((m) => m.includes("good-slug")), false);
+    assert.equal(msgs.some((m) => m.includes("manual-no-trigger")), false);
+    assert.equal(
+      msgs.some((m) => m.startsWith("skills/missing-trigger/SKILL.md:") && /explicit trigger clause/.test(m)),
+      true,
+      msgs.join("\n"),
+    );
+    assert.equal(
+      msgs.some((m) => m.startsWith("skills/too-long/SKILL.md:") && /exceeding maxAutoInvokeSkillDescriptionBytes \(60\)/.test(m)),
+      true,
+      msgs.join("\n"),
     );
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 ---
 name: control-ui
-description: "Antigravity UI Control Glass: drive live web and desktop/Electron interfaces like a real user via /browser (built-in browser on App v2.30.0+ or Chrome DevTools MCP v144+), collect DOM/network/trace evidence, and clean up started daemons cleanly. Use for UI bug reproduction, visual/behavioral verification, and perf hillclimbing."
+description: "Use when reproducing UI bugs, verifying web or Electron behavior in a live browser, or collecting DOM, network, and trace proof."
 ---
 
 # Control UI ("Control Glass" for Interfaces)

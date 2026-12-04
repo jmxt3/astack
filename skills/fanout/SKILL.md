@@ -1,6 +1,6 @@
 ---
 name: fanout
-description: "Lightweight N-way parallel subagent execution via Antigravity invoke_subagent for fast read-only sweeps, parallel fixes across disjoint files, and multi-perspective checks. Use /fanout for focused concurrent subagents; graduate to native Antigravity /swarm when workers need a live shared board, peer coordination, or independent @verifier gates."
+description: "Use for /fanout or when running 2 to 5 independent read-only sweeps, disjoint fixes, or competing approaches in parallel subagents."
 ---
 
 # Fanout
