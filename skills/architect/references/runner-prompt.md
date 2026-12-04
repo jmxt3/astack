@@ -17,4 +17,11 @@ Apply the following discipline. The orchestrator compares candidates on these ax
 - Idempotent state transitions where applicable, per the **make-operations-idempotent** principle skill. Ask what happens if the operation runs twice or crashes halfway.
 - Short call chains. If tracing the flow needs more than three files, flatten the hierarchy, per the **laziness-protocol** and **minimize-reader-load** principle skills.
 
-You are one of the parallel runners, each on a different model. Produce the best design your model can make. Don't hedge against the others. Differences between candidates are the signal used to pick a base and graft. Converging on a safe-looking middle defeats the exploration.
+When assigned one of the four **orthogonal candidate lenses**, commit fully to that axis so parallel runs diverge structurally:
+
+1. **Minimize to 1 to 3 entry points:** collapse callers behind the smallest deep API surface possible.
+2. **Maximize flexibility:** isolate extension points for future policy or strategy swaps cleanly.
+3. **Optimize the default caller:** make the 90% common path trivial with safe defaults and minimal ceremony.
+4. **Ports and adapters:** keep pure core domain logic completely free of transport, storage, and UI wiring.
+
+You are one of the parallel runners, each on a different model or lens. Produce the best design your lens can make. Don't hedge against the others. Differences between candidates are the signal used to pick a base and graft. Converging on a safe-looking middle defeats the exploration.
