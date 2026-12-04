@@ -42,7 +42,7 @@ Give every worker:
 
 1. Its exact slice, out-of-bounds files, pinned `git rev-parse HEAD` SHA, and measurement method.
 2. The strict worker return contract (`<= 15` lines in chat, writing verbose command logs to an assigned scratch report file when given one):
-   - Verdict (`DONE` / `PASS`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, or `ISSUES` / `BLOCKED`).
+   - Status matching role: builders (`astack-agent`) emit `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, or `BLOCKED`; verifiers and review slices emit `PASS`, `ISSUES`, or `BLOCKED`.
    - Echoed commit SHA and measurement method actually executed.
    - Observed command outputs (`principle-prove-it-works`).
    - An `ISSUES` worker MUST report **every** provable defect found in its slice rather than stopping at the first failure.

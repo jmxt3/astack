@@ -5,7 +5,7 @@ Every new or edited skill follows three gates before landing in AStack.
 ## 1. Frontmatter and discovery contract
 
 - **Manual-only by default.** List every user-invoked or workflow-heavy skill in `manualOnlySkills` inside `scripts/catalog.json` (`disable-model-invocation: true`), keeping its `description:` as a crisp one-line summary for humans.
-- **Trigger-only auto-invoke descriptions.** Every auto-invocable skill must stay `<= 260` bytes and start with an explicit trigger clause (`Use when...`, `Use for...`, or `Use /slug...`) matching `AUTO_INVOKE_TRIGGER_REGEX` in `scripts/catalog.mjs`. Describe **when** to invoke, never internal workflow steps, so the agent does not shortcut the skill body from its description alone.
+- **Trigger-only auto-invoke descriptions.** Every auto-invocable skill must stay `<= 260` bytes and include an explicit trigger clause (`Use when...`, `Use for...`, or `Use /slug...`, ideally at the start) matching `AUTO_INVOKE_TRIGGER_REGEX` in `scripts/catalog.mjs`. Describe **when** to invoke, never internal workflow steps, so the agent does not shortcut the skill body from its description alone.
 - **Size ceiling.** Keep every `SKILL.md` well below Antigravity's `24,000`-byte per-file truncation cap (`MAX_ANTIGRAVITY_BYTES`). Move detailed rubrics, checklists, and examples into `references/` or `scripts/` via relative Markdown links.
 
 ## 2. Match the form to the failure

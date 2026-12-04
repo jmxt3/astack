@@ -96,19 +96,53 @@ function resolveExecutable(bin) {
   return bin;
 }
 
+class ProbeExecutionError extends Error {
+  constructor(message) {
+    super(message);
+    this.code = "PROBE_EXECUTION_ERROR";
+  }
+}
+
+function pathExistsOrSymlink(target) {
+  try {
+    fs.lstatSync(target);
+    return true;
+  } catch (err) {
+    if (err?.code === "ENOENT" || err?.code === "ENOTDIR") {
+      return false;
+    }
+    throw err;
+  }
+}
+
 function defaultRunProbe(templateTokens, files, cwd) {
   const expanded = buildCommandArgs(templateTokens, files);
   const [rawBin, ...args] = expanded;
   const env = { ...process.env };
   delete env.NODE_TEST_CONTEXT;
-  const result = spawnSync(resolveExecutable(rawBin), args, {
+
+  let cmd = resolveExecutable(rawBin);
+  let cmdArgs = args;
+  if (
+    process.platform === "win32" &&
+    (/\.(?:cmd|bat)$/i.test(rawBin) || /^(?:npm|npx|pnpm|yarn)$/i.test(rawBin))
+  ) {
+    const shim = /\.(?:cmd|bat)$/i.test(rawBin) ? rawBin : `${rawBin}.cmd`;
+    if ([shim, ...args].some((token) => /[\r\n&|<>^%!]/.test(token))) {
+      throw new ProbeExecutionError(`Unsafe shell metacharacter in Windows batch command arguments for "${rawBin}"`);
+    }
+    cmd = "cmd.exe";
+    cmdArgs = ["/d", "/s", "/c", shim, ...args];
+  }
+
+  const result = spawnSync(cmd, cmdArgs, {
     cwd,
     env,
     encoding: "utf8",
     shell: false,
   });
   if (result.error) {
-    throw result.error;
+    throw new ProbeExecutionError(`Failed to run "${rawBin}": ${result.error.message}`);
   }
   return { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
@@ -157,12 +191,12 @@ export function findPolluter({
 
   const resolvedCwd = path.resolve(cwd);
   const artifactPath = path.isAbsolute(artifact) ? artifact : path.resolve(resolvedCwd, artifact);
-  const candidateFiles = collectFiles([], files, resolvedCwd);
+  const candidateFiles = collectFiles([], files ?? [], resolvedCwd);
   if (candidateFiles.length === 0) {
     throw new Error("At least one test file is required via --files or positional arguments");
   }
 
-  if (fs.existsSync(artifactPath)) {
+  if (pathExistsOrSymlink(artifactPath)) {
     return {
       ok: false,
       status: "pre_existing_artifact",
@@ -186,8 +220,13 @@ export function findPolluter({
   function probe(batch) {
     for (const file of batch) checkedSet.add(file);
     const execResult = runProbe(templateTokens, batch, resolvedCwd);
-    const created = fs.existsSync(artifactPath);
-    runs.push({ files: [...batch], created, exitCode: execResult.status });
+    const created = pathExistsOrSymlink(artifactPath);
+    runs.push({
+      files: [...batch],
+      created,
+      exitCode: execResult.status,
+      stderr: (execResult.stderr ?? "").trim(),
+    });
     if (created) {
       fs.rmSync(artifactPath, { recursive: true, force: true });
     }
@@ -241,6 +280,22 @@ export function findPolluter({
     };
   }
 
+  const allProbesFailed = runs.length > 0 && runs.every((r) => r.exitCode !== 0);
+  if (allProbesFailed) {
+    const lastRun = runs[runs.length - 1];
+    const stderrHint = lastRun.stderr ? `: ${lastRun.stderr.split(/\r?\n/)[0]}` : "";
+    return {
+      ok: false,
+      status: "probe_error",
+      polluter: null,
+      artifact: normalizedArtifact,
+      mode,
+      checkedCount: checkedSet.size,
+      runs: runs.length,
+      message: `Every test probe exited non-zero (last exit ${lastRun.exitCode})${stderrHint}`,
+    };
+  }
+
   return {
     ok: true,
     status: "not_found",
@@ -291,9 +346,10 @@ function main() {
       cwd,
     });
   } catch (err) {
+    const errStatus = err?.code === "PROBE_EXECUTION_ERROR" ? "probe_error" : "invalid_args";
     if (parsed.values.json) {
       process.stdout.write(
-        `${JSON.stringify({ ok: false, status: "invalid_args", error: err.message }, null, 2)}\n`,
+        `${JSON.stringify({ ok: false, status: errStatus, error: err.message }, null, 2)}\n`,
       );
     } else {
       process.stderr.write(`Error: ${err.message}\n`);
@@ -307,7 +363,7 @@ function main() {
     process.stdout.write(`${report.message} (mode=${report.mode}, runs=${report.runs})\n`);
   }
 
-  if (report.status === "pre_existing_artifact") {
+  if (report.status === "pre_existing_artifact" || report.status === "probe_error") {
     process.exit(2);
   }
 }

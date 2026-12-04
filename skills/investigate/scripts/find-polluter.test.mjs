@@ -155,3 +155,25 @@ test("find-polluter.mjs supports --help and -h with Usage output", () => {
     assert.equal(res.stderr, "");
   }
 });
+
+test("find-polluter.mjs exits 2 with probe_error on missing binary or broken test flags", () => {
+  const tmp = makeTempWorkspace("find-polluter-probe-err-");
+  try {
+    const files = createFixtureSuite(tmp, 2, -1, "out/never.txt");
+    const missingBin = runCli(
+      ["--artifact", "out/never.txt", "--test-cmd", "nonexistent-test-runner-xyz {file}", "--cwd", tmp, "--json", ...files],
+      tmp,
+    );
+    assert.equal(missingBin.status, 2);
+    assert.equal(JSON.parse(missingBin.stdout).status, "probe_error");
+
+    const badFlag = runCli(
+      ["--artifact", "out/never.txt", "--test-cmd", "node --bogus-flag-xyz {file}", "--cwd", tmp, "--json", ...files],
+      tmp,
+    );
+    assert.equal(badFlag.status, 2);
+    assert.equal(JSON.parse(badFlag.stdout).status, "probe_error");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

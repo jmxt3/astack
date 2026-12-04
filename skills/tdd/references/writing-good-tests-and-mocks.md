@@ -37,5 +37,5 @@ Mock only true external boundaries such as payment gateways, email providers, re
 When tightening or fixing a subtle invariant test, prove it fails cleanly when broken using `skills/pre-pr/scripts/prove-test.mjs`:
 
 ```bash
-node skills/pre-pr/scripts/prove-test.mjs --test "<test-command>"
+node skills/pre-pr/scripts/prove-test.mjs --base <base-ref> --test-path <test-file> -- node --test <test-file>
 ```

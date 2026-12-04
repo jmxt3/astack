@@ -63,7 +63,7 @@ AStack names its lightweight parallel subagent runner [`/fanout`](../../fanout/S
 
 ### Compaction-Surviving Plan Progress & Rulings Ledger
 
-For multi-task orchestrated or `/swarm` runs, append durable one-line state entries in `<artifact-dir>/scratch/plan-progress.md` after every task and ruling so context compaction never loses progress:
+For multi-task orchestrated or `/swarm` runs, append durable one-line state entries in `<artifact-dir>/scratch/plan-progress.md` (or record decision rows in an active `show-me-your-work` TSV log if one is already tracking the run) after every task and ruling so context compaction never loses progress:
 
 - `Task N: complete (<base7>..<head7>)`
 - `Ruling: <decision>. Why: <reason>. Cost if wrong: <risk>.`
