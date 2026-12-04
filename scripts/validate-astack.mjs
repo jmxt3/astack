@@ -5,6 +5,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
+  AUTO_INVOKE_TRIGGER_REGEX,
   EXPECTED_NATIVE_COMMANDS,
   MAX_ANTIGRAVITY_BYTES,
   RESERVED_SKILL_NAMES,
@@ -81,6 +82,11 @@ const INSPIRATION_LEAK_PATTERNS = [
   { id: "inspiration-pstack", regex: /\bpstack\b/gi },
   { id: "inspiration-gstack", regex: /\bgstack\b/gi },
   { id: "inspiration-security-audit-skill", regex: /\b(?:cloudflare\/)?security-audit-skill\b/gi },
+  { id: "inspiration-matt-pocock", regex: /\bmatt\s+pocock\b/gi },
+  { id: "inspiration-mattpocock", regex: /(?<![a-zA-Z0-9_])@?mattpocock\b/gi },
+  { id: "inspiration-jesse-vincent", regex: /\bjesse\s+vincent\b/gi },
+  { id: "inspiration-obra-superpowers", regex: /(?<![a-zA-Z0-9_])obra\/superpowers\b/gi },
+  { id: "inspiration-superpowers", regex: /\bsuperpowers\b/gi },
 ];
 
 const COMPETING_WORKFLOW_LEAK_PATTERNS = [
@@ -769,8 +775,22 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
       if (isManualOnly) {
         manualOnlySkillCount.push(entry.name);
       } else {
-        const descBytes = Buffer.byteLength(`${keyMap.name ?? entry.name}\n${keyMap.description ?? ""}`, "utf8");
-        autoInvokeSkills.push({ name: entry.name, bytes: descBytes });
+        const rawDesc = keyMap.description ?? "";
+        const trimmedDesc = rawDesc.trim();
+        const unquotedDesc =
+          trimmedDesc.length >= 2 &&
+          ((trimmedDesc.startsWith('"') && trimmedDesc.endsWith('"')) ||
+            (trimmedDesc.startsWith("'") && trimmedDesc.endsWith("'")))
+            ? trimmedDesc.slice(1, -1)
+            : trimmedDesc;
+        const descBytes = Buffer.byteLength(`${keyMap.name ?? entry.name}\n${rawDesc}`, "utf8");
+        autoInvokeSkills.push({
+          name: entry.name,
+          rel,
+          bytes: descBytes,
+          descBytes: Buffer.byteLength(unquotedDesc, "utf8"),
+          description: unquotedDesc,
+        });
         autoInvokeDescriptionBytes += descBytes;
         const normalizedDesc = (keyMap.description ?? "").trim().toLowerCase().replace(/\s+/g, " ");
         if (normalizedDesc) {
@@ -824,6 +844,27 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
           file: "scripts/catalog.json",
           message: `Auto-invocable startup description bytes ${autoInvokeDescriptionBytes} exceeds maxAutoInvokeDescriptionBytes (${catalog.maxAutoInvokeDescriptionBytes}); largest: ${top}`,
         });
+      }
+      if (catalog.requireAutoInvokeTriggerClause === true) {
+        for (const skill of autoInvokeSkills) {
+          if (!AUTO_INVOKE_TRIGGER_REGEX.test(skill.description)) {
+            errors.push({
+              file: skill.rel,
+              message:
+                'Auto-invocable skill description must include an explicit trigger clause (such as "Use when...", "Use for...", or "Use /slug...")',
+            });
+          }
+        }
+      }
+      if (typeof catalog.maxAutoInvokeSkillDescriptionBytes === "number") {
+        for (const skill of autoInvokeSkills) {
+          if (skill.descBytes > catalog.maxAutoInvokeSkillDescriptionBytes) {
+            errors.push({
+              file: skill.rel,
+              message: `Auto-invocable skill description is ${skill.descBytes} bytes, exceeding maxAutoInvokeSkillDescriptionBytes (${catalog.maxAutoInvokeSkillDescriptionBytes})`,
+            });
+          }
+        }
       }
     } catch (err) {
       errors.push({ file: "scripts/catalog.json", message: `Invalid JSON: ${err.message}` });

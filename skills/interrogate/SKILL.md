@@ -1,6 +1,6 @@
 ---
 name: interrogate
-description: "Adversarial multi-agent code and design review: give a change and its intent to independent adversaries in isolated workspaces, require each finding to be proven with a run against real code, rerun every finding in the parent to verify, and report verified breaks plus dropped noise without applying fixes. Use for /interrogate or skeptical branch review."
+description: "Use for /interrogate or skeptical adversarial review of an existing diff, branch, or prototype to prove concrete breakages."
 ---
 
 # Interrogate

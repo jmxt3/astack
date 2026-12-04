@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_ROOT_DIR = path.resolve(__dirname, "..");
 export const MAX_ANTIGRAVITY_BYTES = 24000;
+export const AUTO_INVOKE_TRIGGER_REGEX = /\b(?:use\s+(?:when|for|only when|if|\/[a-z0-9-]+)|apply\s+when)\b/i;
 
 export const EXPECTED_NATIVE_COMMANDS = [
   "/boost",

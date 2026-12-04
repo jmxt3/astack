@@ -14,7 +14,9 @@ Invoke when the user says "reflect" or "/reflect". Skip when the conversation is
 
 When `run_workflow` is available, you can automate trajectory extraction and the three parallel reviewer lenses in one call by invoking `run_workflow(ScriptPath="<skill-dir>/scripts/workflows/reflect-session.py", Args={"last": 40})`. Otherwise, locate this conversation's transcript at `<appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl` (and `transcript_full.jsonl` when `truncated_fields` is present on a step) as named in the system prompt. Never scan across unrelated conversation folders unless explicitly asked to inspect another session.
 
-Inspect the opening `USER_INPUT` step in `transcript.jsonl` (or verify `step_index: 0` / earliest user request) to confirm it matches the active session. If logs are unavailable or unreadable, pass a tight, factual digest of the session instead.
+Inspect the opening `USER_INPUT` step in `transcript.jsonl` (or verify `step_index: 0` / earliest user request) to confirm it matches the active session. **Transcript Context-Safety Guard:** JSONL lines holding large tool outputs can span megabytes; slice, filter, or stream bounded fields (line offsets, tool-name filters, head/tail slices) instead of dumping raw `transcript_full.jsonl` lines into context blindly. If logs are unavailable or unreadable, pass a tight, factual digest of the session instead.
+
+Require strict **`path:line` citation discipline** (plus explicit **cost/time and repeated-work** observation checks across the trajectory): drop any candidate finding that cannot cite exact observed steps, files, or lines. Replace any secrets, tokens, or auth headers with `<REDACTED>` and run a **scrub + scrub-audit** check before sharing session extracts or digests externally.
 
 ## 2. Spawn three reviewers in parallel
 

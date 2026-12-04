@@ -1,6 +1,6 @@
 ---
 name: fanout
-description: "Lightweight N-way parallel subagent execution via Antigravity invoke_subagent for fast read-only sweeps, parallel fixes across disjoint files, and multi-perspective checks. Use /fanout for focused concurrent subagents; graduate to native Antigravity /swarm when workers need a live shared board, peer coordination, or independent @verifier gates."
+description: "Use for /fanout or when running 2 to 5 independent read-only sweeps, disjoint fixes, or competing approaches in parallel subagents."
 ---
 
 # Fanout
@@ -41,11 +41,12 @@ Launch all independent workers in one turn via `invoke_subagent`. Default model 
 Give every worker:
 
 1. Its exact slice, out-of-bounds files, pinned `git rev-parse HEAD` SHA, and measurement method.
-2. The strict worker return contract:
-   - Verdict: `PASS`, `ISSUES`, or `BLOCKED`.
+2. The strict worker return contract (`<= 15` lines in chat, writing verbose command logs to an assigned scratch report file when given one):
+   - Status matching role: builders (`astack-agent`) emit `DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, or `BLOCKED`; verifiers and review slices emit `PASS`, `ISSUES`, or `BLOCKED`.
    - Echoed commit SHA and measurement method actually executed.
    - Observed command outputs (`principle-prove-it-works`).
    - An `ISSUES` worker MUST report **every** provable defect found in its slice rather than stopping at the first failure.
+   - A `BLOCKED` or `NEEDS_CONTEXT` worker states exact missing facts or prerequisites; never respawn an identical retry blindly on `BLOCKED`.
 
 Wait reactively without polling (`invoke_subagent` wakes automatically).
 

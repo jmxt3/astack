@@ -15,6 +15,16 @@ Check the real thing, not a proxy:
 - Read the actual value, not a cached or derived representation
 - When verification fails, suspect the observation method before suspecting the system
 
+## Verification Evidence Gate
+
+| Claim | Requires | Not Sufficient |
+| --- | --- | --- |
+| Tests pass | Fresh post-edit test run command and `0` exit output | Earlier green run, single-file pass on multi-file edit |
+| Linter or validator clean | Exact validator command run after final edit with `0` errors | Paraphrased check or typecheck-only pass |
+| Bug fixed or behavior live | Direct execution on matching CLI/UI/repro surface passing | Code reading, `"should pass"`, `"probably fixed"`, `"seems to work"` |
+
+Ban hedging phrases (`"should pass"`, `"probably fixed"`, `"seems to work"`) before running fresh post-edit verification on the current `HEAD`.
+
 ## Script the check when you can
 
 The strongest proof is a deterministic script that re-runs the same comparison, not a one-time eyeball. Write the script, run it, and keep its output as an artifact a reviewer can re-run instead of trusting your word.

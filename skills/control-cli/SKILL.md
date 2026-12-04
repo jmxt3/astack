@@ -1,6 +1,6 @@
 ---
 name: control-cli
-description: "Antigravity CLI, TUI & Service Control Glass: verify CLIs, scripts, workers, daemons, and HTTP/RPC APIs against real processes, temp workspaces, exit codes, stdio transcripts, and persisted side effects with isolated ports and strict daemon cleanup."
+description: "Use when verifying CLIs, scripts, daemons, workers, or HTTP/RPC APIs against real processes, exit codes, stdio, and persisted side effects."
 ---
 
 # Control CLI ("Control Glass" for Commands & Services)
