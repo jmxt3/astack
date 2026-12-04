@@ -35,8 +35,11 @@ Always include `security-auditor` alongside `pr-verifier` and `design-critic` in
 
 ## 3. Flat Delegation & Context-Pointer Briefs (`invoke_subagent`)
 
-- **Flat delegation depth:** Keep delegation strictly flat (`depth <= 1` for `invoke_subagent`, and `<= 2` only for `/swarm` coordinator -> workers). Subagents never recursively spawn nested trees of subagents.
-- **Context-pointer handoffs:** Pass crisp pointers—absolute file paths, symbol names, commit SHAs (`<base>...HEAD`), owned/out-of-bounds globs, and the exact verification command—rather than pasting raw conversation transcripts or entire files into briefs.
+- **Flat delegation depth:** Keep delegation strictly flat (`depth <= 1` for `invoke_subagent`, and `<= 2` only for `/swarm` coordinator -> workers). Subagents never recursively spawn nested trees of subagents, and builder workers never spawn their own nested reviewer subagents (independent reviewers run strictly at coordinator level).
+- **Pre-flight cross-task interface scan:** Before dispatching Task 1, check declared `Produces` / `Consumes` interfaces across parallel or adjacent tasks to confirm identical file paths, exported symbol names, and schema keys.
+- **Small same-shape batching:** Batch multiple tiny, same-shape cross-file edits (such as mechanical 1-line updates or repetitive header additions) into one focused worker instead of paying per-slice orchestration overhead per file.
+- **Anti-pre-judging rule for reviewers:** Never tell an evaluator what to overlook or minimize. Omit phrases like `"do not flag"`, `"at most minor"`, or `"the plan chose"` from reviewer briefs so `pr-verifier`, `design-critic`, and `@verifier` judge independently.
+- **Context-pointer handoffs:** Pass crisp pointers (absolute file paths, symbol names, commit SHAs `<base>...HEAD`, owned/out-of-bounds globs, scratch report output path, and the exact verification command) rather than pasting raw conversation transcripts or entire files into briefs. Keep worker chat replies `<= 15` lines using `DONE | DONE_WITH_CONCERNS | NEEDS_CONTEXT | BLOCKED` with verbose command logs written to the scratch report file.
 - **Role & persona:** Pass `TypeName: "astack-agent"` for vertical-slice builds (falling back to `"self"` reading `agents/astack-agent.md` + `skills/astack-mode/SKILL.md` only if plugin agents are unavailable), `comment-sicko` for comment sweeps, `pr-verifier` + `design-critic` (+ conditional `security-auditor`) for Stage 5 evaluation, `research` for read-only sweeps, and `browser` for interactive UI flows (built-in zero-focus-theft parallel browser on App `v2.30.0+` personal accounts, or Chrome `v144+` DevTools MCP on CLI/Enterprise; see [`control-ui`](../../control-ui/SKILL.md)).
 - **Workspace isolation:** Keep `Workspace: "inherit"` for read-only explorers and Stage 5 evaluators (`pr-verifier`, `design-critic`, `security-auditor` never mutate the working tree; `prove-test.mjs` uses a disposable temp worktree). Use `Workspace: "share"` for parallel authors editing separate files, or `Workspace: "branch"` for speculative `/arena` candidates.
 - **No polling & fresh delegates by default:** `invoke_subagent` notifies automatically on completion. Start a fresh delegate per discrete slice; reuse via `send_message` only when that delegate owns costly live state (running dev server, active browser session, or uncommitted WIP).
@@ -56,7 +59,17 @@ AStack names its lightweight parallel subagent runner [`/fanout`](../../fanout/S
 3. **Independent `@verifier` gate (mandatory before landing)**:
    - Spawn at least one `@verifier` for every 2 to 4 author workers with `workspace: "inherit"`, leaving `model` unset by default so it inherits the session's active model / **Orchestrator** (or selecting a distinct live model family with available `quota_remaining` via `swarm{action: "models"}` when cross-family verification is wanted or configured).
    - Authors self-check; `@verifier` proves behavior end-to-end on the real surface without trusting author summaries (**principle-prove-it-works**).
-   - On `@verifier` FAIL, post exact `#seq` reproduction evidence and assign the fix wave to a clean worker or owner before re-verifying.
+   - On `@verifier` FAIL (or reviewer issues), apply **fix-loop escalation**: for rounds 1 to 2, resume the original author worker (`send_message` / board mention) with scoped fix-diff re-review; at round 3, dispatch a fresh-context worker or higher-capability model with the prior scratch report file; at the loop cap, adjudicate and record the outcome explicitly (never silently discard unresolved findings).
+
+### Compaction-Surviving Plan Progress & Rulings Ledger
+
+For multi-task orchestrated or `/swarm` runs, append durable one-line state entries in `<artifact-dir>/scratch/plan-progress.md` after every task and ruling so context compaction never loses progress:
+
+- `Task N: complete (<base7>..<head7>)`
+- `Ruling: <decision>. Why: <reason>. Cost if wrong: <risk>.`
+- `minor (deferred): <one-liner>`
+
+At completion, roll up every ledgered entry into `## Rulings Made` and `## Deferred Minors` inside `walkthrough.md`.
 4. **Long-running swarms (`@monitor` & reactive wakeups)**:
    - Wait for worker updates via `swarm_wait` (or end your turn cleanly after posting kickoff messages; never sleep-poll in a shell loop).
    - For multi-hour swarms, spawn a dedicated `monitor` worker using the `swarm_monitor` discipline to detect stalls and wake the coordinator.
@@ -80,4 +93,4 @@ Load Antigravity's built-in `swarm_pane` skill whenever coordinating a `/swarm` 
 
 - **Default inheritance (`inherit`).** Omit `Model` on `invoke_subagent` and omit `model` on `swarm{action: "add"}` so workers follow your Antigravity UI model selector (**Orchestrator (Neon)**, **Orchestrator (Carbon)**, **Orchestrator (Argon)**, effort levels, and newly released models). Unlike static prompt-time routers that lock a session onto one model, **Orchestrator** hands control cooperatively inside one trajectory from a read-only frontier planner (writing an explicit plan and re-planning triggers) to a fast executor (applying edits, updating packages, and running tests and Control Glass checks), handing back to the planner automatically when friction or broken premises occur. Keeping `Model` and `model` unset ensures subagents and `/swarm` workers never override this loop with static slugs or forced `Model: "pro"` defaults.
 - **Evergreen fast sweeps.** Parallel read-only exploration (`TypeName: "research"`) and `TypeName: "browser"` may pass `Model: "flash"` (an evergreen capability alias, never a versioned model slug).
-- **Live runtime discovery for `/arena` and cross-family gates.** Call `swarm{action: "models", all: true}` at invocation time while checking `quota_remaining` when pitting or judging across distinct model families (e.g., Gemini, Claude, GPT). Honor `.agents/rules/astack-models.md` or `~/.gemini/config/rules/astack-models.md` only when explicitly present as a power-user override.
+- **Live runtime discovery for `/arena` and cross-family gates.** Call `swarm{action: "models", all: true}` at invocation time while checking `quota_remaining` when pitting or judging across distinct model families (e.g., Gemini, Claude, GPT). Honor `.agents/rules/astack-models.md` or `~/.gemini/config/rules/astack-models.md` only when explicitly present as a power-user override (remembering that turn count usually dominates token price, so pick a more capable tier whenever an undersized model stalls or loops).
