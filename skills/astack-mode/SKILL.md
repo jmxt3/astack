@@ -47,12 +47,13 @@ Remaining triggers:
 - Any code -> name the data shape first and choose its organizing structure per **principle-model-the-domain**.
 - Code crossing a function boundary -> run [`architect`](../architect/SKILL.md) (parallel design exploration) before implementing.
 - Parallel fan-out vs broad coordination -> check [Orchestration Tiers](./references/swarm-coordination.md):
-  - Lightweight N-way race, audit, or matrix -> [`fanout`](../fanout/SKILL.md) (`/fanout`).
+  - Lightweight N-way race, audit, or matrix -> [`fanout`](../fanout/SKILL.md) (`/fanout`; automatically scales from `2–9` `invoke_subagent` slices to `/run-workflow` at `10+` independent items).
   - Staged or N-item Python workflow (`parallel()` / `pipeline()`) -> `/run-workflow` (`run` mode: load `run-workflow` skill + call `run_workflow`).
   - Independent design bakeoff & grafting -> [`arena`](../arena/SKILL.md) (`/arena`).
   - Broad multi-file / multi-PR implementation with peer handoffs & `@verifier` gates -> native Antigravity `/swarm` (`swarm`, `post_message`, `read_board`, `swarm_wait`) per [`references/swarm-coordination.md`](./references/swarm-coordination.md).
   - Hard coupled debugging, races, or algorithmic optimization -> recommend `/boost`.
   - Multi-day / multi-milestone programs -> recommend `/teamwork` + `/goal`.
+- Colleague PR review (`"review PR #N"`, `"review my open PRs"`, `"triage PR queue"`, `"review stacked PRs"`) -> load and run [`review-pr`](../review-pr/SKILL.md) (`/review-pr`), which inspects git/GitHub facts via `route-pr-review.mjs` and runs `/teach`, `/interrogate`, `/blast-radius`, `/security-audit`, `/fanout`, `/run-workflow`, or `/swarm` automatically (distinct from `/pre-pr` on your own branch).
 - Contested design -> run [`interrogate`](../interrogate/SKILL.md) (adversarial empirical review) before shipping. Settle unbuilt product forks via `/grill-me` or `playbooks/prototype.md`.
 - Security review, threat model, vulnerability hunt, or pen test -> load [`security-audit`](../security-audit/SKILL.md) and follow `playbooks/security-audit.md` (`Guidance` mode for PR diffs or questions; 6-phase `Full audit` mode when requested).
 - New or redesigned UI without a pixel baseline -> load [`design-audit`](../design-audit/SKILL.md) to audit desktop/mobile layout, keyboard navigation, ARIA, and UI states empirically before finishing.

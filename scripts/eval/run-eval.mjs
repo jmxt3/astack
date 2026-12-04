@@ -46,6 +46,25 @@ export function classifyInvestigationMode(prompt) {
   return "investigate_only";
 }
 
+export function classifyPrReviewMode(prompt) {
+  const text = prompt.trim();
+  const lower = text.toLowerCase();
+  if (/^\/pre-pr\b/i.test(text) || /\b(?:before\s+opening\s+a\s+pr|my\s+branch\s+before\s+opening|compile\s+pr-review\.md)\b/i.test(lower)) {
+    return null;
+  }
+  if (/^\/review-pr\b/i.test(text)) {
+    return "review_pr";
+  }
+  if (
+    /\b(?:review\s+(?:colleague\s+)?prs?\s*#?\d+|review\s+(?:my\s+)?open\s+prs?|triage\s+(?:all\s+)?(?:open\s+)?prs?|review\s+stacked\s+prs?|prs?\s+requesting\s+my\s+review)\b/i.test(
+      lower,
+    )
+  ) {
+    return "review_pr";
+  }
+  return null;
+}
+
 export function classifyRoutingIntent(prompt, registry) {
   const text = prompt.trim();
   const explicit = text.match(/^\/(swarm|run-workflow|schedule|browser|automation|plugin|agy-customizations|generative_ui|antigravity-guide|plan|grill-me|learn|goal|boost|teamwork|btw)\b/i);
@@ -57,45 +76,47 @@ export function classifyRoutingIntent(prompt, registry) {
       mode: entry?.mode ?? "run",
       securityMode: classifySecurityMode(text),
       investigationMode: classifyInvestigationMode(text),
+      prReviewMode: classifyPrReviewMode(text),
     };
   }
 
   const lower = text.toLowerCase();
   const securityMode = classifySecurityMode(text);
   const investigationMode = classifyInvestigationMode(text);
+  const prReviewMode = classifyPrReviewMode(text);
 
   if (/\b(interview me|grill me|ask me one question at a time|clarify requirements first)\b/.test(lower)) {
-    return { command: "/grill-me", mode: "contract", securityMode, investigationMode };
+    return { command: "/grill-me", mode: "contract", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(remember to|remember this rule|save this preference|turn this correction into a rule)\b/.test(lower)) {
-    return { command: "/learn", mode: "contract", securityMode, investigationMode };
+    return { command: "/learn", mode: "contract", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(every monday|every morning|automations tab|persistent background automation)\b/.test(lower)) {
-    return { command: "/automation", mode: "load", securityMode, investigationMode };
+    return { command: "/automation", mode: "load", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(in \d+ minutes|one-time timer|poll every|recurring check in this chat)\b/.test(lower)) {
-    return { command: "/schedule", mode: "run", securityMode, investigationMode };
+    return { command: "/schedule", mode: "run", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(keep going overnight|don't stop|overnight|run until done|fully autonomous)\b/.test(lower)) {
-    return { command: "/goal", mode: "recommend", securityMode, investigationMode };
+    return { command: "/goal", mode: "recommend", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(localhost:\d+|open in browser|check localhost|take ui screenshot|test live web page|renders at)\b/.test(lower)) {
-    return { command: "/browser", mode: "run", securityMode, investigationMode };
+    return { command: "/browser", mode: "run", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(pretooluse|posttooluse|hook|create a hook|configure mcp server|rule frontmatter)\b/.test(lower)) {
-    return { command: "/agy-customizations", mode: "load", securityMode, investigationMode };
+    return { command: "/agy-customizations", mode: "load", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(cli headless|antigravity cli flags|how do i use antigravity|antigravity official docs)\b/.test(lower)) {
-    return { command: "/antigravity-guide", mode: "load", securityMode, investigationMode };
+    return { command: "/antigravity-guide", mode: "load", securityMode, investigationMode, prReviewMode };
   }
   if (/\b(every changed file|for each file|same task across many files|staged multi-agent pipeline)\b/.test(lower)) {
-    return { command: "/run-workflow", mode: "run", securityMode, investigationMode };
+    return { command: "/run-workflow", mode: "run", securityMode, investigationMode, prReviewMode };
   }
   if (!PLAN_NOUN_CONTEXT.test(text) && /\b(plan the|write a plan|plan first|plan this|plan a \d|then plan|review before editing)\b/.test(lower)) {
-    return { command: "/plan", mode: "contract", securityMode, investigationMode };
+    return { command: "/plan", mode: "contract", securityMode, investigationMode, prReviewMode };
   }
 
-  return { command: null, mode: "playbook", securityMode, investigationMode };
+  return { command: null, mode: "playbook", securityMode, investigationMode, prReviewMode };
 }
 
 export function runEvalSuite({ rootDir = DEFAULT_ROOT_DIR } = {}) {
@@ -109,11 +130,13 @@ export function runEvalSuite({ rootDir = DEFAULT_ROOT_DIR } = {}) {
   for (const tc of fixtures.routingCases) {
     const actual = classifyRoutingIntent(tc.prompt, registry);
     const expectedInvestigationMode = tc.expectedInvestigationMode ?? null;
+    const expectedPrReviewMode = tc.expectedPrReviewMode ?? null;
     const pass =
       actual.command === tc.expectedCommand &&
       actual.mode === tc.expectedMode &&
       actual.securityMode === tc.expectedSecurityMode &&
-      actual.investigationMode === expectedInvestigationMode;
+      actual.investigationMode === expectedInvestigationMode &&
+      actual.prReviewMode === expectedPrReviewMode;
     results.push({
       id: `routing:${tc.id}`,
       pass,
@@ -122,6 +145,7 @@ export function runEvalSuite({ rootDir = DEFAULT_ROOT_DIR } = {}) {
         mode: tc.expectedMode,
         securityMode: tc.expectedSecurityMode,
         investigationMode: expectedInvestigationMode,
+        prReviewMode: expectedPrReviewMode,
       },
       actual,
     });

@@ -1128,6 +1128,28 @@ function inferSubagentStageId(subType, roleText, promptText, hasWorkspaceWrite, 
   return "build";
 }
 
+function extractRoutePrReviewPayload(text) {
+  if (typeof text !== "string" || !text.includes('"schemaVersion"') || !text.includes('"executionMode"') || !text.includes('"topology"')) {
+    return null;
+  }
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(text.slice(start, end + 1));
+    if (
+      parsed &&
+      parsed.schemaVersion === 1 &&
+      typeof parsed.executionMode === "string" &&
+      typeof parsed.topology === "string"
+    ) {
+      return parsed;
+    }
+  } catch {
+  }
+  return null;
+}
+
 function makeEmptyTranscriptSignals() {
   return {
     startedAt: null,
@@ -1174,7 +1196,16 @@ function makeEmptyTranscriptSignals() {
     schedules: [],
     automations: [],
     workflow: { active: false, runsCount: 0, stageId: null },
-    colleagueReview: { commands: new Set(), queueReview: false, stackReview: false, targetPrs: new Map() },
+    colleagueReview: {
+      commands: new Set(),
+      queueReview: false,
+      stackReview: false,
+      autoRouted: false,
+      executionMode: null,
+      routeReason: null,
+      plannedCommands: new Set(),
+      targetPrs: new Map(),
+    },
     mainTurn: { active: false, waitingOnUser: false, lastActivityMs: 0 },
     backgroundJobs: [],
     failedVerifyCmds: [],
@@ -1218,6 +1249,10 @@ function cloneTranscriptSignals(sig) {
       commands: new Set(sig.colleagueReview.commands),
       queueReview: sig.colleagueReview.queueReview,
       stackReview: sig.colleagueReview.stackReview,
+      autoRouted: Boolean(sig.colleagueReview.autoRouted),
+      executionMode: sig.colleagueReview.executionMode ?? null,
+      routeReason: sig.colleagueReview.routeReason ?? null,
+      plannedCommands: new Set(sig.colleagueReview.plannedCommands),
       targetPrs: new Map([...sig.colleagueReview.targetPrs.entries()].map(([k, v]) => [k, { ...v }])),
     },
     mainTurn: { ...sig.mainTurn },
@@ -1414,7 +1449,16 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
     swarmMemberById.clear();
     sig.workflow = { active: false, runsCount: 0, stageId: null };
     pendingWorkflowRun = false;
-    sig.colleagueReview = { commands: new Set(), queueReview: false, stackReview: false, targetPrs: new Map() };
+    sig.colleagueReview = {
+      commands: new Set(),
+      queueReview: false,
+      stackReview: false,
+      autoRouted: false,
+      executionMode: null,
+      routeReason: null,
+      plannedCommands: new Set(),
+      targetPrs: new Map(),
+    };
 
     sig.cycleNumber = sig.priorCycles.length + 1;
     sig.cycleStartedAt = marker.ts;
@@ -1464,7 +1508,16 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
         } else if (cmd === "/grill-me") sig.grillMeAt = latestMarker(sig.grillMeAt, marker);
         else if (cmd === "/plan") sig.planCmdAt = latestMarker(sig.planCmdAt, marker);
         else if (cmd === "/astack-mode") sig.astackModeAt = latestMarker(sig.astackModeAt, marker);
-        else if (cmd === "/interrogate") {
+        else if (cmd === "/review-pr") {
+          sig.colleagueReview.commands.add("/review-pr");
+          sig.colleagueReview.autoRouted = true;
+          matchedColleaguePrCmd = true;
+          if (/\b(?:stack|stacked|chained)\b/i.test(body)) {
+            sig.colleagueReview.stackReview = true;
+          } else if (/\b(?:queue|all\s+open\s+prs?|open\s+prs?|triage)\b/i.test(body)) {
+            sig.colleagueReview.queueReview = true;
+          }
+        } else if (cmd === "/interrogate") {
           sig.interrogateAt = latestMarker(sig.interrogateAt, marker);
           sig.colleagueReview.commands.add("/interrogate");
           matchedColleaguePrCmd = true;
@@ -1718,6 +1771,36 @@ function parseTranscriptRaw(transcriptPath, brainConvDir, workspaceDir, brainDir
         for (const prRef of extractPrReferences(step.content, { urlsOnly: true, allowedRepos: scopedRepos })) {
           upsertPrEntry(sig.prs, prRef, { ts: marker.ts, title: pendingPrTitle });
           if (pendingPrTitle) pendingPrTitle = null;
+        }
+      }
+      if (!isStepError && !isFileReadOutput(step.content)) {
+        const routePlan = extractRoutePrReviewPayload(step.content);
+        if (routePlan) {
+          sig.colleagueReview.autoRouted = true;
+          sig.colleagueReview.executionMode = routePlan.executionMode;
+          if (routePlan.summaryLine) {
+            sig.colleagueReview.routeReason = summarizeText(routePlan.summaryLine, 140);
+          }
+          if (routePlan.intent === "stack") sig.colleagueReview.stackReview = true;
+          else if (routePlan.intent === "queue") sig.colleagueReview.queueReview = true;
+          for (const seqStep of Array.isArray(routePlan.sequence) ? routePlan.sequence : []) {
+            if (typeof seqStep?.command === "string" && seqStep.command.trim()) {
+              sig.colleagueReview.plannedCommands.add(seqStep.command.trim());
+            }
+          }
+          for (const prItem of Array.isArray(routePlan.prs) ? routePlan.prs : []) {
+            if (Number.isFinite(prItem?.number) && prItem.number > 0) {
+              upsertPrEntry(
+                sig.colleagueReview.targetPrs,
+                {
+                  number: prItem.number,
+                  url: typeof prItem.url === "string" ? prItem.url : null,
+                  title: typeof prItem.title === "string" ? prItem.title : null,
+                },
+                { ts: marker.ts },
+              );
+            }
+          }
         }
       }
 
@@ -2544,6 +2627,16 @@ function mergeChildTranscriptSignals(sig, brainDir, workspaceDir, parentConvId) 
     }
     if (childSig.colleagueReview?.queueReview) sig.colleagueReview.queueReview = true;
     if (childSig.colleagueReview?.stackReview) sig.colleagueReview.stackReview = true;
+    if (childSig.colleagueReview?.autoRouted) sig.colleagueReview.autoRouted = true;
+    if (!sig.colleagueReview.executionMode && childSig.colleagueReview?.executionMode) {
+      sig.colleagueReview.executionMode = childSig.colleagueReview.executionMode;
+    }
+    if (!sig.colleagueReview.routeReason && childSig.colleagueReview?.routeReason) {
+      sig.colleagueReview.routeReason = childSig.colleagueReview.routeReason;
+    }
+    for (const pCmd of childSig.colleagueReview?.plannedCommands ?? []) {
+      sig.colleagueReview.plannedCommands.add(pCmd);
+    }
     for (const childTargetPr of childSig.colleagueReview?.targetPrs?.values() ?? []) {
       upsertPrEntry(sig.colleagueReview.targetPrs, childTargetPr);
     }
@@ -4786,7 +4879,7 @@ export function evaluateTimelineSnapshot({
     ? null
     : sig.colleagueReview.stackReview || (sig.swarm.active && sig.colleagueReview.commands.has("/swarm"))
       ? "stack"
-      : sig.colleagueReview.queueReview
+      : sig.colleagueReview.queueReview || sig.colleagueReview.targetPrs.size >= 2
         ? "queue"
         : "single";
   const colleagueTargetPrs = [...(sig.colleagueReview?.targetPrs?.values() ?? [])]
@@ -4805,6 +4898,10 @@ export function evaluateTimelineSnapshot({
     detected: colleagueReviewDetected,
     activeIntent: colleagueActiveIntent,
     detectedCommands: colleagueCommands,
+    autoRouted: Boolean(sig.colleagueReview?.autoRouted),
+    executionMode: sig.colleagueReview?.executionMode ?? null,
+    routeReason: sig.colleagueReview?.routeReason ?? null,
+    plannedCommands: [...(sig.colleagueReview?.plannedCommands ?? [])],
     running: Boolean(
       colleagueReviewDetected &&
         (effectiveLiveInfo.liveStageIds.length > 0 || mainTurnFresh || sig.swarm.active || sig.workflow.active),

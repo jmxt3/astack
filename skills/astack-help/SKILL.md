@@ -74,7 +74,8 @@ Default to `/astack-mode`, which invokes supporting skills automatically. Pick a
 | Break a spec into `<= 5`-file vertical tasks & Mermaid DAG | [`/slice-plan`](../slice-plan/SKILL.md) |
 | Audit module boundaries and shallow modules | [`/audit-architecture`](../audit-architecture/SKILL.md) |
 | Race K candidates & graft best design | [`/arena`](../arena/SKILL.md) |
-| Lightweight N-way subagent fan-out | [`/fanout`](../fanout/SKILL.md) |
+| Lightweight N-way fan-out (auto-scales to `/run-workflow` at 10+ items) | [`/fanout`](../fanout/SKILL.md) |
+| Auto-routed colleague PR review (1 PR, queue, or stack) | [`/review-pr`](../review-pr/SKILL.md) |
 | Multi-model adversarial diff review | [`/interrogate`](../interrogate/SKILL.md) |
 | Compile Pre-PR proof dossier and run isolated verifier | [`/pre-pr`](../pre-pr/SKILL.md) |
 | Bug fix test-first on cheap local tests | [`/tdd`](../tdd/SKILL.md) |

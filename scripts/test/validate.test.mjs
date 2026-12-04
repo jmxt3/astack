@@ -299,7 +299,7 @@ test("live AStack repo validates cleanly and enforces UI/Orchestrator and agent 
   }
 });
 
-test("live repo matches scripts/catalog.json manualOnlySkills (51 manual-only, 18 auto-invocable) and 6-agent budget", () => {
+test("live repo matches scripts/catalog.json manualOnlySkills (51 manual-only, 19 auto-invocable) and 6-agent budget", () => {
   const catalog = JSON.parse(fs.readFileSync(path.join(DEFAULT_ROOT_DIR, "scripts", "catalog.json"), "utf8"));
   const manualSet = new Set(catalog.manualOnlySkills);
   assert.equal(manualSet.size, 51);
@@ -309,7 +309,7 @@ test("live repo matches scripts/catalog.json manualOnlySkills (51 manual-only, 1
     .filter((d) => d.isDirectory())
     .map((d) => d.name)
     .sort();
-  assert.equal(skillDirs.length, 69);
+  assert.equal(skillDirs.length, 70);
 
   let manualCount = 0;
   let autoCount = 0;
@@ -326,7 +326,7 @@ test("live repo matches scripts/catalog.json manualOnlySkills (51 manual-only, 1
     }
   }
   assert.equal(manualCount, 51);
-  assert.equal(autoCount, 18);
+  assert.equal(autoCount, 19);
 
   const live = validateAStack(DEFAULT_ROOT_DIR, { withAgy: false });
   assert.equal(live.stats.agents, 6);
@@ -484,7 +484,7 @@ test("validateAStack rejects hook script gaps, drifted matchers, trust/internal 
   }
 });
 
-test("all 22 bundled CLI entrypoints exit 0 on --help and -h with zero module-type warnings", () => {
+test("all 23 bundled CLI entrypoints exit 0 on --help and -h with zero module-type warnings", () => {
   const clis = [
     "scripts/validate-astack.mjs",
     "scripts/upstream-watch.mjs",
@@ -506,6 +506,7 @@ test("all 22 bundled CLI entrypoints exit 0 on --help and -h with zero module-ty
     "skills/security-audit/scripts/validate-coverage-ledger.cjs",
     "skills/pre-pr/scripts/pr-dossier.mjs",
     "skills/pre-pr/scripts/prove-test.mjs",
+    "skills/review-pr/scripts/route-pr-review.mjs",
     "skills/audit-architecture/scripts/arch-audit.mjs",
     "sidecars/astack_timeline/main.mjs",
   ];
@@ -728,6 +729,17 @@ test("validateAStack rejects drifted timeline command-catalog, missing doc cover
             ],
             delegateMenu: [],
           },
+          colleagueReviewGuide: {
+            primary: {
+              command: "/missing-primary",
+              prompt: "/missing-primary",
+              presets: [{ id: "p1", prompt: "/missing-preset" }],
+            },
+            autoRoutes: [
+              { id: "r1", steps: [{ command: "/missing-route" }] },
+            ],
+            manualChecks: [{ command: "/missing-manual", prompt: "/missing-manual" }],
+          },
         },
         null,
         2,
@@ -742,6 +754,9 @@ test("validateAStack rejects drifted timeline command-catalog, missing doc cover
     assert.match(msgs, /Playbook entry babysit must use \/astack-mode <trigger> syntax/);
     assert.match(msgs, /stageCatalog\.ship\.moreCommands cannot include non-invocable internal-helper/);
     assert.match(msgs, /delegateGuide picks\.bad references unknown command \/ghost-cmd/);
+    assert.match(msgs, /colleagueReviewGuide\.primary references unknown command \/missing-primary/);
+    assert.match(msgs, /colleagueReviewGuide\.autoRoutes\.r1 references unknown command \/missing-route/);
+    assert.match(msgs, /colleagueReviewGuide\.manualChecks references unknown command \/missing-manual/);
     assert.match(msgs, /Registered native command \/compact cannot be marked "not wired"/);
     assert.match(msgs, /Non-principle skill \/new-skill missing from command-catalog\.json/);
     assert.match(msgs, /skills\/astack-help\/SKILL\.md: Documentation missing skill \/new-skill/);

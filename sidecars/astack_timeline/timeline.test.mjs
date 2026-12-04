@@ -616,9 +616,18 @@ test("COMMAND_DOCS and DELEGATE_GUIDE_DATA cover all native delegate commands wi
     DELEGATE_GUIDE_DATA.stages.map((s) => s.id),
     ["setup", "plan", "build", "review", "colleague-pr", "ship", "anytime"],
   );
+  assert.equal(COLLEAGUE_REVIEW_GUIDE.primary?.command, "/review-pr");
   assert.deepEqual(
-    COLLEAGUE_REVIEW_GUIDE.intents.map((i) => i.id),
+    COLLEAGUE_REVIEW_GUIDE.primary?.presets.map((p) => p.id),
+    ["current", "queue", "stack"],
+  );
+  assert.deepEqual(
+    COLLEAGUE_REVIEW_GUIDE.autoRoutes.map((r) => r.id),
     ["single", "queue", "stack"],
+  );
+  assert.deepEqual(
+    COLLEAGUE_REVIEW_GUIDE.manualChecks.map((c) => c.command),
+    ["/teach", "/interrogate", "/blast-radius", "/security-audit"],
   );
   const anytimeStage = DELEGATE_GUIDE_DATA.stages.find((s) => s.id === "anytime");
   const compactExample = anytimeStage?.examples.find((ex) => ex.id === "compact");
@@ -3405,6 +3414,90 @@ test("detects colleague PR review intents (single, queue, stack) and keeps Build
     const editedSnap = evaluateTimelineSnapshot({ conversationId: convEdited, brainDir, workspaceDir });
     assert.equal(editedSnap.panelDefaultMode, "build");
     assert.equal(editedSnap.colleagueReview.detected, false);
+
+    const convAutoSingle = "conv-colleague-auto-single";
+    writeTranscript(brainDir, convAutoSingle, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-26T04:20:00Z",
+        content: "<USER_REQUEST>/review-pr Review PR #401</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "GENERIC",
+        created_at: "2026-11-26T04:20:05Z",
+        content: JSON.stringify({
+          schemaVersion: 1,
+          topology: "single",
+          intent: "single",
+          prCount: 1,
+          executionMode: "direct",
+          prs: [{ number: 401, url: "https://github.com/acme/demo/pull/401", title: "Fix cursor pagination" }],
+          sequence: [{ command: "/interrogate" }, { command: "/blast-radius" }],
+          summaryLine: "Single PR (PR #401): running /interrogate -> /blast-radius.",
+        }),
+      },
+    ]);
+    const autoSingleSnap = evaluateTimelineSnapshot({ conversationId: convAutoSingle, brainDir, workspaceDir });
+    assert.equal(autoSingleSnap.panelDefaultMode, "review_pr");
+    assert.equal(autoSingleSnap.colleagueReview.autoRouted, true);
+    assert.equal(autoSingleSnap.colleagueReview.activeIntent, "single");
+    assert.equal(autoSingleSnap.colleagueReview.executionMode, "direct");
+    assert.match(autoSingleSnap.colleagueReview.routeReason, /PR #401/);
+    assert.deepEqual(autoSingleSnap.colleagueReview.plannedCommands, ["/interrogate", "/blast-radius"]);
+
+    const convAutoLargeQueue = "conv-colleague-auto-large-queue";
+    writeTranscript(brainDir, convAutoLargeQueue, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-26T04:25:00Z",
+        content: "<USER_REQUEST>/review-pr Triage all open PRs requesting my review</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        type: "GENERIC",
+        created_at: "2026-11-26T04:25:05Z",
+        content: JSON.stringify({
+          schemaVersion: 1,
+          topology: "queue_large",
+          intent: "queue",
+          prCount: 11,
+          executionMode: "run_workflow",
+          prs: [
+            { number: 501, title: "PR 501" },
+            { number: 502, title: "PR 502" },
+          ],
+          sequence: [{ command: "/run-workflow" }, { command: "/interrogate" }],
+          summaryLine: "Large independent queue (11 PRs): running /run-workflow (pr-queue-triage.py) for ranked triage.",
+        }),
+      },
+    ]);
+    const autoLargeSnap = evaluateTimelineSnapshot({ conversationId: convAutoLargeQueue, brainDir, workspaceDir });
+    assert.equal(autoLargeSnap.panelDefaultMode, "review_pr");
+    assert.equal(autoLargeSnap.colleagueReview.autoRouted, true);
+    assert.equal(autoLargeSnap.colleagueReview.activeIntent, "queue");
+    assert.equal(autoLargeSnap.colleagueReview.executionMode, "run_workflow");
+    assert.deepEqual(autoLargeSnap.colleagueReview.plannedCommands, ["/run-workflow", "/interrogate"]);
+
+    const convAutoStack = "conv-colleague-auto-stack";
+    writeTranscript(brainDir, convAutoStack, [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        created_at: "2026-11-26T04:30:00Z",
+        content: "<USER_REQUEST>/review-pr stacked PRs #240, #241, and #242</USER_REQUEST>",
+      },
+    ]);
+    const autoStackSnap = evaluateTimelineSnapshot({ conversationId: convAutoStack, brainDir, workspaceDir });
+    assert.equal(autoStackSnap.panelDefaultMode, "review_pr");
+    assert.equal(autoStackSnap.colleagueReview.autoRouted, true);
+    assert.equal(autoStackSnap.colleagueReview.activeIntent, "stack");
+    assert.ok(autoStackSnap.colleagueReview.detectedCommands.includes("/review-pr"));
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

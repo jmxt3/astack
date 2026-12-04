@@ -137,6 +137,38 @@
       "expectedMode": "playbook",
       "expectedSecurityMode": null,
       "expectedInvestigationMode": null
+    },
+    {
+      "id": "PRR-1",
+      "prompt": "review PR #214 skeptically for real bugs",
+      "expectedCommand": null,
+      "expectedMode": "playbook",
+      "expectedSecurityMode": null,
+      "expectedPrReviewMode": "review_pr"
+    },
+    {
+      "id": "PRR-2",
+      "prompt": "triage all open PRs requesting my review",
+      "expectedCommand": null,
+      "expectedMode": "playbook",
+      "expectedSecurityMode": null,
+      "expectedPrReviewMode": "review_pr"
+    },
+    {
+      "id": "PRR-3",
+      "prompt": "/review-pr stacked PRs #240, #241, and #242",
+      "expectedCommand": null,
+      "expectedMode": "playbook",
+      "expectedSecurityMode": null,
+      "expectedPrReviewMode": "review_pr"
+    },
+    {
+      "id": "PRR-neg",
+      "prompt": "/pre-pr compile pr-review.md for my branch before opening a PR",
+      "expectedCommand": null,
+      "expectedMode": "playbook",
+      "expectedSecurityMode": null,
+      "expectedPrReviewMode": null
     }
   ]
 }

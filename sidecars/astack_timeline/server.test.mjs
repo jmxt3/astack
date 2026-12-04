@@ -1189,35 +1189,56 @@ function createAppJsTestHarness({
     ASTACK_CATALOG: {
       delegateGuide: {},
       colleagueReviewGuide: {
-        intents: [
+        primary: {
+          title: "Smart PR Review",
+          subtitle: "Auto-routes from PR facts.",
+          badge: "Auto-routed",
+          icon: "single-falcon",
+          command: "/review-pr",
+          prompt: "/review-pr Review this PR",
+          presets: [
+            { id: "current", label: "Current PR", prompt: "/review-pr Current PR" },
+            { id: "queue", label: "My review queue", prompt: "/review-pr Triage queue" },
+            { id: "stack", label: "PR stack", prompt: "/review-pr Stack" },
+          ],
+        },
+        autoRoutes: [
           {
             id: "single",
-            title: "Review one PR",
-            subtitle: "Default for most daily reviews",
-            defaultOpen: true,
+            title: "Single PR",
+            summary: "Auto-selects checks",
+            icon: "single-falcon",
             steps: [
-              { step: 1, title: "Understand first", condition: "Only if large or unfamiliar", badge: "Optional", command: "/teach", prompt: "/teach PR" },
-              { step: 2, title: "Hunt real bugs", condition: "Recommended default", badge: "Default", command: "/interrogate", prompt: "/interrogate PR" },
-              { step: 3, title: "Check downstream impact", condition: "Only if shared helper", badge: "Optional", command: "/blast-radius", prompt: "/blast-radius PR" },
-            ],
-            moreChecks: [
-              { title: "Security check", condition: "Only if auth", command: "/security-audit", prompt: "/security-audit PR" },
+              { command: "/interrogate", label: "Hunt real bugs", when: "Always", icon: "interrogate-beetle" },
+              { command: "/teach", label: "Map architecture", when: "Auto if large diff", icon: "teach-owl" },
+              { command: "/blast-radius", label: "Downstream safety", when: "Auto if shared contract", icon: "blast-volcano" },
+              { command: "/security-audit", label: "Boundary audit", when: "Auto if auth", icon: "security-scorpion" },
             ],
           },
           {
             id: "queue",
-            title: "Triage a queue of PRs",
-            subtitle: "Multiple independent PRs",
-            defaultOpen: false,
-            steps: [{ title: "2 to 9 PRs", condition: "Batch", badge: "2-9 PRs", command: "/fanout", prompt: "/fanout PRs" }],
+            title: "Independent PR Queue",
+            summary: "Scales by PR count",
+            icon: "queue-fish",
+            steps: [
+              { command: "/fanout", label: "Subagent batch", when: "Auto (2-9 PRs)", icon: "fanout-octopus" },
+              { command: "/run-workflow", label: "Python pipeline", when: "Auto (10+ PRs)", icon: "workflow-abacus" },
+              { command: "/interrogate", label: "Deep bug check", when: "Auto on ISSUES", icon: "interrogate-beetle" },
+            ],
           },
           {
             id: "stack",
-            title: "Review a PR stack",
-            subtitle: "Dependent PRs",
-            defaultOpen: false,
-            steps: [{ title: "Stacked PRs", condition: "Stack", badge: "Stack", command: "/swarm", prompt: "/swarm PRs" }],
+            title: "Stacked PRs",
+            summary: "Detects chains",
+            icon: "stack-cairn",
+            steps: [{ command: "/swarm", label: "Swarm + @verifier", when: "Auto on chained PRs", icon: "swarm-bee" }],
           },
+        ],
+        manualChecks: [
+          { title: "Understand first", condition: "Large diff", icon: "teach-owl", command: "/teach", prompt: "/teach PR" },
+          { title: "Hunt real bugs", condition: "Skeptical repro", icon: "interrogate-beetle", command: "/interrogate", prompt: "/interrogate PR" },
+          { title: "Check downstream impact", condition: "Shared helper", icon: "blast-volcano", command: "/blast-radius", prompt: "/blast-radius PR" },
+          { title: "Security check", condition: "Auth paths", icon: "security-scorpion", command: "/security-audit", prompt: "/security-audit PR" },
         ],
       },
       commandDocs: {},
@@ -2251,7 +2272,7 @@ test("sidecar serves colleagueReviewGuide and toggles between Build (Pre-PR Chec
     const catalogRes = await (await fetch(`${srv.url}catalog.js`)).text();
     assert.match(catalogRes, /colleagueReviewGuide/);
     assert.match(catalogRes, /Pre-PR Check/);
-    assert.doesNotMatch(catalogRes, /\/review-pr/);
+    assert.match(catalogRes, /"\/review-pr"/);
 
     const appJs = await (await fetch(`${srv.url}app.js`)).text();
     let currentSnap = makeFakeSnapshot("etag-build-mode");
@@ -2274,11 +2295,20 @@ test("sidecar serves colleagueReviewGuide and toggles between Build (Pre-PR Chec
     harness.byId.get("mode-btn-review").click();
     assert.equal(harness.byId.get("mode-btn-review").getAttribute("aria-pressed"), "true");
     assert.equal(harness.byId.get("timeline-wrap").classList.contains("hidden"), true);
-    assert.equal(harness.byId.get("colleague-review-panel").classList.contains("hidden"), false);
-    assert.ok(harness.byId.get("colleague-review-panel").findByTestId("cr-intent-single"));
-    assert.ok(harness.byId.get("colleague-review-panel").findByTestId("cr-intent-queue"));
-    assert.ok(harness.byId.get("colleague-review-panel").findByTestId("cr-intent-stack"));
-    assert.ok(harness.byId.get("colleague-review-panel").findByTestId("cr-intent-body-single"));
+    const crPanel = harness.byId.get("colleague-review-panel");
+    assert.equal(crPanel.classList.contains("hidden"), false);
+    assert.ok(crPanel.findByTestId("cr-primary-card"));
+    assert.ok(crPanel.findByTestId("cr-preset-current"));
+    assert.ok(crPanel.findByTestId("cr-preset-queue"));
+    assert.ok(crPanel.findByTestId("cr-preset-stack"));
+    assert.ok(crPanel.findByTestId("cr-route-single"));
+    assert.ok(crPanel.findByTestId("cr-route-queue"));
+    assert.ok(crPanel.findByTestId("cr-route-stack"));
+    assert.ok(crPanel.findByTestId("cr-manual-toggle"));
+    assert.equal(crPanel.findByTestId("cr-manual-list"), null);
+
+    crPanel.findByTestId("cr-manual-toggle").click();
+    assert.ok(crPanel.findByTestId("cr-manual-list"));
 
     currentSnap = {
       ...makeFakeSnapshot("etag-review-auto"),
@@ -2287,7 +2317,11 @@ test("sidecar serves colleagueReviewGuide and toggles between Build (Pre-PR Chec
       colleagueReview: {
         detected: true,
         activeIntent: "queue",
-        detectedCommands: ["/fanout"],
+        detectedCommands: ["/review-pr", "/fanout"],
+        autoRouted: true,
+        executionMode: "fanout",
+        routeReason: "Independent queue (3 PRs): running /fanout then /interrogate.",
+        plannedCommands: ["/fanout", "/interrogate"],
         running: false,
         targetPrs: [{ number: 231, state: "open", url: "https://github.com/acme/demo/pull/231" }],
       },
@@ -2300,7 +2334,11 @@ test("sidecar serves colleagueReviewGuide and toggles between Build (Pre-PR Chec
       "true",
       "Conversation change must reset manual mode override and auto-select Review PR",
     );
-    assert.ok(harness.byId.get("colleague-review-panel").findByTestId("cr-intent-body-queue"));
+    assert.ok(harness.byId.get("colleague-review-panel").findByTestId("cr-route-banner"));
+    assert.equal(
+      harness.byId.get("colleague-review-panel").findByTestId("cr-route-queue").classList.contains("is-active"),
+      true,
+    );
   } finally {
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });
@@ -2377,22 +2415,24 @@ test("Review PR panel renders all 10 animated hierarchical SF Symbols icons with
       }
     }
 
-    assertSfIconSlot("cr-intent-icon-single", "single-falcon", "sig-lock");
-    assertSfIconSlot("cr-intent-icon-queue", "queue-fish", "sig-fish");
-    assertSfIconSlot("cr-intent-icon-stack", "stack-cairn", "sig-wave");
+    assertSfIconSlot("cr-primary-icon", "single-falcon", "sig-lock");
+    assertSfIconSlot("cr-route-icon-single", "single-falcon", "sig-lock");
+    assertSfIconSlot("cr-route-icon-queue", "queue-fish", "sig-fish");
+    assertSfIconSlot("cr-route-icon-stack", "stack-cairn", "sig-wave");
 
+    assertSfIconSlot("cr-route-step-icon-single-interrogate-beetle", "interrogate-beetle", "sig-lock");
+    assertSfIconSlot("cr-route-step-icon-single-teach-owl", "teach-owl", "sig-lock");
+    assertSfIconSlot("cr-route-step-icon-single-blast-volcano", "blast-volcano", "sig-puff");
+    assertSfIconSlot("cr-route-step-icon-single-security-scorpion", "security-scorpion", "sig-strike");
+    assertSfIconSlot("cr-route-step-icon-queue-fanout-octopus", "fanout-octopus", "sig-wave");
+    assertSfIconSlot("cr-route-step-icon-queue-workflow-abacus", "workflow-abacus", "sig-wave");
+    assertSfIconSlot("cr-route-step-icon-stack-swarm-bee", "swarm-bee", "sig-flutter");
+
+    panel.findByTestId("cr-manual-toggle").click();
     assertSfIconSlot("cr-step-icon-teach-owl", "teach-owl", "sig-lock");
     assertSfIconSlot("cr-step-icon-interrogate-beetle", "interrogate-beetle", "sig-lock");
     assertSfIconSlot("cr-step-icon-blast-volcano", "blast-volcano", "sig-puff");
-    panel.findByTestId("cr-more-toggle").click();
     assertSfIconSlot("cr-step-icon-security-scorpion", "security-scorpion", "sig-strike");
-
-    panel.findByTestId("cr-intent-queue").click();
-    assertSfIconSlot("cr-step-icon-fanout-octopus", "fanout-octopus", "sig-wave");
-    assertSfIconSlot("cr-step-icon-workflow-abacus", "workflow-abacus", "sig-wave");
-
-    panel.findByTestId("cr-intent-stack").click();
-    assertSfIconSlot("cr-step-icon-swarm-bee", "swarm-bee", "sig-flutter");
 
     assert.match(cssText, /--sf-blue-top:\s*#2694ff/);
     assert.match(cssText, /--sf-blue-top:\s*#3cb0ff/);
@@ -2407,7 +2447,7 @@ test("Review PR panel renders all 10 animated hierarchical SF Symbols icons with
   }
 });
 
-test("Review PR intent sections allow closing all, opening all, independent toggling, and reset on conversation switch", async () => {
+test("Review PR panel manual drawer toggles cleanly, persists across polls, and resets on conversation switch", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-cr-toggle-"));
   const brainDir = path.join(root, "brain");
   fs.mkdirSync(brainDir, { recursive: true });
@@ -2432,53 +2472,26 @@ test("Review PR intent sections allow closing all, opening all, independent togg
     harness.byId.get("mode-btn-review").click();
 
     const panel = harness.byId.get("colleague-review-panel");
-    const assertOpenState = (expectedOpenIds, expectedCountText) => {
-      for (const id of ["single", "queue", "stack"]) {
-        const shouldBeOpen = expectedOpenIds.includes(id);
-        assert.equal(panel.findByTestId(`cr-intent-${id}`).getAttribute("aria-expanded"), String(shouldBeOpen));
-        assert.equal(Boolean(panel.findByTestId(`cr-intent-body-${id}`)), shouldBeOpen);
-      }
-      assert.equal(panel.findByTestId("cr-sections-count").textContent, expectedCountText);
-      assert.equal(Boolean(panel.findByTestId("cr-expand-all").disabled), expectedOpenIds.length === 3);
-      assert.equal(Boolean(panel.findByTestId("cr-collapse-all").disabled), expectedOpenIds.length === 0);
+    const assertManualOpen = (expectedOpen) => {
+      assert.equal(panel.findByTestId("cr-manual-toggle").getAttribute("aria-expanded"), String(expectedOpen));
+      assert.equal(Boolean(panel.findByTestId("cr-manual-list")), expectedOpen);
     };
 
-    // 1. Initial state: only single is open
-    assertOpenState(["single"], "1 of 3 open");
+    assertManualOpen(false);
 
-    // 2. Clicking single collapses it so all 3 sections are closed
-    panel.findByTestId("cr-intent-single").click();
-    assertOpenState([], "0 of 3 open");
+    panel.findByTestId("cr-manual-toggle").click();
+    assertManualOpen(true);
 
-    // 3. Subsequent poll on the same conversation preserves 0-open manual override
     currentSnap = makeFakeSnapshot("etag-cr-toggle-2");
     await harness.advanceBy(2000);
-    assertOpenState([], "0 of 3 open");
+    assertManualOpen(true);
 
-    // 4. Independent toggling: queue + stack open, then single opens all 3, then close only queue
-    panel.findByTestId("cr-intent-queue").click();
-    assertOpenState(["queue"], "1 of 3 open");
-    panel.findByTestId("cr-intent-stack").click();
-    assertOpenState(["queue", "stack"], "2 of 3 open");
-    panel.findByTestId("cr-intent-single").click();
-    assertOpenState(["single", "queue", "stack"], "3 of 3 open");
-    panel.findByTestId("cr-intent-queue").click();
-    assertOpenState(["single", "stack"], "2 of 3 open");
+    panel.findByTestId("cr-manual-toggle").click();
+    assertManualOpen(false);
 
-    // Open "More checks" inside single before Collapse all, then verify Collapse all clears it too
-    panel.findByTestId("cr-more-toggle").click();
-    assert.equal(panel.findByTestId("cr-more-toggle").getAttribute("aria-expanded"), "true");
+    panel.findByTestId("cr-manual-toggle").click();
+    assertManualOpen(true);
 
-    // 5. Collapse all closes every section in one click and clears More checks
-    panel.findByTestId("cr-collapse-all").click();
-    assertOpenState([], "0 of 3 open");
-
-    // 6. Expand all opens every section in one click, with More checks reset to collapsed
-    panel.findByTestId("cr-expand-all").click();
-    assertOpenState(["single", "queue", "stack"], "3 of 3 open");
-    assert.equal(panel.findByTestId("cr-more-toggle").getAttribute("aria-expanded"), "false");
-
-    // 7. Conversation switch resets manual overrides and opens the new conversation's activeIntent
     currentSnap = {
       ...makeFakeSnapshot("etag-cr-toggle-3"),
       conversationId: "22222222-3333-4444-8555-666666666666",
@@ -2492,7 +2505,8 @@ test("Review PR intent sections allow closing all, opening all, independent togg
       },
     };
     await harness.advanceBy(2000);
-    assertOpenState(["queue"], "1 of 3 open");
+    assertManualOpen(false);
+    assert.ok(panel.findByTestId("cr-route-queue").className.includes("is-active"));
   } finally {
     await srv.close();
     fs.rmSync(root, { recursive: true, force: true });
