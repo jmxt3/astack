@@ -25,12 +25,16 @@ const STATIC_EXPORTS = [
 export async function verifyViewsSdkFree(views = VIEWS) {
   const srcDir = path.join(__dirname, "src");
   const viewsDir = path.join(srcDir, "views");
-  const entryPoints = [
+  const allViewFiles = fs.existsSync(viewsDir)
+    ? fs.readdirSync(viewsDir).filter((f) => f.endsWith(".js")).map((f) => path.join(viewsDir, f))
+    : [];
+  const entryPoints = [...new Set([
     path.join(srcDir, "dom.js"),
     path.join(srcDir, "theme-css.js"),
     path.join(srcDir, "shell-static.js"),
     ...views.map((v) => path.join(viewsDir, `${v.id}.js`)).filter((p) => fs.existsSync(p)),
-  ];
+    ...allViewFiles,
+  ])];
 
   const missingViews = views
     .filter((v) => v.renderFile !== false && !fs.existsSync(path.join(viewsDir, `${v.id}.js`)))

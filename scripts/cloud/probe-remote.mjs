@@ -60,7 +60,18 @@ export function collectRemoteProbe(cwd = process.cwd(), env = process.env) {
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+function isDirectCliRun(metaUrl) {
+  if (!process.argv[1]) {
+    return false;
+  }
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return path.resolve(process.argv[1]) === fileURLToPath(metaUrl);
+  }
+}
+
+if (isDirectCliRun(import.meta.url)) {
   const report = collectRemoteProbe(process.cwd(), process.env);
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 }
