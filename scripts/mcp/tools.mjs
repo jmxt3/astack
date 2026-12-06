@@ -28,6 +28,11 @@ import {
 } from "../trust/index.mjs";
 import { scaffoldRepoPolicies } from "../../skills/setup-astack/scripts/init-repo-policy.mjs";
 import { runWorkspaceDoctor } from "../../skills/setup-astack/scripts/setup-banner.mjs";
+import {
+  buildCommandLauncherPayload,
+  COMMAND_CATALOG_PATHS,
+  mapWorkbenchStageToCatalogId,
+} from "./command-dispatch.mjs";
 import { buildUiResourcesFromViews } from "./views.mjs";
 
 const MAX_TEXT_CHARS = 120_000;
@@ -355,7 +360,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "open_astack_workbench",
     title: "AStack Workbench",
-    description: "Open or update the AStack side-panel Workbench (Rail, PR Findings, Topology, Doctor & Trust).",
+    description: "Open or update the AStack side-panel Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -364,6 +369,11 @@ export const TOOL_DEFINITIONS = [
         artifactDir: { type: "string" },
         conversationId: { type: "string" },
         stage: { type: "string", description: "Active pipeline stage label (e.g. '3. Build & Guard')." },
+        tab: {
+          type: "string",
+          enum: ["rail", "commands", "findings", "topology", "doctor"],
+          description: "Optional initial Workbench tab to focus.",
+        },
       },
     },
     _meta: {
@@ -384,7 +394,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "get_workbench_state",
     title: "Get AStack Workbench State",
-    description: "App-only cached aggregator returning dossier, architecture topology, intent, doctor, and trust status.",
+    description: "App-only cached aggregator returning dossier, architecture topology, intent, doctor, trust status, and command launcher.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -393,6 +403,11 @@ export const TOOL_DEFINITIONS = [
         artifactDir: { type: "string" },
         conversationId: { type: "string" },
         stage: { type: "string" },
+        tab: {
+          type: "string",
+          enum: ["rail", "commands", "findings", "topology", "doctor"],
+          description: "Optional Workbench tab to focus.",
+        },
       },
     },
     _meta: {
@@ -863,6 +878,8 @@ function collectTrustDirStamps(trustDir) {
   return parts.join("|");
 }
 
+const WORKBENCH_TABS = new Set(["rail", "commands", "findings", "topology", "doctor"]);
+
 function handleGetWorkbenchState(args = {}, context = {}) {
   const t0 = performance.now();
   const workspaceDir = path.resolve(args.cwd || process.cwd());
@@ -871,6 +888,7 @@ function handleGetWorkbenchState(args = {}, context = {}) {
   const dataDir = context.dataDir ?? null;
   const resolvedDataDir = resolvePluginDataDir({ dataDir });
   const stage = typeof args.stage === "string" && args.stage.trim() ? args.stage.trim() : null;
+  const tab = typeof args.tab === "string" && WORKBENCH_TABS.has(args.tab.trim()) ? args.tab.trim() : null;
 
   const scope = resolveWorkspaceScope(workspaceDir);
   const repoRoot = scope.repoRoot || workspaceDir;
@@ -885,7 +903,8 @@ function handleGetWorkbenchState(args = {}, context = {}) {
   const storeStamps = storeDir
     ? ["settings.json", "ledger.jsonl", "settings-audit.jsonl"].map((f) => `${f}:${statStamp(path.join(storeDir, f))}`).join("|")
     : "no-store";
-  const cacheKey = `${resolvedDataDir}::${repoRoot}::${artifactDir || "no-artifact"}::${trustDir || "no-trust-dir"}::${headSha}::${dirtyHash}::${trustStamps}::${storeStamps}::${statStamp(sessionPath)}::${conversationId || "default"}`;
+  const catalogStamps = COMMAND_CATALOG_PATHS.map((p) => `${path.basename(p)}:${statStamp(p)}`).join("|");
+  const cacheKey = `${resolvedDataDir}::${repoRoot}::${artifactDir || "no-artifact"}::${trustDir || "no-trust-dir"}::${headSha}::${dirtyHash}::${trustStamps}::${storeStamps}::${statStamp(sessionPath)}::${catalogStamps}::${conversationId || "default"}`;
 
   let cached = workbenchCache.get(cacheKey);
   const cacheHit = Boolean(cached);
@@ -898,6 +917,7 @@ function handleGetWorkbenchState(args = {}, context = {}) {
     const doctor = runWorkspaceDoctor({ cwd: workspaceDir });
     const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId }, context).structuredContent;
     const intent = trustDir ? readIntentCard(trustDir, conversationId || "default") : null;
+    const commands = buildCommandLauncherPayload({ stage: null });
     cached = {
       workspaceDir,
       artifactDir,
@@ -907,6 +927,7 @@ function handleGetWorkbenchState(args = {}, context = {}) {
       doctor,
       trustStatus,
       intent: intent ? { intent } : {},
+      commands,
     };
     if (workbenchCache.size > 16) {
       const oldest = workbenchCache.keys().next().value;
@@ -929,7 +950,12 @@ function handleGetWorkbenchState(args = {}, context = {}) {
     ],
     structuredContent: {
       ...cached,
+      commands: {
+        ...cached.commands,
+        activeStageId: mapWorkbenchStageToCatalogId(stage),
+      },
       stage,
+      tab,
       cacheHit,
       latencyMs,
     },

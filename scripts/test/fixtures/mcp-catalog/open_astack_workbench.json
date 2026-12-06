@@ -1,7 +1,7 @@
 {
   "name": "open_astack_workbench",
   "title": "AStack Workbench",
-  "description": "Open or update the AStack side-panel Workbench (Rail, PR Findings, Topology, Doctor & Trust).",
+  "description": "Open or update the AStack side-panel Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust).",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -18,6 +18,17 @@
       "stage": {
         "type": "string",
         "description": "Active pipeline stage label (e.g. '3. Build & Guard')."
+      },
+      "tab": {
+        "type": "string",
+        "enum": [
+          "rail",
+          "commands",
+          "findings",
+          "topology",
+          "doctor"
+        ],
+        "description": "Optional initial Workbench tab to focus."
       }
     }
   },
