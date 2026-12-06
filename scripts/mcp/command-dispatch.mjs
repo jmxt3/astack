@@ -184,19 +184,23 @@ export function classifyCommandDispatch(entry, context) {
 function classifyPreset(preset, catalog, policyCtx, prefix) {
   const cmdHint =
     preset.command ||
-    (Array.isArray(preset.commands) ? preset.commands.find((c) => catalog.commandDocs[c]?.invocable) : null) ||
-    preset.prompt?.trim().split(/\s+/)[0] ||
-    "";
-  const docEntry = catalog.commandDocs[cmdHint] || {};
-  const kind = INVOCABLE_KINDS.has(docEntry.kind) ? docEntry.kind : "skill";
+    (Array.isArray(preset.commands)
+      ? preset.commands.find(
+          (c) => catalog.commandDocs[c]?.invocable !== false && INVOCABLE_KINDS.has(catalog.commandDocs[c]?.kind),
+        )
+      : null);
+  const docEntry = cmdHint ? catalog.commandDocs[cmdHint] : null;
+  if (!cmdHint || !docEntry || docEntry.invocable === false || !INVOCABLE_KINDS.has(docEntry.kind)) {
+    return null;
+  }
   return classifyCommandDispatch(
     {
       id: `${prefix}-${preset.id || slugId("p", preset.label || cmdHint)}`,
       command: cmdHint,
       label: preset.label || preset.title || cmdHint,
       description: preset.how || preset.summary || preset.condition || docEntry.description || "",
-      kind,
-      invocable: docEntry.invocable !== false,
+      kind: docEntry.kind,
+      invocable: docEntry.invocable,
       docsPath: docEntry.docsPath || null,
       defaultPrompt: preset.prompt || "",
       isPreset: true,

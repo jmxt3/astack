@@ -4294,18 +4294,6 @@
             "hasPlaceholder": false
           },
           {
-            "id": "ex-anytime-subagents",
-            "command": "Delegate",
-            "label": "Side task",
-            "description": "AStack spawns focused background workers: astack-agent, comment-sicko, pr-verifier, design-critic, and security-auditor (plus built-ins research and browser).",
-            "kind": "skill",
-            "manualOnly": false,
-            "nativeMode": null,
-            "dispatchMode": "instant",
-            "defaultPrompt": "Delegate to a research subagent: map every caller of resolveTrustDir and report file and line.",
-            "hasPlaceholder": false
-          },
-          {
             "id": "ex-anytime-astack-help",
             "command": "/astack-help",
             "label": "Pick a skill",

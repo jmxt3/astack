@@ -74,7 +74,15 @@ test("buildCommandLauncherPayload classifies every invocable catalog entry and e
   for (const item of allItems) {
     assert.ok(["instant", "compose", "copy_only"].includes(item.dispatchMode), `Invalid dispatchMode for ${item.id}`);
     assert.ok(["skill", "native", "playbook"].includes(item.kind), `Invalid kind for ${item.id}`);
+    assert.ok(item.command.startsWith("/"), `Expected slash command for ${item.id}, got ${item.command}`);
+    assert.ok(catalog.commandDocs[item.command]?.invocable !== false, `Non-invocable command emitted: ${item.id}`);
   }
+
+  assert.equal(
+    allItems.some((i) => i.id === "ex-anytime-subagents"),
+    false,
+    "Non-invocable concept preset ex-anytime-subagents must be excluded",
+  );
 
   const allCommandNames = new Set(allItems.map((i) => i.command));
   for (const [internalCmd] of nonInvocableEntries) {
