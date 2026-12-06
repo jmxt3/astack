@@ -4,7 +4,7 @@ This guide shows an AI agent how to operate **AStack** (`astack`, sometimes call
 
 ## How AStack works for an AI agent
 
-AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0) backed by markdown skills, playbooks, custom agents, and Node 22+ scripts. It ships `70` skills (`19` auto-invocable workflow skills plus `51` manual-only skills made up of `24` `principle-*` skills and `27` explicit entrypoints listed in [`scripts/catalog.json`](../scripts/catalog.json)), `26` playbooks under `skills/astack-mode/playbooks/`, `6` custom agents ([`astack-engineer`](../agents/astack-engineer.md), [`astack-agent`](../agents/astack-agent.md), [`comment-sicko`](../agents/comment-sicko.md), [`pr-verifier`](../agents/pr-verifier.md), [`design-critic`](../agents/design-critic.md), and [`security-auditor`](../agents/security-auditor.md)), `1` conditional rule ([`rules/astack-orchestration.md`](../rules/astack-orchestration.md)), `10` lifecycle hooks (`3` passive observe-only plus `astack-verify-reminder --dirty-only` enabled by default and `6` opt-in blocking gates in [`hooks.json`](../hooks.json)), `1` local MCP server (`astack_trust`), `1` optional Timeline sidecar (`sidecars/astack_timeline/`), and `22` bundled CLI scripts.
+AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0) backed by markdown skills, playbooks, custom agents, and Node 22+ scripts. It ships `70` skills (`19` auto-invocable workflow skills plus `51` manual-only skills made up of `24` `principle-*` skills and `27` explicit entrypoints listed in [`scripts/catalog.json`](../scripts/catalog.json)), `26` playbooks under `skills/astack-mode/playbooks/`, `6` custom agents ([`astack-engineer`](../agents/astack-engineer.md), [`astack-agent`](../agents/astack-agent.md), [`comment-sicko`](../agents/comment-sicko.md), [`pr-verifier`](../agents/pr-verifier.md), [`design-critic`](../agents/design-critic.md), and [`security-auditor`](../agents/security-auditor.md)), `1` conditional rule ([`rules/astack-orchestration.md`](../rules/astack-orchestration.md)), `10` lifecycle hooks (`3` passive observe-only plus `astack-verify-reminder --dirty-only` enabled by default and `6` opt-in blocking gates in [`hooks.json`](../hooks.json)), `1` local MCP server (`astack_trust` with `17` tools and `9` unified MCP App views), `1` optional Timeline sidecar (`sidecars/astack_timeline/`), and `24` bundled Node 22+ scripts.
 
 Follow five core rules on every run:
 
@@ -120,6 +120,7 @@ Read the worked tutorials below whenever you need concrete command transcripts, 
 Additional reference documents in this repository complement the timeline:
 
 - [AStack User Guide](./user-guide.md) covers quickstart onboarding, the plan-first gate, the 5-stage human workflow, and prompting pitfalls.
+- [MCP Apps, Portable Proof Exports, and Cloud Kit](./mcp-apps-and-cloud.md) documents all `9` unified MCP App views, `17` MCP tools, `--format html`, `.astack-proof` exports, and the Remote Agents kit, alongside [ADR 0001](./adr/0001-one-renderer-many-hosts.md).
 - [Architecture and Swarm Reference](./architecture-and-swarm.md) explains the 5-layer enforcement hierarchy, **Orchestrator** bidirectional routing, Control Glass, `hooks.json`, and `disable-model-invocation` budgets.
 - [The 10-Part AStack Guide](./guide/README.md) breaks concepts into standalone chapters from [setup](./guide/01-setup.md) through [recipes and pitfalls](./guide/10-recipes-and-pitfalls.md).
 - [Beacon Automation Overview](./automations/beacon/README.md) and [Beacon Agent Runbook](./automations/beacon/FOR_AGENTS.md) explain outer-loop Slack issue triage and automated reproduction.
@@ -143,7 +144,7 @@ agy plugin list --json
 
 ### `node scripts/validate-astack.mjs` and `node --run test`
 
-- **Function.** Validates plugin integrity (`plugin.json`, `LICENSE`, frontmatter schema, `24,000`-byte `SKILL.md` limits, `51` manual-only vs `19` auto-invocable split in [`scripts/catalog.json`](../scripts/catalog.json), `RESERVED_SKILL_NAMES` non-collision, command-surface sync across `command-catalog.json` and docs, relative markdown links, `principle-*` references, and `agy plugin validate --strict --json`). Supports `--no-agy`, `--json`, `--write-native-commands` to regenerate [`native-commands.md`](../skills/astack-mode/references/native-commands.md), and `--apply-frontmatter-policy`. Running `node --run test` inside the AStack repository executes `validate` plus `test:plugin`, `test:sidecar`, `test:trust`, `test:helpers`, `test:watch-pr`, `test:statechart`, `test:security-audit`, `test:eval`, `test:mcp`, and `test:cli`.
+- **Function.** Validates plugin integrity (`plugin.json`, `LICENSE`, frontmatter schema, `24,000`-byte `SKILL.md` limits, `51` manual-only vs `19` auto-invocable split in [`scripts/catalog.json`](../scripts/catalog.json), `RESERVED_SKILL_NAMES` non-collision, command-surface sync across `command-catalog.json` and docs, relative markdown links, `principle-*` references, and `agy plugin validate --strict --json`). Supports `--no-agy`, `--json`, `--write-native-commands` to regenerate [`native-commands.md`](../skills/astack-mode/references/native-commands.md), and `--apply-frontmatter-policy`. Running `node --run test` inside the AStack repository executes `validate`, `check:mcp-ui`, `test:plugin`, `test:sidecar`, `test:trust`, `test:helpers`, `test:watch-pr`, `test:statechart`, `test:security-audit`, `test:eval`, `test:mcp`, and `test:cli`. Use `node --run build:mcp-ui` to rebuild [`scripts/mcp/ui/astack-app.html`](../scripts/mcp/ui/astack-app.html) and static templates, `node --run dev:mcp-ui` to preview all `9` views locally, and `node --run build:cloud-skill` to package the Cloud Skill Pack.
 - **Practical example.** Run validation after editing any skill, rule, or doc inside AStack:
 
 ```bash
@@ -153,7 +154,7 @@ node --run test
 
 ### `/setup-astack` and `setup-banner.mjs`
 
-- **Function.** [`/setup-astack`](../skills/setup-astack/SKILL.md) runs [`setup-banner.mjs`](../skills/setup-astack/scripts/setup-banner.mjs) read-only to check `.agents/skills/verify-*/SKILL.md`, formal TLA+ skills or `.tla` files, `hooks.json` status, and any `astack-models.md` override. It prints the `ASTACK` banner, confirms model inheritance from the UI picker and **Orchestrator**, and presents an `ask_question` selector to launch `/create-verification-skill`, `/create-formal-verification-skill`, or review `hooks.json`. Pass `--doctor --json` to `setup-banner.mjs` anytime for diagnostics without starting an interactive session.
+- **Function.** [`/setup-astack`](../skills/setup-astack/SKILL.md) runs [`setup-banner.mjs`](../skills/setup-astack/scripts/setup-banner.mjs) read-only to check `.agents/skills/verify-*/SKILL.md`, formal TLA+ skills or `.tla` files, `hooks.json` status, `.agents/environment.json` readiness (`info`-level `cloud-env` check), and any `astack-models.md` override. It prints the `ASTACK` banner, confirms model inheritance from the UI picker and **Orchestrator**, and presents an `ask_question` selector to launch `/create-verification-skill`, `/create-formal-verification-skill`, or review `hooks.json`. Pass `--doctor --json` to `setup-banner.mjs` anytime for diagnostics without starting an interactive session.
 - **Practical example.** Follow [Tutorial 2](./tutorials/02-setup-and-skill-maintenance.md#onboard-a-shared-team-repository-once-with-setup-astack) on a shared service repository (`orders-api`), or run diagnostics directly:
 
 ```bash
@@ -584,7 +585,7 @@ Before committing or opening a PR, run code cleanup, comment pruning, prose tigh
 
 ### `/audit-architecture` (`arch-audit.mjs`)
 
-- **Function.** [`/audit-architecture`](../skills/audit-architecture/SKILL.md) runs [`arch-audit.mjs`](../skills/audit-architecture/scripts/arch-audit.mjs) to enforce `.agents/boundaries.json` module boundary rules, scan for banned patterns, flag shallow wrappers (`maxExportsPerShallowFile`, `minImplLinesPerExport`), and detect stale workaround references before code enters review.
+- **Function.** [`/audit-architecture`](../skills/audit-architecture/SKILL.md) runs [`arch-audit.mjs`](../skills/audit-architecture/scripts/arch-audit.mjs) to enforce `.agents/boundaries.json` module boundary rules, scan for banned patterns, flag shallow wrappers (`maxExportsPerShallowFile`, `minImplLinesPerExport`), render a single-pass SVG zone topology diagram, detect stale workaround references, and optionally export a standalone HTML report via `--format html --out <path>`.
 
 ```bash
 node skills/audit-architecture/scripts/arch-audit.mjs --cwd . --strict --json
@@ -634,7 +635,7 @@ Never call code done without running the real user surface and verifying side ef
 
 ### `/pre-pr` (`pr-dossier.mjs`, `prove-test.mjs`, `pr-verifier`, `design-critic`, and `security-auditor`)
 
-- **Function.** [`/pre-pr`](../skills/pre-pr/SKILL.md) compiles a multi-axis visual dossier via [`pr-dossier.mjs`](../skills/pre-pr/scripts/pr-dossier.mjs) (`--findings`, `--critique`, `--security-findings`) to classify Risk Tier (`0..3`), verify `evidence.json` SHA freshness, and fan out parallel read-only Stage 5 evaluators: [`pr-verifier`](../agents/pr-verifier.md) + disposable-worktree [`prove-test.mjs`](../skills/pre-pr/scripts/prove-test.mjs), [`design-critic`](../agents/design-critic.md) (`critique.json`), and conditional [`security-auditor`](../agents/security-auditor.md) (`security-findings.json`) against base-branch `REVIEW.md`.
+- **Function.** [`/pre-pr`](../skills/pre-pr/SKILL.md) compiles a multi-axis visual dossier via [`pr-dossier.mjs`](../skills/pre-pr/scripts/pr-dossier.mjs) (`--findings`, `--critique`, `--security-findings`, plus `--format html --out <path>` for standalone HTML and `--export-proof <path>` for signed portable `.astack-proof` snapshots) to classify Risk Tier (`0..3`), verify `evidence.json` SHA freshness, and fan out parallel read-only Stage 5 evaluators: [`pr-verifier`](../agents/pr-verifier.md) + disposable-worktree [`prove-test.mjs`](../skills/pre-pr/scripts/prove-test.mjs), [`design-critic`](../agents/design-critic.md) (`critique.json`), and conditional [`security-auditor`](../agents/security-auditor.md) (`security-findings.json`) against base-branch `REVIEW.md`. Interactive sessions can open `open_astack_workbench`, `open_astack_control_tower`, and `open_proof_viewer` via the `astack_trust` MCP server.
 
 ```bash
 node skills/pre-pr/scripts/prove-test.mjs --base origin/main --record -- node --test path/to/target.test.mjs
@@ -792,17 +793,17 @@ When `/astack-mode` applies a principle, read its leaf `SKILL.md` first and cite
 - Autonomy & orchestration: [`autonomous-run.md`](../skills/astack-mode/playbooks/autonomous-run.md), [`orchestrate.md`](../skills/astack-mode/playbooks/orchestrate.md), [`autopilot-full.md`](../skills/astack-mode/playbooks/autopilot-full.md), [`autopilot-stack.md`](../skills/astack-mode/playbooks/autopilot-stack.md), [`pause-safely.md`](../skills/astack-mode/playbooks/pause-safely.md)
 - Security, PR delivery & maintenance: [`security-audit.md`](../skills/astack-mode/playbooks/security-audit.md), [`opening-a-pr.md`](../skills/astack-mode/playbooks/opening-a-pr.md), [`babysit.md`](../skills/astack-mode/playbooks/babysit.md), [`shipping.md`](../skills/astack-mode/playbooks/shipping.md), [`release-and-postmortem.md`](../skills/astack-mode/playbooks/release-and-postmortem.md), [`worktree-cleanup.md`](../skills/astack-mode/playbooks/worktree-cleanup.md)
 
-### All 19 bundled Node 22+ CLI entrypoints
+### All 24 bundled Node 22+ scripts
 
-Every bundled CLI below supports `-h` / `--help` with exit code `0` and zero module-type warnings:
+Most bundled CLIs below support `-h` / `--help` with exit code `0`, and every script runs on Node 22+ with zero module-type warnings.
 
 1. [`scripts/validate-astack.mjs`](../scripts/validate-astack.mjs) validates the plugin manifest, frontmatter, links, leaks, command-surface sync, and native-commands sync.
 2. [`scripts/upstream-watch.mjs`](../scripts/upstream-watch.mjs) checks watched upstream repository diffs read-only against [`scripts/upstream-watch.json`](../scripts/upstream-watch.json).
 3. [`scripts/eval/run-eval.mjs`](../scripts/eval/run-eval.mjs) runs offline routing-intent and schema-validation fixture checks.
-4. [`scripts/mcp/server.mjs`](../scripts/mcp/server.mjs) runs the local `astack_trust` stdio MCP server and MCP Apps resource endpoints.
+4. [`scripts/mcp/server.mjs`](../scripts/mcp/server.mjs) runs the local `astack_trust` stdio MCP server (`17` tools, `9` unified MCP App views, and fail-closed UI capability gating).
 5. [`scripts/cli/statusline.mjs`](../scripts/cli/statusline.mjs) renders compact trust, freshness, and risk telemetry for CLI status lines.
 6. [`scripts/cli/title.mjs`](../scripts/cli/title.mjs) generates plain terminal window titles reflecting branch and trust state.
-7. [`skills/setup-astack/scripts/setup-banner.mjs`](../skills/setup-astack/scripts/setup-banner.mjs) renders the onboarding banner and runs `--doctor --json` workspace diagnostics.
+7. [`skills/setup-astack/scripts/setup-banner.mjs`](../skills/setup-astack/scripts/setup-banner.mjs) renders the onboarding banner and runs `--doctor --json` workspace diagnostics (including `cloud-env`).
 8. [`skills/setup-astack/scripts/init-repo-policy.mjs`](../skills/setup-astack/scripts/init-repo-policy.mjs) scaffolds `.agents/risk-policy.json` and `.agents/boundaries.json`.
 9. [`skills/astack-mode/scripts/check-plan.mjs`](../skills/astack-mode/scripts/check-plan.mjs) checks multi-PR plan files against required `multi-phase-plan.md` sections and gates.
 10. [`skills/astack-mode/scripts/worktree-audit.mjs`](../skills/astack-mode/scripts/worktree-audit.mjs) classifies git worktrees and Antigravity clones by age, merge state, PR state, and WIP edits.
@@ -811,7 +812,12 @@ Every bundled CLI below supports `-h` / `--help` with exit code `0` and zero mod
 13. [`skills/statechart/scripts/statechart.mjs`](../skills/statechart/scripts/statechart.mjs) runs TLC on TLA+ specs and generates Mermaid statecharts plus shortest bug paths.
 14. [`skills/security-audit/scripts/validate-findings.cjs`](../skills/security-audit/scripts/validate-findings.cjs) validates `findings.json` against the security-audit schema.
 15. [`skills/security-audit/scripts/validate-coverage-ledger.cjs`](../skills/security-audit/scripts/validate-coverage-ledger.cjs) validates `coverage-ledger.json` canonical RFC-3986 entries.
-16. [`skills/pre-pr/scripts/pr-dossier.mjs`](../skills/pre-pr/scripts/pr-dossier.mjs) compiles Risk Tier 0-3 blast radius, receipts, and PR proof blocks for `pr-review.md` and GitHub PR bodies.
+16. [`skills/pre-pr/scripts/pr-dossier.mjs`](../skills/pre-pr/scripts/pr-dossier.mjs) compiles Risk Tier 0-3 blast radius, receipts, `pr-review.md`, GitHub PR proof blocks, `--format html` static reports, and SHA-256 `.astack-proof` bundles.
 17. [`skills/review-pr/scripts/route-pr-review.mjs`](../skills/review-pr/scripts/route-pr-review.mjs) inspects PR count, stack links, diff size, shared contracts, and security paths to compute the automatic `/review-pr` route.
-18. [`skills/audit-architecture/scripts/arch-audit.mjs`](../skills/audit-architecture/scripts/arch-audit.mjs) enforces `.agents/boundaries.json`, banned patterns, and shallow-module checks.
+18. [`skills/audit-architecture/scripts/arch-audit.mjs`](../skills/audit-architecture/scripts/arch-audit.mjs) enforces `.agents/boundaries.json`, banned patterns, shallow-module checks, single-pass topology data, and optional `--format html` export.
 19. [`sidecars/astack_timeline/main.mjs`](../sidecars/astack_timeline/main.mjs) serves the read-only AStack Timeline sidecar UI (`sidecar_sdk` or standalone HTTP).
+20. [`scripts/mcp/build-ui.mjs`](../scripts/mcp/build-ui.mjs) bundles [`scripts/mcp/ui/astack-app.html`](../scripts/mcp/ui/astack-app.html) and static templates, and enforces zero `node_modules` inputs in view modules and static templates (`--check`).
+21. [`scripts/mcp/dev-host.mjs`](../scripts/mcp/dev-host.mjs) runs the local MCP Apps development host over sanitized view fixtures under [`scripts/test/fixtures/views/`](../scripts/test/fixtures/views/).
+22. [`scripts/build-cloud-skill.mjs`](../scripts/build-cloud-skill.mjs) packages the uploadable Cloud Skill Pack (`<= 2 MiB`) for Remote Agents sessions.
+23. [`scripts/cloud/probe-remote.mjs`](../scripts/cloud/probe-remote.mjs) probes Remote Agents runtime capabilities (Node version, OS, upload directory, hooks, and static HTML execution).
+24. [`skills/pre-pr/scripts/prove-test.mjs`](../skills/pre-pr/scripts/prove-test.mjs) verifies targeted tests fail when non-test hunks revert inside a disposable git worktree and records `prove_test` receipts.
