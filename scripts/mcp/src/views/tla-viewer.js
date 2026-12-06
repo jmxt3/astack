@@ -104,15 +104,16 @@ function renderStatechartSvg(outline) {
   return svg;
 }
 
-const studioState = {
-  lastCheckedKey: null,
-  pendingDraft: null,
-  draftTimer: null,
-};
+const studioRootState = new WeakMap();
 
 export function render(root, data = {}, actions = {}) {
   const targetRoot = root || document.getElementById("app");
   if (!targetRoot) return;
+  let studioState = studioRootState.get(targetRoot);
+  if (!studioState) {
+    studioState = { lastCheckedKey: null, draftTimer: null };
+    studioRootState.set(targetRoot, studioState);
+  }
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
 
   const file = data?.file && typeof data.file === "object"

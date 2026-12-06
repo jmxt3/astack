@@ -1,21 +1,8 @@
 import { renderErrorCard } from "../dom.js";
+import { canonicalJson, verifyBundleEnvelopeHeadSha } from "../../../trust/canonical-json.mjs";
 import { render as renderDossier } from "./pr-dossier.js";
 
-export function canonicalJson(value) {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  }
-  const keys = Object.keys(value).sort();
-  const parts = [];
-  for (const k of keys) {
-    if (value[k] === undefined) continue;
-    parts.push(`${JSON.stringify(k)}:${canonicalJson(value[k])}`);
-  }
-  return `{${parts.join(",")}}`;
-}
+export { canonicalJson };
 
 async function sha256HexAsync(text) {
   if (!globalThis.crypto?.subtle) {
@@ -42,7 +29,11 @@ export async function verifySnapshotIntegrity(bundle) {
       reason: `Integrity mismatch in .astack-proof bundle (expected ${bundle.integrity.digest.slice(0, 12)}, got ${actual.slice(0, 12)}).`,
     };
   }
-  return { valid: true, digest: actual };
+  const envCheck = verifyBundleEnvelopeHeadSha(bundle);
+  if (!envCheck.valid) {
+    return { valid: false, reason: envCheck.reason };
+  }
+  return { valid: true, digest: actual, authenticatedHeadSha: envCheck.headSha };
 }
 
 export async function render(root, data = {}, actions = {}) {
@@ -70,10 +61,11 @@ export async function render(root, data = {}, actions = {}) {
     return;
   }
 
+  const verifiedHeadSha = verdict.authenticatedHeadSha;
   const headMatched = Boolean(
     localHeadSha &&
-      bundle.headSha &&
-      String(localHeadSha).trim().toLowerCase() === String(bundle.headSha).trim().toLowerCase(),
+      verifiedHeadSha &&
+      String(localHeadSha).trim().toLowerCase() === String(verifiedHeadSha).trim().toLowerCase(),
   );
   const snapshotBadge = headMatched
     ? { tone: "ok", label: "Snapshot · Live Verified" }

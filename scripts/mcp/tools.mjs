@@ -11,20 +11,19 @@ import {
   formatPipelineRail,
   listEnrolledRepos,
   loadRiskPolicy,
+  persistReviewReport,
   readEvidenceSnapshot,
   readHeadShaFast,
   readIntentCard,
   readMergedReceipts,
   recordIntentCard,
   recordRollbackReceipt,
-  recordVerifierReceipt,
   resolveBaseRef,
+  resolveConversationModePath,
   resolvePluginDataDir,
   resolveTrustDir,
   resolveTrustStoreDir,
   resolveWorkspaceScope,
-  validateCritiqueDocument,
-  validateFindingsDocument,
   validateProofManifest,
 } from "../trust/index.mjs";
 import { scaffoldRepoPolicies } from "../../skills/setup-astack/scripts/init-repo-policy.mjs";
@@ -37,12 +36,6 @@ function truncateText(text, limit = MAX_TEXT_CHARS) {
   if (typeof text !== "string" || text.length <= limit) return text;
   return `${text.slice(0, limit)}\n\n...(truncated at ${limit} characters)`;
 }
-
-const REVIEW_REPORT_TARGETS = Object.freeze({
-  findings: { fileName: "findings.json", validate: validateFindingsDocument },
-  critique: { fileName: "critique.json", validate: validateCritiqueDocument },
-  security: { fileName: "security-findings.json", validate: validateFindingsDocument },
-});
 
 export const UI_RESOURCES = buildUiResourcesFromViews();
 
@@ -473,7 +466,7 @@ function handleCompilePrDossier(args = {}, context = {}) {
         : undefined,
     format: args.format || "antigravity",
     screenshots: Array.isArray(args.screenshots) ? args.screenshots : [],
-    dataDir: args.dataDir ?? context.dataDir ?? null,
+    dataDir: context.dataDir ?? null,
     conversationId,
   });
 
@@ -529,7 +522,7 @@ function handleGetTrustStatus(args = {}, context = {}) {
           repoId: scope.repoId,
           conversationId,
           policy,
-          dataDir: args.dataDir ?? context.dataDir ?? null,
+          dataDir: context.dataDir ?? null,
         })
       : null;
 
@@ -675,62 +668,27 @@ function handleDeclareIntent(args = {}) {
 
 function handleRecordReviewReport(args = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
-  const scope = resolveWorkspaceScope(workspaceDir, { checkEnrollment: false });
-  if (scope.kind === "non_repo") {
-    throw new Error("record_review_report requires an active git repository");
-  }
-  const spec = REVIEW_REPORT_TARGETS[args.kind];
-  if (!spec) {
-    throw new Error(`Invalid review report kind "${args.kind}": expected findings, critique, or security`);
-  }
-  const errors = spec.validate(args.report);
-  if (errors.length > 0) {
-    throw new Error(`Invalid ${spec.fileName}: ${errors.join("; ")}`);
-  }
-  const trustDir = resolveTrustDir({ workspaceDir, artifactDir: args.artifactDir || null });
-  if (!trustDir) {
-    throw new Error("Could not resolve active trust directory");
-  }
-  fs.mkdirSync(trustDir, { recursive: true });
-  const targetPath = path.join(trustDir, spec.fileName);
-  const tmpPath = path.join(
-    trustDir,
-    `${spec.fileName}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
-  );
-  fs.writeFileSync(tmpPath, `${JSON.stringify(args.report, null, 2)}\n`, "utf8");
-  fs.renameSync(tmpPath, targetPath);
-
-  if (args.kind === "findings" && args.recordReceipt !== false) {
-    recordVerifierReceipt({
-      trustDir,
-      conversationId: "pr-verifier",
-      headSha: args.report.headSha?.trim() || readHeadShaFast(workspaceDir),
-      verdict: args.report.verdict,
-      findingsPath: targetPath,
-    });
-  }
-
-  const status = args.kind === "critique" ? args.report.position : args.report.verdict;
-  const blockingCount =
-    args.kind === "critique"
-      ? args.report.position === "oppose"
-        ? Math.max(1, args.report.smells.length)
-        : 0
-      : args.report.findings.filter((f) => f.severity === "important").length;
+  const saved = persistReviewReport({
+    kind: args.kind,
+    report: args.report,
+    workspaceDir,
+    artifactDir: args.artifactDir || null,
+    recordReceipt: args.recordReceipt !== false,
+  });
 
   return {
     content: [
       {
         type: "text",
-        text: `Recorded ${spec.fileName} (${status}, ${blockingCount} blocking) at ${targetPath}`,
+        text: `Recorded ${saved.fileName} (${saved.status}, ${saved.blockingCount} blocking) at ${saved.targetPath}`,
       },
     ],
     structuredContent: {
       ok: true,
-      kind: args.kind,
-      status,
-      blockingCount,
-      targetPath,
+      kind: saved.kind,
+      status: saved.status,
+      blockingCount: saved.blockingCount,
+      targetPath: saved.targetPath,
     },
   };
 }
@@ -784,7 +742,7 @@ function statStamp(filePath) {
 
 function handleGetControlTowerState(args = {}, context = {}) {
   const t0 = performance.now();
-  const dataDir = args.dataDir ?? context.dataDir ?? null;
+  const dataDir = context.dataDir ?? null;
   const conversationId = resolveToolConversationId(args);
   const resolvedDataDir = resolvePluginDataDir({ dataDir });
   const rawRepos = listEnrolledRepos({ dataDir });
@@ -793,7 +751,9 @@ function handleGetControlTowerState(args = {}, context = {}) {
   const repos = rawRepos.map((repo) => {
     const storeDir = resolveTrustStoreDir(repo.repoId, { dataDir });
     const policyPath = repo.activeRoot ? path.join(repo.activeRoot, ".agents", "risk-policy.json") : null;
-    const cacheKey = `${resolvedDataDir}::${repo.repoId}::${conversationId || "default"}::${statStamp(path.join(storeDir || "", "settings.json"))}::${statStamp(path.join(storeDir || "", "ledger.jsonl"))}::${statStamp(path.join(storeDir || "", "settings-audit.jsonl"))}::${statStamp(policyPath)}`;
+    const sessionPath = resolveConversationModePath(repo.repoId, conversationId || "default", { dataDir })?.modePath;
+    const repoHead = repo.activeRoot ? readHeadShaFast(repo.activeRoot) || "no-head" : "no-root";
+    const cacheKey = `${resolvedDataDir}::${repo.repoId}::${conversationId || "default"}::${repoHead}::${statStamp(path.join(storeDir || "", "settings.json"))}::${statStamp(path.join(storeDir || "", "ledger.jsonl"))}::${statStamp(path.join(storeDir || "", "settings-audit.jsonl"))}::${statStamp(sessionPath)}::${statStamp(policyPath)}`;
     let evaluation = controlTowerEvalCache.get(cacheKey);
     if (!evaluation) {
       allWarm = false;
@@ -846,12 +806,41 @@ const workbenchCache = new Map();
 
 function getDirtyHash(workspaceDir) {
   try {
-    const out = execFileSync("git", ["status", "--porcelain"], {
-      cwd: workspaceDir,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    return crypto.createHash("sha256").update(out, "utf8").digest("hex").slice(0, 16);
+    const out = execFileSync(
+      "git",
+      ["--no-optional-locks", "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
+      {
+        cwd: workspaceDir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const stamps = [out];
+    if (out.trim()) {
+      try {
+        const cachedRaw = execFileSync(
+          "git",
+          ["--no-optional-locks", "diff", "--cached", "--raw"],
+          {
+            cwd: workspaceDir,
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+        stamps.push(`cached:${cachedRaw}`);
+      } catch {
+        stamps.push("cached:unavailable");
+      }
+      for (const line of out.split(/\r?\n/)) {
+        if (!line || line.length < 4) continue;
+        let rel = line.slice(3).trim();
+        const arrowIdx = rel.indexOf(" -> ");
+        if (arrowIdx !== -1) rel = rel.slice(arrowIdx + 4).trim();
+        if (rel.startsWith('"') && rel.endsWith('"')) rel = rel.slice(1, -1);
+        if (rel) stamps.push(`${rel}:${statStamp(path.resolve(workspaceDir, rel))}`);
+      }
+    }
+    return crypto.createHash("sha256").update(stamps.join("\n"), "utf8").digest("hex").slice(0, 16);
   } catch {
     return "no-git";
   }
@@ -879,20 +868,24 @@ function handleGetWorkbenchState(args = {}, context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
   const artifactDir = args.artifactDir || null;
   const conversationId = resolveToolConversationId(args);
-  const dataDir = args.dataDir ?? context.dataDir ?? null;
+  const dataDir = context.dataDir ?? null;
+  const resolvedDataDir = resolvePluginDataDir({ dataDir });
   const stage = typeof args.stage === "string" && args.stage.trim() ? args.stage.trim() : null;
 
   const scope = resolveWorkspaceScope(workspaceDir);
   const repoRoot = scope.repoRoot || workspaceDir;
   const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
   const storeDir = scope.repoId ? resolveTrustStoreDir(scope.repoId, { dataDir }) : null;
+  const sessionPath = scope.repoId
+    ? resolveConversationModePath(scope.repoId, conversationId || "default", { dataDir })?.modePath
+    : null;
   const headSha = readHeadShaFast(workspaceDir) || "no-head";
   const dirtyHash = getDirtyHash(workspaceDir);
   const trustStamps = collectTrustDirStamps(trustDir);
   const storeStamps = storeDir
     ? ["settings.json", "ledger.jsonl", "settings-audit.jsonl"].map((f) => `${f}:${statStamp(path.join(storeDir, f))}`).join("|")
     : "no-store";
-  const cacheKey = `${repoRoot}::${headSha}::${dirtyHash}::${trustStamps}::${storeStamps}::${conversationId || "default"}`;
+  const cacheKey = `${resolvedDataDir}::${repoRoot}::${artifactDir || "no-artifact"}::${trustDir || "no-trust-dir"}::${headSha}::${dirtyHash}::${trustStamps}::${storeStamps}::${statStamp(sessionPath)}::${conversationId || "default"}`;
 
   let cached = workbenchCache.get(cacheKey);
   const cacheHit = Boolean(cached);
@@ -903,11 +896,12 @@ function handleGetWorkbenchState(args = {}, context = {}) {
       : { evidence: null, viewModel: null };
     const audit = buildAuditPayload({ cwd: workspaceDir, includeUris: true }).payload;
     const doctor = runWorkspaceDoctor({ cwd: workspaceDir });
-    const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId, dataDir }, context).structuredContent;
+    const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId }, context).structuredContent;
     const intent = trustDir ? readIntentCard(trustDir, conversationId || "default") : null;
     cached = {
       workspaceDir,
       artifactDir,
+      conversationId,
       dossier,
       audit,
       doctor,
@@ -951,7 +945,7 @@ function resolveTlaDraftPath(args = {}, context = {}) {
   if (!/^[0-9a-f]{64}$/.test(sourceHash)) {
     throw new Error("Invalid sourceHash for TLA+ draft (expected 64-hex SHA-256 digest)");
   }
-  const dataDir = args.dataDir ?? context.dataDir ?? null;
+  const dataDir = context.dataDir ?? null;
   const baseDir = resolvePluginDataDir({ dataDir });
   const draftsDir = path.join(baseDir, "tla-drafts");
   const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, "_");

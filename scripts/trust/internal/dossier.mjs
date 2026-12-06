@@ -9,6 +9,7 @@ import {
   readEvidenceSnapshot,
   readHeadShaFast,
   readMergedReceipts,
+  recordVerifierReceipt,
   resolveTrustDir,
   writeEvidenceSnapshotAtomic,
 } from "./ledger.mjs";
@@ -2309,6 +2310,88 @@ export function buildDossierViewModel({
       needsRerun: anyAxisStale || !isFresh,
       rollbackCommand: rollbackPlan,
     },
+  };
+}
+
+const REVIEW_REPORT_SPECS = Object.freeze({
+  findings: { fileName: "findings.json", validate: validateFindingsDocument },
+  critique: { fileName: "critique.json", validate: validateCritiqueDocument },
+  security: { fileName: "security-findings.json", validate: validateFindingsDocument },
+});
+
+function assertSafeTrustTarget(targetPath) {
+  try {
+    if (fs.lstatSync(targetPath).isSymbolicLink()) {
+      throw new Error(`Refusing symlink target inside trustDir: ${path.basename(targetPath)}`);
+    }
+  } catch (err) {
+    if (err?.code !== "ENOENT") throw err;
+  }
+}
+
+/**
+ * Validates and atomically writes a Stage 5 report (`findings.json`, `critique.json`, or
+ * `security-findings.json`) into the active trust directory, optionally syncing a verifier receipt.
+ */
+export function persistReviewReport({
+  kind,
+  report,
+  workspaceDir = process.cwd(),
+  artifactDir = null,
+  recordReceipt = true,
+} = {}) {
+  const resolvedRoot = path.resolve(workspaceDir || process.cwd());
+  const scope = resolveEnrolledWorkspaceScope(resolvedRoot, { checkEnrollment: false });
+  if (scope.kind === "non_repo") {
+    throw new Error(`persistReviewReport(${kind || "unknown"}) requires an active git repository`);
+  }
+  const spec = REVIEW_REPORT_SPECS[kind];
+  if (!spec) {
+    throw new Error(`Invalid review report kind "${kind}": expected findings, critique, or security`);
+  }
+  const errors = spec.validate(report);
+  if (errors.length > 0) {
+    throw new Error(`Invalid ${spec.fileName}: ${errors.join("; ")}`);
+  }
+  const trustDir = resolveTrustDir({ workspaceDir: resolvedRoot, artifactDir: artifactDir || null });
+  if (!trustDir) {
+    throw new Error("Could not resolve active trust directory");
+  }
+  fs.mkdirSync(trustDir, { recursive: true });
+  const targetPath = path.join(trustDir, spec.fileName);
+  assertSafeTrustTarget(targetPath);
+  const tmpPath = path.join(
+    trustDir,
+    `${spec.fileName}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
+  );
+  fs.writeFileSync(tmpPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+  fs.renameSync(tmpPath, targetPath);
+
+  if (kind === "findings" && recordReceipt !== false) {
+    recordVerifierReceipt({
+      trustDir,
+      conversationId: "pr-verifier",
+      headSha: report.headSha?.trim() || readHeadShaFast(resolvedRoot),
+      verdict: report.verdict,
+      findingsPath: targetPath,
+    });
+  }
+
+  const status = kind === "critique" ? report.position : report.verdict;
+  const blockingCount =
+    kind === "critique"
+      ? report.position === "oppose"
+        ? Math.max(1, report.smells.length)
+        : 0
+      : report.findings.filter((f) => f.severity === "important").length;
+
+  return {
+    ok: true,
+    kind,
+    fileName: spec.fileName,
+    status,
+    blockingCount,
+    targetPath,
   };
 }
 

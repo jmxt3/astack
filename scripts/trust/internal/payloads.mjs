@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import path from "node:path";
+import { canonicalJson, verifyBundleEnvelopeHeadSha } from "../canonical-json.mjs";
 import { runArchitectureAudit } from "./audit.mjs";
 import { buildEnrichedDossierViewModel, compilePrDossier } from "./dossier.mjs";
+
+export { canonicalJson };
 
 function toFileUrl(absPath, line = 1) {
   const normalized = path.resolve(absPath).replace(/\\/g, "/");
@@ -204,18 +207,24 @@ function looksLikeAbsoluteOrFilePath(str) {
  */
 export function sanitizePortableData(value, workspaceDir) {
   const rootNorm = path.resolve(workspaceDir || process.cwd()).replace(/\\/g, "/").replace(/\/+$/, "");
+  const rootBackslash = rootNorm.replace(/\//g, "\\");
   const rootRe = new RegExp(rootNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const rootBackslashRe = new RegExp(rootBackslash.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
 
   const walk = (node, key = "") => {
     if (node === null || node === undefined) return node;
     if (typeof node === "string") {
-      if (key === "uri" && /^file:\/\//i.test(node)) {
+      if ((key === "uri" || /Uri$/i.test(key)) && looksLikeAbsoluteOrFilePath(node)) {
         return null;
       }
-      let out = node.replace(rootRe, ".");
-      out = out.replace(/file:\/\/\/?[A-Za-z]:\/[^\s"')]+/gi, (m) => toPosixRelative(m, rootNorm));
-      out = out.replace(/file:\/\/\/(?:Users|home|tmp|var|opt|private|Volumes)\/[^\s"')]+/gi, (m) =>
+      let out = node.replace(rootRe, ".").replace(rootBackslashRe, ".");
+      out = out.replace(/file:\/\/\/?[A-Za-z]:\/[^\s"')`]+/gi, (m) => toPosixRelative(m, rootNorm));
+      out = out.replace(/file:\/\/\/(?:Users|home|tmp|var|opt|private|Volumes)\/[^\s"')`]+/gi, (m) =>
         toPosixRelative(m, rootNorm),
+      );
+      out = out.replace(/[A-Za-z]:\\[^\s"')`]+/g, (m) => toPosixRelative(m, rootNorm));
+      out = out.replace(/(^|[\s"'(=])(\/(?:Users|home|tmp|var|opt|private|Volumes|root)\/[^\s"')`]+)/gi, (_all, pre, p) =>
+        `${pre}${toPosixRelative(p, rootNorm)}`,
       );
       if (looksLikeAbsoluteOrFilePath(out)) {
         out = toPosixRelative(out, rootNorm);
@@ -227,11 +236,16 @@ export function sanitizePortableData(value, workspaceDir) {
     }
     if (typeof node === "object") {
       const next = {};
+      let strippedPrReviewUri = false;
       for (const [k, v] of Object.entries(node)) {
-        if (k === "uri" && typeof v === "string" && /^file:\/\//i.test(v)) {
+        if ((k === "uri" || /Uri$/i.test(k)) && typeof v === "string" && looksLikeAbsoluteOrFilePath(v)) {
+          if (k === "prReviewUri") strippedPrReviewUri = true;
           continue;
         }
         next[k] = walk(v, k);
+      }
+      if (strippedPrReviewUri && Object.hasOwn(next, "canOpenPrReview")) {
+        next.canOpenPrReview = false;
       }
       return next;
     }
@@ -239,25 +253,6 @@ export function sanitizePortableData(value, workspaceDir) {
   };
 
   return walk(value, "");
-}
-
-/**
- * Produces deterministic canonical JSON serialization for cryptographic integrity digests.
- */
-export function canonicalJson(value) {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
-  }
-  const keys = Object.keys(value).sort();
-  const parts = [];
-  for (const k of keys) {
-    if (value[k] === undefined) continue;
-    parts.push(`${JSON.stringify(k)}:${canonicalJson(value[k])}`);
-  }
-  return `{${parts.join(",")}}`;
 }
 
 /**
@@ -308,5 +303,9 @@ export function verifyProofBundleDigest(bundle) {
   if (computed !== bundle.integrity.digest) {
     return { valid: false, reason: "SHA-256 integrity mismatch: bundle payload was modified", computed };
   }
-  return { valid: true, digest: computed };
+  const envCheck = verifyBundleEnvelopeHeadSha(bundle);
+  if (!envCheck.valid) {
+    return { valid: false, reason: envCheck.reason, computed };
+  }
+  return { valid: true, digest: computed, authenticatedHeadSha: envCheck.headSha };
 }

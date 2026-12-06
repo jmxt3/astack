@@ -117,8 +117,10 @@ export function render(root, report, actions = {}) {
   }
   if (actionRow.children.length > 0) shell.appendChild(actionRow);
 
-  const statusLine = domEl("div", "status-line");
-  statusLine.id = "status-line";
-  shell.appendChild(statusLine);
+  if (!actions?.nested) {
+    const statusLine = domEl("div", "status-line");
+    statusLine.id = "status-line";
+    shell.appendChild(statusLine);
+  }
   targetRoot.replaceChildren(shell);
 }

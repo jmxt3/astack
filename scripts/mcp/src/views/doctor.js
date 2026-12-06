@@ -78,8 +78,10 @@ export function render(root, data = {}, actions = {}) {
     shell.appendChild(actionRow);
   }
 
-  const statusLine = domEl("div", "status-line");
-  statusLine.id = "status-line";
-  shell.appendChild(statusLine);
+  if (!actions?.nested) {
+    const statusLine = domEl("div", "status-line");
+    statusLine.id = "status-line";
+    shell.appendChild(statusLine);
+  }
   targetRoot.replaceChildren(shell);
 }

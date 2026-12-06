@@ -46,6 +46,56 @@ function readUiHtml(resource) {
   return buildFallbackHtml(resource);
 }
 
+function matchesSchemaType(value, expectedType) {
+  if (Array.isArray(expectedType)) {
+    return expectedType.some((t) => matchesSchemaType(value, t));
+  }
+  if (expectedType === "null") return value === null;
+  if (expectedType === "boolean") return typeof value === "boolean";
+  if (expectedType === "number") return typeof value === "number" && Number.isFinite(value);
+  if (expectedType === "integer") return Number.isInteger(value);
+  if (expectedType === "string") return typeof value === "string";
+  if (expectedType === "array") return Array.isArray(value);
+  if (expectedType === "object") return Boolean(value && typeof value === "object" && !Array.isArray(value));
+  return true;
+}
+
+function validateToolArgs(toolDef, rawArgs) {
+  let args = rawArgs;
+  if (args === undefined || args === null) args = {};
+  if (typeof args !== "object" || Array.isArray(args)) {
+    return `Arguments for "${toolDef.name}" must be a JSON object.`;
+  }
+  const schema = toolDef?.inputSchema;
+  if (!schema || typeof schema !== "object") return null;
+  const props = schema.properties && typeof schema.properties === "object" ? schema.properties : {};
+  if (schema.additionalProperties === false) {
+    const extra = Object.keys(args).filter((k) => !Object.hasOwn(props, k));
+    if (extra.length > 0) {
+      return `Unexpected argument(s) for "${toolDef.name}": ${extra.join(", ")}.`;
+    }
+  }
+  if (Array.isArray(schema.required)) {
+    const missing = schema.required.filter((k) => args[k] === undefined);
+    if (missing.length > 0) {
+      return `Missing required argument(s) for "${toolDef.name}": ${missing.join(", ")}.`;
+    }
+  }
+  for (const [key, val] of Object.entries(args)) {
+    if (val === undefined) continue;
+    const propSchema = props[key];
+    if (!propSchema) continue;
+    if (propSchema.type !== undefined && !matchesSchemaType(val, propSchema.type)) {
+      const expected = Array.isArray(propSchema.type) ? propSchema.type.join("|") : propSchema.type;
+      return `Invalid type for "${toolDef.name}.${key}": expected ${expected}.`;
+    }
+    if (Array.isArray(propSchema.enum) && !propSchema.enum.includes(val)) {
+      return `Invalid value for "${toolDef.name}.${key}": expected one of ${propSchema.enum.join(", ")}.`;
+    }
+  }
+  return null;
+}
+
 function writeJsonRpc(msg) {
   process.stdout.write(`${JSON.stringify(msg)}\n`);
 }
@@ -131,6 +181,20 @@ function handleRequest(msg, context) {
           },
         });
         return;
+      }
+      if (toolDef) {
+        const argError = validateToolArgs(toolDef, params?.arguments);
+        if (argError) {
+          writeJsonRpc({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              isError: true,
+              content: [{ type: "text", text: argError }],
+            },
+          });
+          return;
+        }
       }
       const result = dispatchToolCall(toolName, params?.arguments ?? {}, context);
       writeJsonRpc({ jsonrpc: "2.0", id, result });

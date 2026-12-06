@@ -190,7 +190,14 @@ function mountSelectedView() {
   let latestCtx = {};
   let latestFile = { name: "Specification.tla", resourceUri: null };
 
-  const currentActions = (app) => buildActions(app, latestCaps, latestCtx, root);
+  const currentActions = (app) => ({
+    ...buildActions(app, latestCaps, latestCtx, root),
+    onEdit: (nextSource) => {
+      if (latestData && typeof latestData === "object") {
+        latestData = { ...latestData, source: nextSource };
+      }
+    },
+  });
 
   const handleTlaInput = (args, app) => {
     if (args?.file) {

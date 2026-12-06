@@ -199,4 +199,25 @@ test("detectSessionTestRegression isolates truncated long commands via commandHa
   );
   assert.equal(regressedOnNewHead.regressed, true);
   assert.deepEqual(regressedOnNewHead.commands, ["node --run test:trust"]);
+
+  const realSuiteStaysLatchedOnNarrowPass = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: false, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:mcp", ok: true, headSha: headB },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(realSuiteStaysLatchedOnNarrowPass.regressed, true);
+  assert.deepEqual(realSuiteStaysLatchedOnNarrowPass.commands, ["node --run test:trust"]);
+
+  const realSuiteClearedByFullTestRun = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: false, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test", ok: true, headSha: headB },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(realSuiteClearedByFullTestRun.regressed, false);
 });

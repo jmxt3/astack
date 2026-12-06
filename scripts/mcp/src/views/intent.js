@@ -13,7 +13,7 @@ export function render(root, data = {}, actions = {}) {
   if (intent) {
     badges.appendChild(domEl("span", "pill", intent.category || "core"));
     badges.appendChild(domEl("span", `pill ${data.wideScope ? "warn" : "ok"}`, data.wideScope ? "Wide Scope" : "Scoped"));
-    if (intent.predictedRisk !== undefined) {
+    if (intent.predictedRisk !== undefined && intent.predictedRisk !== null) {
       badges.appendChild(domEl("span", "pill", `Risk: ${intent.predictedRisk}`));
     }
   } else {
@@ -72,8 +72,10 @@ export function render(root, data = {}, actions = {}) {
     }
   }
 
-  const statusLine = domEl("div", "status-line");
-  statusLine.id = "status-line";
-  shell.appendChild(statusLine);
+  if (!actions?.nested) {
+    const statusLine = domEl("div", "status-line");
+    statusLine.id = "status-line";
+    shell.appendChild(statusLine);
+  }
   targetRoot.replaceChildren(shell);
 }

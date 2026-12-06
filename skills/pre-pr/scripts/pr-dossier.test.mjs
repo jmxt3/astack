@@ -16,6 +16,7 @@ import {
   recordOutcomeWithTrustSync,
   recordVerifierReceipt,
   resolveWorkspaceScope,
+  sanitizePortableData,
   validateCritiqueDocument,
   validateFindingsDocument,
   validatePrBodyContract,
@@ -1681,5 +1682,27 @@ test("pr-dossier --format html escapes XSS payloads safely and --export-proof st
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(artifactDir, { recursive: true, force: true });
   }
+});
+
+test("sanitizePortableData strips embedded Windows backslash paths and clears prReviewUri and canOpenPrReview", () => {
+  const sanitized = sanitizePortableData(
+    {
+      passedChecks: [
+        {
+          summary: 'node skills/pre-pr/scripts/pr-dossier.mjs --artifact-dir "C:\\Users\\alice\\.gemini\\antigravity\\brain\\run1"',
+        },
+      ],
+      viewModel: {
+        actions: {
+          canOpenPrReview: true,
+          prReviewUri: "file:///C:/Users/alice/.gemini/antigravity/brain/run1/pr-review.md#L1",
+        },
+      },
+    },
+    "C:\\Users\\alice\\repo",
+  );
+  assert.doesNotMatch(sanitized.passedChecks[0].summary, /C:\\Users\\alice/i);
+  assert.equal(sanitized.viewModel.actions.prReviewUri, undefined);
+  assert.equal(sanitized.viewModel.actions.canOpenPrReview, false);
 });
 

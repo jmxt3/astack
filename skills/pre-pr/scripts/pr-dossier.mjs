@@ -8,22 +8,15 @@ import {
   compilePrDossier,
   createProofBundle,
   loadRiskPolicy,
+  persistReviewReport,
   readHeadShaFast,
   recordVerifierReceipt,
   resolveBaseRef,
   resolveTrustDir,
-  resolveWorkspaceScope,
-  validateCritiqueDocument,
   validateFindingsDocument,
   validatePrBodyContract,
 } from "../../../scripts/trust/index.mjs";
 import { renderStaticHtml } from "../../../scripts/mcp/render-static.mjs";
-
-const REPORT_TARGETS = Object.freeze({
-  findings: { fileName: "findings.json", validate: validateFindingsDocument },
-  critique: { fileName: "critique.json", validate: validateCritiqueDocument },
-  security: { fileName: "security-findings.json", validate: validateFindingsDocument },
-});
 
 const USAGE = `Usage: node skills/pre-pr/scripts/pr-dossier.mjs [options]
 
@@ -121,51 +114,26 @@ function main() {
   const cwd = values.cwd ?? process.cwd();
   if (values["record-report"] !== undefined) {
     const kind = String(values["record-report"]).trim();
-    const spec = REPORT_TARGETS[kind];
-    if (!spec) {
-      throw new Error(`Invalid --record-report kind "${kind}": expected findings, critique, or security`);
-    }
     const workspaceDir = path.resolve(cwd);
-    const scope = resolveWorkspaceScope(workspaceDir, { checkEnrollment: false });
-    if (scope.kind === "non_repo") {
-      throw new Error("--record-report requires an active git repository");
-    }
     const src = values.input ?? "-";
     const rawJson =
       src === "-"
         ? fs.readFileSync(0, "utf8")
         : fs.readFileSync(path.resolve(workspaceDir, src), "utf8");
     const doc = JSON.parse(rawJson);
-    const errs = spec.validate(doc);
-    if (errs.length > 0) {
-      throw new Error(`Invalid ${spec.fileName}: ${errs.join("; ")}`);
-    }
-    const trustDir = resolveTrustDir({ workspaceDir, artifactDir: values["artifact-dir"] ?? null });
-    if (!trustDir) {
-      throw new Error("Could not resolve active trust directory");
-    }
-    fs.mkdirSync(trustDir, { recursive: true });
-    const targetPath = path.join(trustDir, spec.fileName);
-    const tmpPath = path.join(
-      trustDir,
-      `${spec.fileName}.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
-    );
-    fs.writeFileSync(tmpPath, `${JSON.stringify(doc, null, 2)}\n`, "utf8");
-    fs.renameSync(tmpPath, targetPath);
-    if (kind === "findings") {
-      recordVerifierReceipt({
-        trustDir,
-        conversationId: "pr-verifier",
-        headSha: doc.headSha?.trim() || readHeadShaFast(workspaceDir),
-        verdict: doc.verdict,
-        findingsPath: targetPath,
-      });
-    }
-    const status = kind === "critique" ? doc.position : doc.verdict;
+    const saved = persistReviewReport({
+      kind,
+      report: doc,
+      workspaceDir,
+      artifactDir: values["artifact-dir"] ?? null,
+      recordReceipt: true,
+    });
     if (values.json) {
-      process.stdout.write(`${JSON.stringify({ ok: true, kind, status, targetPath }, null, 2)}\n`);
+      process.stdout.write(
+        `${JSON.stringify({ ok: true, kind: saved.kind, status: saved.status, targetPath: saved.targetPath }, null, 2)}\n`,
+      );
     } else {
-      process.stdout.write(`Recorded ${spec.fileName} (${status}) at ${targetPath}\n`);
+      process.stdout.write(`Recorded ${saved.fileName} (${saved.status}) at ${saved.targetPath}\n`);
     }
     return;
   }

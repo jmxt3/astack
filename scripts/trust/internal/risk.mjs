@@ -295,16 +295,24 @@ export function bucketFromScore(score, { hardBlocked = false, isInherent = false
   return "high";
 }
 
+function isBroadTestSuiteCommand(summary) {
+  return /(?:^|&&|;|\|\|)\s*(?:node\s+--run\s+test|npm\s+(?:run\s+)?test|pnpm\s+(?:run\s+)?test|yarn\s+test)(?:\s|$|&&|;|\|)/i.test(
+    String(summary ?? "").trim(),
+  );
+}
+
 /**
  * Detects any test command in session receipts that passed earlier and later failed.
  * When `headSha` is provided, a failure recorded on an older commit clears only once
- * a passing test receipt exists on `headSha`.
+ * that same command passes on `headSha`, a full-suite test command passes on `headSha`,
+ * or an ad-hoc inline `node -e` command is superseded by passing tests on `headSha`.
  */
 export function detectSessionTestRegression(receipts = [], { headSha = null } = {}) {
   const everPassed = new Set();
   const latestOk = new Map();
   const latestLabel = new Map();
   const latestFailHeadSha = new Map();
+  let hasBroadSuitePassOnHead = false;
   let hasPassingTestOnHead = false;
 
   for (const r of receipts) {
@@ -320,6 +328,9 @@ export function detectSessionTestRegression(receipts = [], { headSha = null } = 
       everPassed.add(key);
       if (headSha && r.headSha === headSha) {
         hasPassingTestOnHead = true;
+        if (isBroadTestSuiteCommand(label)) {
+          hasBroadSuitePassOnHead = true;
+        }
       }
     } else {
       latestFailHeadSha.set(key, r.headSha ?? null);
@@ -330,11 +341,18 @@ export function detectSessionTestRegression(receipts = [], { headSha = null } = 
   const commands = [];
   for (const key of everPassed) {
     if (latestOk.get(key) !== false) continue;
+    const label = latestLabel.get(key) ?? key;
     const failSha = latestFailHeadSha.get(key) ?? null;
-    if (headSha && failSha && failSha !== headSha && hasPassingTestOnHead) {
+    const isAdHocInlineEval = /^node\s+(?:-e|--eval)\b/i.test(label);
+    if (
+      headSha &&
+      failSha &&
+      failSha !== headSha &&
+      (hasBroadSuitePassOnHead || (isAdHocInlineEval && hasPassingTestOnHead))
+    ) {
       continue;
     }
-    commands.push(latestLabel.get(key) ?? key);
+    commands.push(label);
   }
   return {
     regressed: commands.length > 0,

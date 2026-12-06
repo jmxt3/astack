@@ -39,6 +39,7 @@ const SKILL_MD = [
 
 function collectFilesToCopy() {
   const relFiles = [
+    "scripts/trust/canonical-json.mjs",
     "scripts/trust/index.mjs",
     "scripts/mcp/render-static.mjs",
     "scripts/mcp/ui/static-pr-dossier.html",

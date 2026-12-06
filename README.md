@@ -172,7 +172,7 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 | `open_tla_viewer` | Open a `.tla` formal specification in the split-pane outline and editor viewer |
 | `open_proof_viewer` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot |
 
-`astack_trust` also provides `6` app-only UI helper tools (`17` tools total) gated by a fail-closed UI capability check. See [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md).
+`astack_trust` exposes `17` tools total: `9` always-visible core tools plus `8` UI-gated tools behind a fail-closed `io.modelcontextprotocol/ui` check (`2` file-viewer entrypoints shown above and `6` app-only UI helpers). See [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md).
 
 ### Skills by area
 

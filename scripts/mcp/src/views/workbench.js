@@ -21,35 +21,42 @@ const PIPELINE_STAGES = [
   "6. Visual PR Review & Merge",
 ];
 
-let activeTab = "rail";
-let activeVisibilityHandler = null;
+const workbenchRootState = new WeakMap();
 
 export function render(root, data = {}, actions = {}) {
   const targetRoot = root || document.getElementById("app");
   if (!targetRoot) return;
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const hostCaps = actions?.hostCaps || {};
+  let rootState = workbenchRootState.get(targetRoot);
+  if (!rootState) {
+    rootState = { activeTab: "rail", visibilityHandler: null };
+    workbenchRootState.set(targetRoot, rootState);
+  }
+
+  const buildWorkbenchCallArgs = () => ({
+    ...(data?.workspaceDir ? { cwd: data.workspaceDir } : {}),
+    ...(data?.artifactDir ? { artifactDir: data.artifactDir } : {}),
+    ...(data?.conversationId ? { conversationId: data.conversationId } : {}),
+    ...(data?.stage ? { stage: data.stage } : {}),
+  });
 
   if (typeof document !== "undefined") {
-    if (activeVisibilityHandler) {
-      document.removeEventListener("visibilitychange", activeVisibilityHandler);
-      activeVisibilityHandler = null;
+    if (rootState.visibilityHandler) {
+      document.removeEventListener("visibilitychange", rootState.visibilityHandler);
+      rootState.visibilityHandler = null;
     }
     if (typeof actions?.callTool === "function" && actions?.mode !== "static") {
-      activeVisibilityHandler = () => {
+      rootState.visibilityHandler = () => {
         if (document.visibilityState === "visible") {
-          actions.callTool("get_workbench_state", {
-            cwd: data?.workspaceDir,
-            artifactDir: data?.artifactDir,
-            stage: data?.stage,
-          }).then((res) => {
+          actions.callTool("get_workbench_state", buildWorkbenchCallArgs()).then((res) => {
             if (res?.structuredContent) {
               render(targetRoot, res.structuredContent, actions);
             }
           }).catch(() => {});
         }
       };
-      document.addEventListener("visibilitychange", activeVisibilityHandler);
+      document.addEventListener("visibilitychange", rootState.visibilityHandler);
     }
   }
 
@@ -57,11 +64,7 @@ export function render(root, data = {}, actions = {}) {
     if (typeof actions?.callTool !== "function") return;
     setStatus("Refreshing Workbench state...");
     try {
-      const res = await actions.callTool("get_workbench_state", {
-        cwd: data?.workspaceDir,
-        artifactDir: data?.artifactDir,
-        stage: data?.stage,
-      });
+      const res = await actions.callTool("get_workbench_state", buildWorkbenchCallArgs());
       if (res?.structuredContent) {
         render(targetRoot, res.structuredContent, actions);
         setStatus("Workbench refreshed.");
@@ -93,10 +96,10 @@ export function render(root, data = {}, actions = {}) {
 
     const tabsBar = domEl("div", "tabs");
     for (const tab of TABS) {
-      const btn = domEl("button", `tab ${activeTab === tab.id ? "active" : ""}`, tab.label);
+      const btn = domEl("button", `tab ${rootState.activeTab === tab.id ? "active" : ""}`, tab.label);
       btn.type = "button";
       btn.addEventListener("click", () => {
-        activeTab = tab.id;
+        rootState.activeTab = tab.id;
         draw();
       });
       tabsBar.appendChild(btn);
@@ -106,7 +109,7 @@ export function render(root, data = {}, actions = {}) {
     const panel = domEl("div");
     const childActions = { ...actions, nested: true, setStatus };
 
-    if (activeTab === "rail") {
+    if (rootState.activeTab === "rail") {
       const railCard = domEl("div", "card");
       railCard.appendChild(domEl("h3", "card-title", "6-Stage Pipeline Rail"));
       const activeStage = String(data?.stage || "");
@@ -122,11 +125,11 @@ export function render(root, data = {}, actions = {}) {
       const intentHost = domEl("div");
       renderIntent(intentHost, data?.intent || {}, childActions);
       panel.appendChild(intentHost);
-    } else if (activeTab === "findings") {
+    } else if (rootState.activeTab === "findings") {
       renderPrDossier(panel, data?.dossier || {}, childActions);
-    } else if (activeTab === "topology") {
+    } else if (rootState.activeTab === "topology") {
       renderArchAudit(panel, data?.audit || {}, childActions);
-    } else if (activeTab === "doctor") {
+    } else if (rootState.activeTab === "doctor") {
       const docHost = domEl("div");
       renderDoctor(docHost, data?.doctor || {}, childActions);
       const trustHost = domEl("div");

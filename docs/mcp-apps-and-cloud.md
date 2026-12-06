@@ -20,7 +20,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 
 ## MCP tools reference
 
-`astack_trust` exposes `17` tools total. Models see `11` tools, and interactive MCP App views call `6` app-only helper tools over the UI bridge.
+`astack_trust` exposes `17` tools total. Non-UI clients see `9` always-visible core tools, while UI-capable hosts (`io.modelcontextprotocol/ui`) also receive `2` file-viewer entrypoints (`open_tla_viewer`, `open_proof_viewer`, making `11` model-visible tools) and `6` app-only helper tools over the UI bridge (`8` UI-gated tools total).
 
 | Tool | Visibility | UI resource | Purpose |
 |---|---|---|---|

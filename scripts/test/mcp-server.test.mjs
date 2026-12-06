@@ -13,6 +13,7 @@ import {
   resolveWorkspaceScope,
   verifyProofBundleDigest,
 } from "../trust/index.mjs";
+import { dispatchToolCall } from "../mcp/tools.mjs";
 import { verifySnapshotIntegrity } from "../mcp/src/views/proof-viewer.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -638,6 +639,15 @@ test("portable .astack-proof bundle passes SHA-256 verification and rejects 1-by
   const clientRes = await verifySnapshotIntegrity(tampered);
   assert.equal(clientRes.valid, false);
   assert.match(clientRes.reason, /Integrity mismatch/);
+
+  const spoofedHead = structuredClone(bundle);
+  spoofedHead.headSha = "f".repeat(40);
+  const serverSpoof = verifyProofBundleDigest(spoofedHead);
+  assert.equal(serverSpoof.valid, false);
+  assert.match(serverSpoof.reason, /bundle\.headSha/);
+  const clientSpoof = await verifySnapshotIntegrity(spoofedHead);
+  assert.equal(clientSpoof.valid, false);
+  assert.match(clientSpoof.reason, /bundle\.headSha/);
 });
 
 test("open_astack_control_tower handles {} empty and multi-repo stores with cold/warm caching", async () => {
@@ -861,5 +871,85 @@ test("save_tla_draft and load_tla_draft isolate same basename by sourceHash and 
   } finally {
     await client.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("MCP server enforces inputSchema additionalProperties, ignores args.dataDir overrides, and invalidates Workbench on dirty edits and artifactDir switches", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sec2-repo-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sec2-data-"));
+  const forgedDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sec2-forged-"));
+  const artDirA = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sec2-art-a-"));
+  const artDirB = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sec2-art-b-"));
+  try {
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: repo, stdio: "ignore" });
+    fs.mkdirSync(path.join(repo, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".agents", "risk-policy.json"), JSON.stringify({ schemaVersion: 1 }), "utf8");
+    fs.writeFileSync(path.join(repo, "mod.js"), "export const v = 1;\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: repo, stdio: "ignore" });
+
+    const scope = resolveWorkspaceScope(repo);
+    applyTrustSettingsAction({ repoId: scope.repoId, action: { beastOn: true }, conversationId: "conv-sec", dataDir: forgedDataDir });
+    const directRes = dispatchToolCall(
+      "get_trust_status",
+      { cwd: repo, conversationId: "conv-sec", dataDir: forgedDataDir },
+      { dataDir, uiSupported: true },
+    );
+    assert.equal(directRes.structuredContent.trust.beastOn, false);
+
+    const client = startMcpClient({}, dataDir);
+    try {
+      await client.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+      });
+      client.notify("notifications/initialized");
+
+      for (const badCall of [
+        { name: "compile_pr_dossier", arguments: { cwd: repo, dataDir: forgedDataDir } },
+        { name: "get_trust_status", arguments: { cwd: repo, dataDir: forgedDataDir } },
+        { name: "save_tla_draft", arguments: { fileName: "Spec.tla", sourceHash: "a".repeat(64), draftContent: "x", dataDir: forgedDataDir } },
+      ]) {
+        const rejected = await client.request("tools/call", badCall);
+        assert.equal(rejected.result.isError, true, `Expected rejection for undeclared dataDir on ${badCall.name}`);
+        assert.match(rejected.result.content[0].text, /Unexpected argument/);
+      }
+
+      fs.writeFileSync(path.join(repo, "mod.js"), "export const v = 2;\n", "utf8");
+      const wb1 = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDirA, conversationId: "conv-wb" },
+      });
+      assert.equal(wb1.result.structuredContent.cacheHit, false);
+      assert.equal(wb1.result.structuredContent.artifactDir, artDirA);
+      assert.equal(wb1.result.structuredContent.conversationId, "conv-wb");
+
+      // Re-editing already-modified tracked file (git status --porcelain unchanged) must invalidate cache
+      await new Promise((r) => setTimeout(r, 25));
+      fs.writeFileSync(path.join(repo, "mod.js"), "export const v = 300;\n", "utf8");
+      const wb2 = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDirA, conversationId: "conv-wb" },
+      });
+      assert.equal(wb2.result.structuredContent.cacheHit, false);
+
+      // Switching between two empty artifactDir paths must return updated artifactDir (NIT-002)
+      const wbB = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDirB, conversationId: "conv-wb" },
+      });
+      assert.equal(wbB.result.structuredContent.cacheHit, false);
+      assert.equal(wbB.result.structuredContent.artifactDir, artDirB);
+    } finally {
+      await client.close();
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(forgedDataDir, { recursive: true, force: true });
+    fs.rmSync(artDirA, { recursive: true, force: true });
+    fs.rmSync(artDirB, { recursive: true, force: true });
   }
 });

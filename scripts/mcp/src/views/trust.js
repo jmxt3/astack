@@ -70,9 +70,11 @@ export function render(root, data = {}, actions = {}) {
     }
   }
 
-  const statusLine = domEl("div", "status-line");
-  statusLine.id = "status-line";
-  if (!actions?.nested) renderStatus("", targetRoot);
-  shell.appendChild(statusLine);
+  if (!actions?.nested) {
+    const statusLine = domEl("div", "status-line");
+    statusLine.id = "status-line";
+    renderStatus("", targetRoot);
+    shell.appendChild(statusLine);
+  }
   targetRoot.replaceChildren(shell);
 }
