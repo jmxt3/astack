@@ -1,116 +1,343 @@
-# AStack: Make AI agents prove their work on your running app
+<p align="center">
+  <img src="./assets/logo.svg" alt="AStack logo" width="96" height="96">
+</p>
 
-> **Don't trust the agent. Trust the evidence.**
+<h1 align="center">AStack</h1>
 
 <p align="center">
-  <img src="./assets/banner_ASCII%20terminal@1x.png" alt="AStack: Make AI agents prove their work on your running app in Google Antigravity" width="100%">
+  <strong>Verification-first engineering for Google Antigravity.</strong><br>
+  AI agents prove their work on your running app before they report done.
 </p>
 
 <p align="center">
   <a href="https://github.com/jmxt3/astack/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jmxt3/astack/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
-  <a href="./plugin.json"><img src="https://img.shields.io/badge/plugin-v0.4.0-38BDF8?style=flat-square" alt="Plugin v0.4.0"></a>
-  <a href="https://antigravity.google"><img src="https://img.shields.io/badge/platform-Google%20Antigravity-6366F1?style=flat-square" alt="Platform: Google Antigravity"></a>
-  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D22.6-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js >= 22.6"></a>
-  <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/stack-ESM%20%2B%20TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="Stack: ESM + TypeScript"></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="License: MIT"></a>
+  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.4.0-38BDF8?style=flat-square" alt="Version 0.4.0"></a>
+  <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Google%20Antigravity-plugin-6366F1?style=flat-square" alt="Google Antigravity plugin"></a>
+  <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D22.6-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22.6 or later"></a>
+  <img src="https://img.shields.io/badge/runtime%20deps-0-22C55E?style=flat-square" alt="Zero runtime dependencies">
+  <img src="https://img.shields.io/badge/telemetry-none-22C55E?style=flat-square" alt="No telemetry">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" alt="MIT License"></a>
 </p>
-
-AStack is a Google Antigravity plugin that makes AI agents verify their work on your running app before reporting done. Give [`/astack-mode`](./skills/astack-mode/SKILL.md) a goal, and it selects the right playbook across `70` skills (`19` auto-invocable, `51` manual-only) and `6` custom agents (`astack-engineer` plus `5` lean subagents), cleans the diff, and checks behavior in your live browser or terminal. It runs locally with zero external npm dependencies, pairs cleanly with complementary plugins (`chrome-devtools-plugin`, `playwright`, `github-mcp-server`), sends no telemetry, and works with whatever model you pick in Antigravity.
-
-fork it. improve it. make it yours. PRs are welcome!
 
 <p align="center">
-  <a href="#why-astack">Why AStack</a> ·
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#documentation">Documentation</a> ·
-  <a href="#security-and-privacy">Security and privacy</a> ·
-  <a href="./CREDITS.md">Credits</a> ·
-  <a href="./CONTRIBUTING.md">Contributing</a> ·
-  <a href="./SECURITY.md">Security</a>
+  <a href="#example-workflows">Examples</a> ·
+  <a href="#whats-inside">What's inside</a> ·
+  <a href="#safety-and-governance">Safety</a> ·
+  <a href="#documentation">Docs</a>
 </p>
+
+<p align="center">
+  <img src="./assets/banner_ASCII%20terminal@1x.png" alt="AStack terminal banner: plan, build, prove it works" width="100%">
+</p>
+
+> **Don't trust the agent. Trust the evidence.**
+
+AStack turns Antigravity into a disciplined engineering loop. Give it a goal and it picks a playbook, plans the change, writes the smallest sound diff, cleans it, and then exercises the real behavior in your browser or terminal. You review captured evidence, not a claim that the code "should work."
+
+It runs entirely on your machine, adds no runtime npm dependencies, sends no telemetry, and works with whichever model you select in Antigravity, including Orchestrator.
+
+---
 
 ## Why AStack
 
-Agents write code fast, and reviewing code nobody ran is slow. With AStack, two commands put live testing on the agent so you review captured evidence instead of guesses.
+Agents write code fast. Reviewing code that nobody ran is slow and risky. AStack moves verification from the reviewer to the agent.
 
-```mermaid
-flowchart LR
-    Setup["`**1. Once per repo**
-Run /setup-astack`"]
-    Goal["`**2. State your goal**
-Run /astack-mode
-(add /plan to review first)`"]
-    Auto["`**3. AStack runs automatically**
-Reads code · Writes & cleans diff
-Tests your live app in browser or CLI`"]
-    Done["`**4. Review with proof**
-Verified local commits
-+ captured output`"]
+| Without AStack | With AStack |
+|---|---|
+| "Done" means the code compiles | "Done" means the behavior was exercised on the real surface and the output was captured |
+| Tests get loosened to turn red builds green | Weakened assertions are detected and flagged as a risk signal |
+| One reviewer reads a large unverified diff | Three independent read-only reviewers (verifier, design critic, security auditor) report separately |
+| Autonomy is all or nothing | Autonomy is earned per repository and per category from a tamper-evident outcome ledger, capped by limits you set |
+| Prompts drift into ad-hoc workflows | `26` structured playbooks route each task to a repeatable process |
 
-    Setup --> Goal --> Auto --> Done
+## How it works
 
-    classDef userStep fill:#111827,stroke:#38bdf8,stroke-width:1.5px,color:#f9fafb
-    classDef autoStep fill:#111827,stroke:#eab308,stroke-width:2px,color:#f9fafb
-    classDef doneStep fill:#111827,stroke:#22c55e,stroke-width:2px,color:#f9fafb
-    class Setup,Goal userStep
-    class Auto autoStep
-    class Done doneStep
-```
+Every nontrivial task follows the same six-stage rail. Automatic stages run on their own. Human gates stop for your approval.
 
-Use AStack for nontrivial features, root-cause bug fixes, refactors, and PR reviews. For a one-line edit, ask the agent directly.
+| Stage | Type | What happens |
+|---|---|---|
+| 1. Understand and align | Automatic | Reads the code, history, base-branch `REVIEW.md`, and glossary before proposing anything |
+| 2. Implementation plan | Human gate | Writes a reviewable plan you can comment on and approve (skipped for trivial fixes) |
+| 3. Build and guard | Automatic | Implements in small vertical slices, test-first where it fits, with receipt hooks recording every action |
+| 4. Clean and harden | Automatic | Removes needless helpers, narration comments, and defensive clutter, then re-runs tests |
+| 5. Live proof and AI review | Automatic | Drives the running app or CLI, then runs independent verifier, design, and security reviews |
+| 6. Visual PR review | Human gate | Presents a multi-axis PR Dossier with risk tier, findings, and evidence for your decision |
+
+Use AStack for nontrivial features, root-cause bug fixes, refactors, migrations, and PR reviews. For a one-line edit, ask the agent directly.
+
+---
 
 ## Install
 
-Requires **Google Antigravity** and **Node.js `>= 22.6`** (`22.18+` or `23.6+` for unflagged TypeScript type stripping). Install **Java** only if you run live TLA+ model checking via `/statechart`.
+### Requirements
+
+| Requirement | Version | Needed for |
+|---|---|---|
+| [Google Antigravity](https://antigravity.google) | App, CLI, or IDE | Everything |
+| [Node.js](https://nodejs.org) | `>= 22.6` (`22.18+` or `23.6+` for unflagged TypeScript stripping) | Hooks, trust core, MCP server, helper scripts |
+| [GitHub CLI](https://cli.github.com) (`gh`) | Optional | PR status, babysitting, and colleague PR review |
+| Java | Optional | Live TLA+ model checking with `/statechart` |
+
+### Antigravity App
+
+Open **Customizations > Marketplace**, search for **AStack**, and click **Add**. Then open the plugin page to try a suggested prompt.
+
+### Antigravity CLI
 
 ```bash
 agy plugin install https://github.com/jmxt3/astack
 agy plugin list --json
 ```
 
-To install from a local clone instead, run `agy plugin install .` inside the repository. On Windows, if updating while Antigravity is running fails with `Access is denied`, run `agy plugin uninstall astack` first and reinstall.
+### From a local clone
+
+```bash
+git clone https://github.com/jmxt3/astack.git
+cd astack
+agy plugin install .
+```
+
+> [!TIP]
+> On Windows, if an update fails with `Access is denied` while Antigravity is running, run `agy plugin uninstall astack` and install again.
+
+---
 
 ## Quick start
 
-1. **Initialize verification once per repo.** Run [`/setup-astack`](./skills/setup-astack/SKILL.md) inside Antigravity and pick the recommended option. It scaffolds `.agents/skills/verify-<app>/` so future runs know how to boot and verify your app.
-2. **Run a task with `/astack-mode`.** Describe what you want and how to verify it. Put `/plan` in front whenever you want to approve `implementation_plan.md` before any files change, or `/plan /grill-me` when requirements are still rough.
+**1. Set up verification once per repository.** Run [`/setup-astack`](./skills/setup-astack/SKILL.md) and accept the recommended options. It scaffolds `.agents/skills/verify-<app>/` so future runs know how to boot and check your app, and it can add repository trust policies.
 
-   ```text
-   /astack-mode clicking Save twice on the profile form creates duplicate records. reproduce it in the browser first, fix the root cause, and prove double-clicking saves only once.
-   ```
+**2. Describe a goal and how to prove it.**
 
-   ```text
-   /plan /astack-mode add rate limiting to the login endpoint
-   ```
+```text
+/astack-mode clicking Save twice on the profile form creates duplicate records. Reproduce it in the browser first, fix the root cause, and prove a double click saves only once.
+```
 
-3. **Ask `/astack-help` when unsure.** It recommends the right skill and returns a copy-ready prompt without editing files.
+**3. Review before anything changes, when you want to.** Put `/plan` in front to approve an implementation plan first, or `/plan /grill-me` when requirements are still rough.
 
-   ```text
-   /astack-help which skill should I use to review this branch before opening a PR?
-   ```
+```text
+/plan /astack-mode add rate limiting to the login endpoint
+```
 
-Enable the optional [`AStack`](./sidecars/astack_timeline/sidecar.json) Timeline sidecar under **Extensions** in Google Antigravity for visual stage tracking and click-to-copy commands.
+Not sure which workflow fits? Ask [`/astack-help`](./skills/astack-help/SKILL.md). It recommends a skill and returns a copy-ready prompt without editing files.
+
+---
+
+## Example workflows
+
+| Goal | Prompt |
+|---|---|
+| Fix a bug with proof | `/astack-mode the export button times out on large files. Reproduce, fix the root cause, and show the export finishing.` |
+| Ship a feature behind a plan | `/plan /astack-mode add CSV import to the contacts page with validation errors shown inline` |
+| Check your branch before a PR | `/pre-pr` |
+| Review a colleague's PR | `/review-pr review PR #128` |
+| Improve a metric scientifically | `/astack-mode hillclimb p95 latency of /search below 120 ms without failing any tests` |
+| Understand unfamiliar code | `/how does the session refresh flow work?` |
+| Audit architecture boundaries | `/audit-architecture` |
+| Run a security review | `/security-audit review this diff for trust-boundary issues` |
+
+---
+
+## What's inside
+
+AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom agents, `26` playbooks, lifecycle hooks, a local MCP server with interactive MCP Apps, and an optional Timeline side panel.
+
+### Components
+
+| Component | What you get |
+|---|---|
+| **Mode router** | [`/astack-mode`](./skills/astack-mode/SKILL.md) classifies each task into one of `26` playbooks and applies the matching rigor |
+| **Live proof** | [`/control-ui`](./skills/control-ui/SKILL.md) drives real browsers and Electron apps. [`/control-cli`](./skills/control-cli/SKILL.md) exercises CLIs, daemons, and APIs with real exit codes and output |
+| **PR Dossier** | [`/pre-pr`](./skills/pre-pr/SKILL.md) compiles a blast-radius risk tier, guided reading order, freshness checks, and three independent review axes |
+| **Earned trust** | Per-repository, per-category autonomy levels (`L0` to `L3`) computed from a hash-chained outcome ledger and capped by human-set ceilings |
+| **Agents** | [`astack-engineer`](./agents/astack-engineer.md) as a primary agent, plus [`astack-agent`](./agents/astack-agent.md), [`pr-verifier`](./agents/pr-verifier.md), [`design-critic`](./agents/design-critic.md), [`security-auditor`](./agents/security-auditor.md), and [`comment-sicko`](./agents/comment-sicko.md) |
+| **MCP server** | `astack_trust` ([`mcp_config.json`](./mcp_config.json)), a zero-dependency local stdio server |
+| **MCP Apps** | Interactive PR Dossier and Architecture Audit cards rendered in chat, plus a custom viewer for `.tla` specifications |
+| **Timeline** | Optional [AStack Timeline](./sidecars/astack_timeline/sidecar.json) side panel showing workflow stages and click-to-copy commands |
+
+### MCP tools
+
+| Tool | Purpose |
+|---|---|
+| `compile_pr_dossier` | Build the PR Dossier with risk tier, review findings, and an interactive card |
+| `audit_architecture` | Check `.agents/boundaries.json` import rules, banned patterns, shallow modules, and stale workarounds |
+| `doctor_workspace` | Read-only health check of Node, verification skills, hooks, policies, and worktrees |
+| `get_trust_status` | Report `HEAD` freshness, receipts, the pipeline rail, and per-category trust levels |
+| `declare_intent` | Record a pre-write Intent Card with scope, assumptions, edge cases, and a rollback plan |
+| `record_proof_manifest` | Validate and save a proof manifest bound to `HEAD` |
+| `record_review_report` | Validate and save verifier, critique, or security reports |
+
+### Skills by area
+
+<details>
+<summary><strong>Start and route</strong></summary>
+
+[`/astack-mode`](./skills/astack-mode/SKILL.md) · [`/astack-help`](./skills/astack-help/SKILL.md) · [`/setup-astack`](./skills/setup-astack/SKILL.md) · [`/beast-mode`](./skills/beast-mode/SKILL.md) · [`/triage`](./skills/triage/SKILL.md) · [`/in-your-own-words`](./skills/in-your-own-words/SKILL.md) · [`/sharpen`](./skills/sharpen/SKILL.md) · [`/bro`](./skills/bro/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Understand</strong></summary>
+
+[`/how`](./skills/how/SKILL.md) · [`/why`](./skills/why/SKILL.md) · [`/investigate`](./skills/investigate/SKILL.md) · [`/teach`](./skills/teach/SKILL.md) · [`/recall`](./skills/recall/SKILL.md) · [`/ketchup`](./skills/ketchup/SKILL.md) · [`/ketchup-video`](./skills/ketchup-video/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Design and plan</strong></summary>
+
+[`/architect`](./skills/architect/SKILL.md) · [`/arena`](./skills/arena/SKILL.md) · [`/slice-plan`](./skills/slice-plan/SKILL.md) · [`/figure-it-out`](./skills/figure-it-out/SKILL.md) · [`/fanout`](./skills/fanout/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Build</strong></summary>
+
+[`/tdd`](./skills/tdd/SKILL.md) · [`/typescript-best-practices`](./skills/typescript-best-practices/SKILL.md) · [`/make-bot-ui`](./skills/make-bot-ui/SKILL.md) · [`/automate-me`](./skills/automate-me/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Clean</strong></summary>
+
+[`/deslop`](./skills/deslop/SKILL.md) · [`/no-comments`](./skills/no-comments/SKILL.md) · [`/unslop`](./skills/unslop/SKILL.md) · [`/technical-writing`](./skills/technical-writing/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Prove</strong></summary>
+
+[`/control-ui`](./skills/control-ui/SKILL.md) · [`/control-cli`](./skills/control-cli/SKILL.md) · [`/design-audit`](./skills/design-audit/SKILL.md) · [`/benchmark-checklist`](./skills/benchmark-checklist/SKILL.md) · [`/statechart`](./skills/statechart/SKILL.md) · [`/create-verification-skill`](./skills/create-verification-skill/SKILL.md) · [`/maintain-verification-skill`](./skills/maintain-verification-skill/SKILL.md) · [`/create-formal-verification-skill`](./skills/create-formal-verification-skill/SKILL.md) · [`/maintain-formal-verification-skill`](./skills/maintain-formal-verification-skill/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Review and ship</strong></summary>
+
+[`/pre-pr`](./skills/pre-pr/SKILL.md) · [`/review-pr`](./skills/review-pr/SKILL.md) · [`/interrogate`](./skills/interrogate/SKILL.md) · [`/blast-radius`](./skills/blast-radius/SKILL.md) · [`/security-audit`](./skills/security-audit/SKILL.md) · [`/audit-architecture`](./skills/audit-architecture/SKILL.md) · [`/show-me-your-work`](./skills/show-me-your-work/SKILL.md) · [`/correct`](./skills/correct/SKILL.md) · [`/reflect`](./skills/reflect/SKILL.md)
+
+</details>
+
+<details>
+<summary><strong>Engineering principles</strong></summary>
+
+`24` named principles (such as *Prove It Works*, *Fix Root Causes*, and *Laziness Protocol*) ground every decision. Read them in [The AStack Guide, chapter 8](./docs/guide/08-principles.md).
+
+</details>
+
+### Works with Antigravity's native tools
+
+AStack never shadows Antigravity's built-in commands. It routes work to `/plan`, `/grill-me`, `/goal`, `/swarm`, `/run-workflow`, `/boost`, `/teamwork`, `/browser`, and `/schedule` when they fit, and adds verification rigor on top.
+
+---
+
+## Safety and governance
+
+### Lifecycle hooks
+
+[`hooks.json`](./hooks.json) enables `3` passive observe-only hooks plus a verification reminder by default. Blocking gates stay off until you opt in.
+
+| Hook | Default | Purpose |
+|---|---|---|
+| `astack-receipt-ledger` | On | Records per-conversation execution receipts bound to `HEAD` |
+| `astack-session-context` | On | Loads base-branch `REVIEW.md` and `GLOSSARY.md` at session start |
+| `astack-pr-intent` | On | Adds the PR proof workflow when a prompt is about pull requests |
+| `astack-verify-reminder` | On | Prompts re-verification when files changed after the last check |
+| `astack-irreversible-guard` | Opt-in | Asks before destructive or irreversible shell commands |
+| `astack-secret-guard` | Opt-in | Blocks secrets from being written to files or commands |
+| `astack-evidence-gate` | Opt-in | Requires fresh `HEAD` evidence before a push or a PR create or edit |
+| `astack-boundary-guard` | Opt-in | Enforces `.agents/boundaries.json` on file writes |
+| `astack-round-limiter` | Opt-in | Halts autonomous edit retries after 3 failed review rounds |
+| `astack-trust-gate` | Opt-in | Gates actions by earned trust level and protects the trust store |
+
+Workflow hooks stay silent outside git repositories and write nothing to disk there.
+
+### Earned trust levels
+
+| Level | Name | Meaning |
+|---|---|---|
+| `L0` | Observe | The agent proposes. You do everything else |
+| `L1` | Assist | The agent edits locally. You review every change |
+| `L2` | Ship with review | The agent prepares PRs. You approve the merge |
+| `L3` | Auto-merge sampled | Low-risk changes can merge on their own, with sampled audits |
+
+Levels are computed by deterministic code from graded outcomes, never by the agent. You set the ceiling per category, and governance changes (hooks, policies, `REVIEW.md`) stay capped at `L2`.
+
+---
+
+## Compatibility
+
+| Surface | Skills, agents, hooks, MCP tools | MCP Apps (interactive cards) | Timeline side panel |
+|---|---|---|---|
+| Antigravity App | Yes | Yes | Yes (enable under **Extensions**) |
+| Antigravity CLI | Yes | Plain-text tool output | No |
+| Antigravity IDE | Yes | Plain-text tool output | No |
+
+AStack pairs well with `chrome-devtools-plugin`, `playwright`, and `github-mcp-server`.
+
+## Security and privacy
+
+- Runs locally. No hosted servers, no telemetry, no stored credentials.
+- Zero runtime npm dependencies. The MCP server and hooks use only Node.js built-ins.
+- Trust data lives in Antigravity's per-plugin data directory, protected by a SHA-256 hash chain that makes tampering detectable.
+- To report a vulnerability, follow [SECURITY.md](./SECURITY.md).
+
+---
 
 ## Documentation
 
 | Document | Covers |
 |---|---|
-| [AStack User Guide](./docs/user-guide.md) | Quickstart, plan-first approval workflow, and daily habits |
-| [Agent Command Timeline](./docs/agent-timeline.md) | Complete chronological catalog of all skills, playbooks, hooks, and native commands |
-| [Hands-On Daily Tutorials](./docs/tutorials/README.md) | End-to-end walkthroughs from tickets and setup to audits and PR reviews |
-| [The AStack Guide](./docs/guide/README.md) | 10-chapter course including the [24 engineering principles](./docs/guide/08-principles.md) |
-| [Architecture and Swarm](./docs/architecture-and-swarm.md) | Enforcement layers, Orchestrator routing, `astack_trust` MCP server, hooks, and Swarm |
-| [Automation Templates](./docs/automations/beacon/README.md) | Opt-in outer-loop templates for `beacon`, [PR triage](./docs/automations/pr-triage/README.md), and [weekly `/correct`](./docs/automations/weekly-correct/README.md) |
+| [User Guide](./docs/user-guide.md) | Quick start, plan-first approval, and daily habits |
+| [The AStack Guide](./docs/guide/README.md) | A 10-chapter course from setup to overnight runs |
+| [Hands-on Tutorials](./docs/tutorials/README.md) | End-to-end walkthroughs from tickets to PR reviews |
+| [Agent Command Timeline](./docs/agent-timeline.md) | Every skill, playbook, hook, and native command in order |
+| [Architecture and Swarm](./docs/architecture-and-swarm.md) | Enforcement layers, Orchestrator routing, MCP server, hooks, and swarms |
+| [Automation Templates](./docs/automations/beacon/README.md) | Opt-in background loops, including [PR triage](./docs/automations/pr-triage/README.md) and [weekly `/correct`](./docs/automations/weekly-correct/README.md) |
 
-## Security and privacy
+## FAQ
 
-AStack runs locally with zero external npm dependencies, no hosted servers, no telemetry, and no stored credentials. [`hooks.json`](./hooks.json) enables `3` passive observe-only hooks plus `astack-verify-reminder --dirty-only` (`Stop`) by default and keeps the remaining `6` blocking safety gates disabled until you opt in. To report a vulnerability, follow [SECURITY.md](./SECURITY.md).
+<details>
+<summary><strong>Which model should I use?</strong></summary>
 
-## Credits and license
+Any. AStack inherits the model you pick in Antigravity, including Orchestrator, so subagents follow your choice automatically. It never pins model versions.
 
-AStack adapts ideas from Lauren Tan's [`pstack`](https://github.com/cursor/plugins/tree/main/pstack), Garry Tan's [`gstack`](https://github.com/garrytan/gstack), and Cloudflare's [`security-audit-skill`](https://github.com/cloudflare/security-audit-skill). Read [CREDITS.md](./CREDITS.md) for full attribution.
+</details>
 
-To contribute, read [CONTRIBUTING.md](./CONTRIBUTING.md) and the [Code of Conduct](./CODE_OF_CONDUCT.md), or [open an issue](https://github.com/jmxt3/astack/issues/new/choose).
+<details>
+<summary><strong>Will it slow down small tasks?</strong></summary>
 
-[João Machete](https://github.com/jmxt3) maintains AStack under the [MIT License](./LICENSE).
+No. Trivial edits skip the plan gate. Use plain prompts for one-line changes and `/astack-mode` when correctness matters.
+
+</details>
+
+<details>
+<summary><strong>Does it push code or open PRs on its own?</strong></summary>
+
+Not by default. After you approve a plan, AStack stops at verified local commits. It pushes or opens a PR only when you ask, or when you choose an autopilot playbook.
+
+</details>
+
+<details>
+<summary><strong>Can I adapt it to my team?</strong></summary>
+
+Yes. Add repository rules in `REVIEW.md`, import boundaries in `.agents/boundaries.json`, and risk tiers in `.agents/risk-policy.json`. See [Make it yours](./docs/guide/09-make-it-yours.md).
+
+</details>
+
+---
+
+## Contributing
+
+fork it. improve it. make it yours. PRs are welcome!
+
+ Read [CONTRIBUTING.md](./CONTRIBUTING.md) and the [Code of Conduct](./CODE_OF_CONDUCT.md), or [open an issue](https://github.com/jmxt3/astack/issues/new/choose).
+
+## Credits
+
+AStack adapts ideas from Lauren Tan's [`pstack`](https://github.com/cursor/plugins/tree/main/pstack), Garry Tan's [`gstack`](https://github.com/garrytan/gstack), and Cloudflare's [`security-audit-skill`](https://github.com/cloudflare/security-audit-skill). See [CREDITS.md](./CREDITS.md) for full attribution.
+
+## License
+
+[MIT](./LICENSE) © [João Machete](https://github.com/jmxt3)
