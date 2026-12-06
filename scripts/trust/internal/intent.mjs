@@ -98,28 +98,7 @@ export function evaluateIntentScope(intent, changedFiles = []) {
   };
 }
 
-/**
- * Detects any test command in session receipts that passed earlier and later failed.
- */
-export function detectSessionTestRegression(receipts = []) {
-  const everPassed = new Set();
-  const latestOk = new Map();
-  for (const r of receipts) {
-    if (r?.kind !== "command" || r.category !== "test") continue;
-    const key = String(r.summary ?? "").trim();
-    if (!key) continue;
-    if (r.ok) everPassed.add(key);
-    latestOk.set(key, Boolean(r.ok));
-  }
-  const commands = [];
-  for (const cmd of everPassed) {
-    if (latestOk.get(cmd) === false) commands.push(cmd);
-  }
-  return {
-    regressed: commands.length > 0,
-    commands,
-  };
-}
+export { detectSessionTestRegression } from "./risk.mjs";
 
 function intentFilePath(trustDir, conversationId = "default") {
   const safeId = sanitizeConversationId(conversationId || "default");
