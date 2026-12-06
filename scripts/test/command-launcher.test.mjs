@@ -1,0 +1,386 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildCommandLauncherPayload } from "../mcp/command-dispatch.mjs";
+import { render as renderCommands } from "../mcp/src/views/commands.js";
+
+function installFakeDom() {
+  const prevDoc = globalThis.document;
+  const prevNav = globalThis.navigator;
+  const copied = [];
+
+  class FakeElement {
+    constructor(tagName) {
+      this.tagName = String(tagName || "div").toUpperCase();
+      this.className = "";
+      this._textContent = "";
+      this.children = [];
+      this.parentNode = null;
+      this.listeners = new Map();
+      this.dataset = {};
+      this.attributes = new Map();
+      this.value = "";
+      this.checked = false;
+      this.disabled = false;
+      this.type = "";
+      this.id = "";
+      this.open = false;
+      this.focused = false;
+      this.selectionStart = null;
+      this.selectionEnd = null;
+    }
+
+    get textContent() {
+      if (this.children.length === 0) return this._textContent;
+      return this._textContent + this.children.map((c) => c.textContent).join("");
+    }
+
+    set textContent(v) {
+      this._textContent = String(v ?? "");
+      this.children = [];
+    }
+
+    appendChild(child) {
+      if (!child) return child;
+      if (child.tagName === "#FRAGMENT") {
+        for (const c of child.children) this.appendChild(c);
+        child.children = [];
+        return child;
+      }
+      child.parentNode = this;
+      this.children.push(child);
+      return child;
+    }
+
+    append(...nodes) {
+      for (const n of nodes) this.appendChild(n);
+    }
+
+    replaceChildren(...nodes) {
+      this.children = [];
+      this._textContent = "";
+      for (const n of nodes) this.appendChild(n);
+    }
+
+    setAttribute(k, v) {
+      this.attributes.set(k, String(v));
+      if (k === "id") this.id = String(v);
+    }
+
+    getAttribute(k) {
+      return this.attributes.get(k) ?? null;
+    }
+
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+
+    dispatchEvent(event = {}) {
+      const evt = {
+        target: this,
+        currentTarget: this,
+        defaultPrevented: false,
+        preventDefault() {
+          this.defaultPrevented = true;
+        },
+        ...event,
+      };
+      for (const fn of this.listeners.get(event.type) ?? []) {
+        fn(evt);
+      }
+      return evt;
+    }
+
+    click(extra = {}) {
+      if (this.disabled) return null;
+      return this.dispatchEvent({ type: "click", ...extra });
+    }
+
+    focus() {
+      this.focused = true;
+    }
+
+    setSelectionRange(start, end) {
+      this.selectionStart = start;
+      this.selectionEnd = end;
+    }
+
+    matches(selector) {
+      if (selector.startsWith("#")) return this.id === selector.slice(1);
+      if (selector.startsWith(".")) {
+        const cls = selector.slice(1);
+        return this.className.split(/\s+/).filter(Boolean).includes(cls);
+      }
+      return this.tagName === selector.toUpperCase();
+    }
+
+    querySelectorAll(selector) {
+      const hits = [];
+      const walk = (node) => {
+        for (const c of node.children ?? []) {
+          if (c.matches?.(selector)) hits.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return hits;
+    }
+
+    querySelector(selector) {
+      return this.querySelectorAll(selector)[0] ?? null;
+    }
+  }
+
+  const fakeDoc = {
+    createElement: (tag) => new FakeElement(tag),
+    createDocumentFragment: () => new FakeElement("#FRAGMENT"),
+    createTextNode: (txt) => {
+      const n = new FakeElement("#TEXT");
+      n._textContent = String(txt ?? "");
+      return n;
+    },
+    getElementById: () => null,
+  };
+
+  Object.defineProperty(globalThis, "document", { value: fakeDoc, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "navigator", {
+    value: {
+      clipboard: {
+        writeText: async (text) => {
+          copied.push(text);
+        },
+      },
+    },
+    configurable: true,
+    writable: true,
+  });
+
+  const cleanup = () => {
+    Object.defineProperty(globalThis, "document", { value: prevDoc, configurable: true, writable: true });
+    Object.defineProperty(globalThis, "navigator", { value: prevNav, configurable: true, writable: true });
+  };
+
+  return { root: fakeDoc.createElement("div"), copied, cleanup };
+}
+
+test("instant pill sends once and enforces double-submit lock while Promise is pending", async () => {
+  const dom = installFakeDom();
+  try {
+    const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+    const sent = [];
+    const statuses = [];
+    let resolveSend;
+    const actions = {
+      hostCaps: { message: {} },
+      setStatus: (m) => statuses.push(m),
+      sendMessage: (text, opts) => {
+        sent.push({ text, opts });
+        return new Promise((resolve) => {
+          resolveSend = resolve;
+        });
+      },
+    };
+
+    renderCommands(dom.root, payload, actions, { compact: true });
+    const deslopPill = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    assert.ok(deslopPill, "Expected /deslop pill in compact Build strip");
+    assert.equal(deslopPill.dataset.dispatchMode, "instant");
+
+    deslopPill.click();
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].text, "/deslop");
+
+    // Re-queried pill must be disabled while in flight and second click blocked.
+    const pillDuringSend = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    assert.equal(pillDuringSend.disabled, true);
+    pillDuringSend.click();
+    assert.equal(sent.length, 1);
+
+    resolveSend({ isError: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.match(statuses.at(-1) || "", /Sent \/deslop to chat/);
+    const pillAfter = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    assert.equal(pillAfter.disabled, false);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("Shift+Click on instant pill and clicking compose placeholder pill load and focus inline composer", async () => {
+  const dom = installFakeDom();
+  try {
+    const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+    const sent = [];
+    const actions = {
+      hostCaps: { message: {} },
+      sendMessage: async (text, opts) => {
+        sent.push({ text, opts });
+        return { isError: false };
+      },
+    };
+
+    // 1. Shift+Click instant pill /deslop -> compose without sending
+    renderCommands(dom.root, payload, actions, { compact: false });
+    const deslopPill = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    deslopPill.click({ shiftKey: true });
+    assert.equal(sent.length, 0);
+    const inputAfterShift = dom.root.querySelector(".cmd-input");
+    assert.equal(inputAfterShift.value, "/deslop");
+
+    // 2. Compose placeholder preset in Delegate (/swarm) -> selects <task> range
+    const swarmRunBtn = dom.root.querySelectorAll("button").find((b) => b.dataset.presetId === "del-swarm");
+    assert.ok(swarmRunBtn, "Expected Delegate /swarm button");
+    swarmRunBtn.click();
+    assert.equal(sent.length, 0);
+
+    const input = dom.root.querySelector(".cmd-input");
+    assert.ok(input.focused);
+    const startIdx = input.value.indexOf("<task>");
+    assert.ok(startIdx >= 0);
+    assert.equal(input.selectionStart, startIdx);
+    assert.equal(input.selectionEnd, startIdx + "<task>".length);
+
+    // Edit text and press Enter to dispatch
+    input.value = "/swarm Split MCP views";
+    input.dispatchEvent({ type: "input" });
+    input.dispatchEvent({ type: "keydown", key: "Enter", shiftKey: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].text, "/swarm Split MCP views");
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("New chat toggle sends _meta target=new and Attach context calls updateModelContext", async () => {
+  const dom = installFakeDom();
+  try {
+    const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+    const sent = [];
+    const ctxUpdates = [];
+    const statuses = [];
+    const actions = {
+      hostCaps: { message: {}, updateModelContext: {} },
+      setStatus: (m) => statuses.push(m),
+      sendMessage: async (text, opts) => {
+        sent.push({ text, opts });
+        return { isError: false };
+      },
+      updateModelContext: async (text) => {
+        ctxUpdates.push(text);
+      },
+    };
+
+    renderCommands(dom.root, payload, actions, { compact: false });
+    const input = dom.root.querySelector(".cmd-input");
+    input.value = "/audit-architecture check boundaries";
+    input.dispatchEvent({ type: "input" });
+
+    const attachBtn = dom.root.querySelector(".cmd-attach-btn");
+    attachBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(ctxUpdates, ["/audit-architecture check boundaries"]);
+    assert.match(statuses.at(-1) || "", /Attached command context/);
+
+    const checkbox = dom.root.querySelectorAll("input").find((i) => i.type === "checkbox");
+    checkbox.checked = true;
+    checkbox.dispatchEvent({ type: "change" });
+
+    dom.root.querySelector(".cmd-send-btn").click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].opts, { meta: { "com.google.antigravity/message": { target: "new" } } });
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("rejected Promise and { isError: true } preserve composer draft and highlight Copy fallback", async () => {
+  for (const mode of ["reject", "isError"]) {
+    const dom = installFakeDom();
+    try {
+      const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+      const statuses = [];
+      const actions = {
+        hostCaps: { message: {} },
+        setStatus: (m) => statuses.push(m),
+        sendMessage: async () => {
+          if (mode === "reject") throw new Error("network timeout");
+          return { isError: true };
+        },
+      };
+
+      renderCommands(dom.root, payload, actions, { compact: true });
+      const pill = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+      pill.click();
+      await new Promise((r) => setTimeout(r, 0));
+
+      const input = dom.root.querySelector(".cmd-input");
+      assert.ok(input, `Expected inline composer preserved after ${mode}`);
+      assert.equal(input.value, "/deslop");
+      const copyBtn = dom.root.querySelector(".cmd-copy-btn");
+      assert.ok(copyBtn.className.includes("cmd-copy-alert"));
+      assert.match(statuses.at(-1) || "", /Copy fallback ready/);
+    } finally {
+      dom.cleanup();
+    }
+  }
+});
+
+test("degrades cleanly to clipboard copy when !hostCaps.message or dispatchMode === copy_only, and search filters stages", async () => {
+  const dom = installFakeDom();
+  try {
+    // 1. Degraded !hostCaps.message
+    const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+    let sendCalls = 0;
+    const statuses = [];
+    renderCommands(
+      dom.root,
+      payload,
+      {
+        hostCaps: {},
+        setStatus: (m) => statuses.push(m),
+        sendMessage: async () => {
+          sendCalls += 1;
+        },
+      },
+      { compact: false },
+    );
+
+    assert.ok(dom.root.querySelector(".cmd-banner"));
+    const deslop = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    assert.equal(deslop.dataset.dispatchMode, "copy_only");
+    deslop.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0);
+    assert.deepEqual(dom.copied, ["/deslop"]);
+    assert.match(statuses.at(-1) || "", /Copied \/deslop/);
+
+    // 2. Search filter narrows rendered pills
+    const search = dom.root.querySelector(".cmd-search");
+    search.value = "statechart";
+    search.dispatchEvent({ type: "input" });
+    const visibleCmds = dom.root.querySelectorAll(".cmd-pill").map((p) => p.dataset.command);
+    assert.ok(visibleCmds.includes("/statechart"));
+    assert.equal(visibleCmds.includes("/deslop"), false);
+
+    // 3. Explicit copy_only item shows "Copy for /" badge
+    const dom2 = installFakeDom();
+    try {
+      const h2Payload = buildCommandLauncherPayload({
+        h2Policy: { autoSkills: "send", manualOnlySkills: "copy_only", nativeHarness: "copy_only" },
+      });
+      renderCommands(dom2.root, h2Payload, { hostCaps: { message: {} }, sendMessage: async () => ({}) }, { compact: false });
+      const btwBadge = dom2.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/btw");
+      assert.equal(btwBadge.dataset.dispatchMode, "copy_only");
+      assert.match(btwBadge.textContent, /Copy for \//);
+    } finally {
+      dom2.cleanup();
+    }
+  } finally {
+    dom.cleanup();
+  }
+});

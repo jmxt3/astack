@@ -133,4 +133,35 @@ export const BASE_THEME_CSS = `
   .split-pane { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr); gap: 10px; }
   @media (max-width: 760px) { .split-pane { grid-template-columns: minmax(0, 1fr); } }
   .svg-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 8px; }
+  .cmd-strip, .cmd-full { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .cmd-banner { border: 1px solid color-mix(in srgb, var(--warn) 38%, transparent); background: var(--warn-bg); color: var(--fg); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+  .cmd-pills { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .cmd-pill { appearance: none; display: inline-flex; align-items: center; gap: 6px; min-height: 32px; max-width: 100%; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; transition: border-color 0.12s ease, background-color 0.12s ease; }
+  .cmd-pill:hover:not(:disabled) { border-color: var(--accent); background: var(--bg-3); }
+  .cmd-pill:focus-visible, .cmd-input:focus-visible, .cmd-search:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .cmd-pill:disabled { opacity: 0.55; cursor: not-allowed; }
+  .cmd-pill.cmd-mode-instant { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+  .cmd-pill-name { overflow-wrap: anywhere; text-align: left; font-weight: 600; }
+  .cmd-pill-badge { font-size: 11px; color: var(--fg-muted); font-weight: 500; white-space: nowrap; }
+  .cmd-sublabel { font-size: 11.5px; font-weight: 600; color: var(--fg-muted); margin-top: 2px; }
+  .cmd-more-toggle { align-self: flex-start; margin-top: 2px; min-height: 28px; }
+  .cmd-composer { display: flex; flex-direction: column; gap: 6px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; min-width: 0; }
+  .cmd-composer-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .cmd-input-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: stretch; }
+  .cmd-input, .cmd-search { flex: 1 1 200px; min-width: 0; width: 100%; min-height: 34px; padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font-family: var(--mono); font-size: 12px; }
+  .cmd-search-wrap { display: flex; }
+  .cmd-search { font-family: var(--font); }
+  .cmd-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--fg); }
+  .cmd-checkbox { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; min-height: 28px; }
+  .cmd-copy-alert { border-color: var(--err); color: var(--err); background: var(--err-bg); font-weight: 600; }
+  .cmd-sections { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .cmd-stage-body { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; min-width: 0; }
+  .cmd-preset-list { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .cmd-preset { border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; background: var(--bg); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .cmd-preset-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+  .cmd-preset-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .cmd-preset-title { font-size: 12px; font-weight: 600; color: var(--fg); }
+  .cmd-preset-cmd { font-size: 11px; color: var(--fg-muted); }
+  .cmd-preset-desc { font-size: 11.5px; color: var(--fg-muted); overflow-wrap: anywhere; }
+  .cmd-preset-actions { display: flex; flex-wrap: wrap; gap: 5px; }
 `;
