@@ -54,18 +54,29 @@ Agents write code fast. Reviewing code that nobody ran is slow and risky. AStack
 
 ## How it works
 
-Every nontrivial task follows the same six-stage rail. Automatic stages run on their own. Human gates stop for your approval.
+Every nontrivial task follows the same six-stage rail.
 
-| Stage | Type | What happens |
-|---|---|---|
-| 1. Understand and align | Automatic | Reads the code, history, base-branch `REVIEW.md`, and glossary before proposing anything |
-| 2. Implementation plan | Human gate | Writes a reviewable plan you can comment on and approve (skipped for trivial fixes) |
-| 3. Build and guard | Automatic | Implements in small vertical slices, test-first where it fits, with receipt hooks recording every action |
-| 4. Clean and harden | Automatic | Removes needless helpers, narration comments, and defensive clutter, then re-runs tests |
-| 5. Live proof and AI review | Automatic | Drives the running app or CLI, then runs independent verifier, design, and security reviews |
-| 6. Visual PR review | Human gate | Presents a multi-axis PR Dossier with risk tier, findings, and evidence for your decision |
+```mermaid
+flowchart LR
+    U("<b>1 · Understand</b><br/>reads the code")
+    P{{"<b>2 · Plan</b><br/>you approve"}}
+    B("<b>3 · Build</b><br/>test-first slices")
+    C("<b>4 · Clean</b><br/>harden + re-test")
+    V("<b>5 · Prove</b><br/>live run + AI review")
+    R{{"<b>6 · Review</b><br/>you decide"}}
 
-Use AStack for nontrivial features, root-cause bug fixes, refactors, migrations, and PR reviews. For a one-line edit, ask the agent directly.
+    U --> P --> B --> C --> V --> R
+    U -. trivial fix .-> B
+
+    classDef auto fill:transparent,stroke:#8c959f,stroke-width:1.5px
+    classDef gate fill:#bc4c00,stroke:#bc4c00,color:#ffffff
+    class U,B,C,V auto
+    class P,R gate
+```
+
+Rounded boxes run on their own. Orange hexagons stop and wait for your approval.
+
+Trivial fixes skip the plan gate. Use AStack for nontrivial features, root-cause bug fixes, refactors, migrations, and PR reviews. For a one-line edit, just ask the agent.
 
 ---
 
