@@ -25,8 +25,18 @@ function installFakeDom() {
       this.id = "";
       this.open = false;
       this.focused = false;
+      this._rootConnected = false;
       this.selectionStart = null;
       this.selectionEnd = null;
+    }
+
+    get isConnected() {
+      let cur = this;
+      while (cur) {
+        if (cur._rootConnected) return true;
+        cur = cur.parentNode;
+      }
+      return false;
     }
 
     get textContent() {
@@ -56,6 +66,7 @@ function installFakeDom() {
     }
 
     replaceChildren(...nodes) {
+      for (const c of this.children) c.parentNode = null;
       this.children = [];
       this._textContent = "";
       for (const n of nodes) this.appendChild(n);
@@ -97,6 +108,7 @@ function installFakeDom() {
     }
 
     focus() {
+      if (!this.isConnected) return;
       this.focused = true;
     }
 
@@ -160,7 +172,9 @@ function installFakeDom() {
     Object.defineProperty(globalThis, "navigator", { value: prevNav, configurable: true, writable: true });
   };
 
-  return { root: fakeDoc.createElement("div"), copied, cleanup };
+  const root = fakeDoc.createElement("div");
+  root._rootConnected = true;
+  return { root, copied, cleanup };
 }
 
 test("instant pill sends once and enforces double-submit lock while Promise is pending", async () => {
@@ -442,6 +456,20 @@ test("onRequestRedraw re-renders live workbench container across concurrent redr
     await new Promise((r) => setTimeout(r, 0));
     assert.match(statuses.at(-1) || "", /Could not attach context: rejected/);
     assert.equal(dom.root.querySelector(".cmd-input").value, "/pre-pr verify");
+
+    renderCommands(
+      dom.root.firstChild || dom.root,
+      payload,
+      { ...actions, nested: false, setStatus: (m) => statuses.push(m), onRequestRedraw: workbenchDraw },
+      { compact: false },
+    );
+    const composeBtn = dom.root.querySelectorAll("button").find((b) => b.dataset.presetId === "del-swarm");
+    composeBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    const mountedInput = dom.root.querySelector(".cmd-input");
+    assert.equal(mountedInput.isConnected, true);
+    assert.equal(mountedInput.focused, true);
+    assert.equal(mountedInput.value.slice(mountedInput.selectionStart, mountedInput.selectionEnd), "<task>");
   } finally {
     dom.cleanup();
   }

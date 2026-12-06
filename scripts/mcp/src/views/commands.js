@@ -539,15 +539,23 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
 
     if (state.focusComposer && inputRef) {
       state.focusComposer = false;
-      if (typeof inputRef.focus === "function") inputRef.focus();
-      const match = PLACEHOLDER_RE.exec(inputRef.value || "");
-      if (typeof inputRef.setSelectionRange === "function") {
-        if (match) {
-          inputRef.setSelectionRange(match.index, match.index + match[0].length);
-        } else {
-          const end = (inputRef.value || "").length;
-          inputRef.setSelectionRange(end, end);
+      const targetInput = inputRef;
+      const applyFocus = () => {
+        if (typeof targetInput.focus === "function") targetInput.focus();
+        const match = PLACEHOLDER_RE.exec(targetInput.value || "");
+        if (typeof targetInput.setSelectionRange === "function") {
+          if (match) {
+            targetInput.setSelectionRange(match.index, match.index + match[0].length);
+          } else {
+            const end = (targetInput.value || "").length;
+            targetInput.setSelectionRange(end, end);
+          }
         }
+      };
+      if (targetInput.isConnected === false && typeof queueMicrotask === "function") {
+        queueMicrotask(applyFocus);
+      } else {
+        applyFocus();
       }
     }
   };

@@ -182,11 +182,20 @@ export function render(root, data = {}, actions = {}) {
     if (hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function") {
       const ctxBtn = domEl("button", "btn", "Sync Context to Model");
       ctxBtn.type = "button";
-      ctxBtn.addEventListener("click", () => {
+      ctxBtn.addEventListener("click", async () => {
         const blocking = data?.dossier?.viewModel?.reviewSummary?.blockingCount ?? 0;
         const ok = data?.audit?.ok ?? true;
-        actions.updateModelContext(`AStack Workbench: stage=${data?.stage || "active"}, blockingFindings=${blocking}, archAuditOk=${ok}`);
-        setStatus("Synced workbench summary to next chat turn.");
+        try {
+          const res = await actions.updateModelContext(
+            `AStack Workbench: stage=${data?.stage || "active"}, blockingFindings=${blocking}, archAuditOk=${ok}`,
+          );
+          if (res && res.isError === true) {
+            throw new Error(res.errorMessage || "Host rejected context update");
+          }
+          setStatus("Synced workbench summary to next chat turn.");
+        } catch (err) {
+          setStatus(`Could not sync context: ${err?.message || "host error"}`);
+        }
       });
       actionRow.appendChild(ctxBtn);
     }
