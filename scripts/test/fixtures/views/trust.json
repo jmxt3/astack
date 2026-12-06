@@ -1,0 +1,25 @@
+{
+  "workspaceDir": ".",
+  "scope": { "kind": "enrolled_repo", "repoId": "9f8e7d6c5b4a3210", "baseRef": "main" },
+  "headSha": "deadbeef1234567890abcdef1234567890abcdef",
+  "freshness": "fresh",
+  "receiptCount": 4,
+  "policyPresent": true,
+  "trust": {
+    "beastOn": true,
+    "promotionMode": "manual",
+    "chainValid": true,
+    "frozen": false
+  },
+  "calibration": {
+    "chainValid": true,
+    "frozen": false,
+    "totalOutcomes": 5,
+    "maxBrierScore": 0.12,
+    "byCategory": {
+      "docs": { "level": 2, "ceiling": 3, "score": 0.78, "brier": 0.04, "clean": 4, "edited": 1, "reverted": 0 },
+      "ui": { "level": 1, "ceiling": 2, "score": 0.56, "brier": 0.09, "clean": 3, "edited": 0, "reverted": 0 },
+      "governance": { "level": 0, "ceiling": 2, "score": 0.0, "brier": 0.0, "clean": 0, "edited": 0, "reverted": 0 }
+    }
+  }
+}

@@ -1,16 +1,20 @@
 #!/usr/bin/env node
+import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { runArchitectureAudit } from "../../../scripts/trust/index.mjs";
+import { buildAuditPayload } from "../../../scripts/trust/index.mjs";
+import { renderStaticHtml } from "../../../scripts/mcp/render-static.mjs";
 
 const USAGE = `Usage: node skills/audit-architecture/scripts/arch-audit.mjs [options]
 
 Options:
-  --cwd <dir>   Repository root to audit (defaults to current working directory)
-  --strict      Exit 1 when boundary or banned-pattern violations are found
-  --json        Emit machine-readable JSON output
-  -h, --help    Show this help text and exit 0`;
+  --cwd <dir>       Repository root to audit (defaults to current working directory)
+  --strict          Exit 1 when boundary or banned-pattern violations are found
+  --json            Emit machine-readable JSON output
+  --format <mode>   Output format: text (default), json, or html
+  --out <path>      Write HTML output to file instead of stdout
+  -h, --help        Show this help text and exit 0`;
 
 function main() {
   const { values } = parseArgs({
@@ -18,6 +22,8 @@ function main() {
       cwd: { type: "string" },
       strict: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
+      format: { type: "string", default: "text" },
+      out: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -27,9 +33,30 @@ function main() {
     process.exit(0);
   }
 
-  const report = runArchitectureAudit({ cwd: values.cwd ?? process.cwd() });
+  const workspaceDir = values.cwd ?? process.cwd();
+  const format = values.json ? "json" : values.format;
+  if (format !== "text" && format !== "json" && format !== "html") {
+    throw new Error(`Invalid --format "${format}": expected text, json, or html`);
+  }
 
-  if (values.json) {
+  const { report, markdown, payload } = buildAuditPayload({ cwd: workspaceDir, includeUris: true });
+
+  if (format === "html") {
+    const html = renderStaticHtml({
+      viewId: "arch-audit",
+      payload,
+      markdownFallback: markdown,
+      title: "AStack Architecture Audit",
+    });
+    if (values.out) {
+      const outPath = path.resolve(workspaceDir, values.out);
+      fs.mkdirSync(path.dirname(outPath), { recursive: true });
+      fs.writeFileSync(outPath, html, "utf8");
+      process.stdout.write(`Wrote static architecture audit HTML to ${outPath}\n`);
+    } else {
+      process.stdout.write(html);
+    }
+  } else if (format === "json") {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
     const s = report.summary;

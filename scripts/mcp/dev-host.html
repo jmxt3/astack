@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AStack MCP UI Dev Host</title>
+  <style>
+    :root {
+      --host-bg: #f3f4f6;
+      --host-fg: #111827;
+      --host-card: #ffffff;
+      --host-border: #d1d5db;
+      --host-accent: #2563eb;
+    }
+    :root[data-theme="dark"] {
+      --host-bg: #0f1117;
+      --host-fg: #f3f4f6;
+      --host-card: #181c24;
+      --host-border: #2c3342;
+      --host-accent: #60a5fa;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--host-bg); color: var(--host-fg); font-size: 13px; }
+    .toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px;
+      background: var(--host-card); border-bottom: 1px solid var(--host-border);
+    }
+    .toolbar label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; }
+    select, button {
+      font: inherit; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--host-border);
+      background: var(--host-bg); color: var(--host-fg); cursor: pointer;
+    }
+    button:hover { border-color: var(--host-accent); }
+    .stage-wrap { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px; }
+    .frame-box {
+      border: 1px solid var(--host-border); border-radius: 10px; overflow: hidden;
+      background: var(--host-card); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+      max-width: 100%;
+    }
+    iframe { display: block; border: 0; min-height: 540px; height: 680px; max-width: 100%; }
+    .log-panel {
+      width: 100%; max-width: 1280px; background: var(--host-card); border: 1px solid var(--host-border);
+      border-radius: 8px; padding: 10px 12px;
+    }
+    .log-panel h3 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.75; }
+    pre { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; max-height: 150px; overflow: auto; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <strong>AStack Dev Host</strong>
+    <label>View <select id="view-select"></select></label>
+    <label>Width
+      <select id="width-select">
+        <option value="800">800px (Inline)</option>
+        <option value="420">420px (Workbench)</option>
+        <option value="1280">1280px (Control Tower)</option>
+      </select>
+    </label>
+    <label>Theme
+      <select id="theme-select">
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+    <button type="button" id="reload-btn">Replay Fixture</button>
+    <span id="status-badge">Ready</span>
+  </header>
+  <main class="stage-wrap">
+    <div class="frame-box" id="frame-box">
+      <iframe id="app-frame" title="AStack MCP App View"></iframe>
+    </div>
+    <section class="log-panel">
+      <h3>Host Bridge Call Log</h3>
+      <pre id="call-log"></pre>
+    </section>
+  </main>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const viewSel = document.getElementById("view-select");
+    const widthSel = document.getElementById("width-select");
+    const themeSel = document.getElementById("theme-select");
+    const reloadBtn = document.getElementById("reload-btn");
+    const frame = document.getElementById("app-frame");
+    const frameBox = document.getElementById("frame-box");
+    const logEl = document.getElementById("call-log");
+    const statusBadge = document.getElementById("status-badge");
+
+    let currentView = params.get("view") || "pr-dossier";
+    let currentWidth = Number(params.get("width")) || 800;
+    let currentTheme = params.get("theme") === "dark" ? "dark" : "light";
+    let activeFixture = {};
+    const draftStore = new Map();
+
+    function appendLog(line) {
+      const ts = new Date().toISOString().slice(11, 23);
+      logEl.textContent = `[${ts}] ${line}\n` + logEl.textContent;
+    }
+
+    function applyHostChrome() {
+      document.documentElement.dataset.theme = currentTheme;
+      frame.style.width = `${currentWidth}px`;
+      frameBox.style.width = `${currentWidth}px`;
+      widthSel.value = String(currentWidth);
+      themeSel.value = currentTheme;
+    }
+
+    function sendToFrame(msg) {
+      if (frame.contentWindow) {
+        frame.contentWindow.postMessage(msg, "*");
+      }
+    }
+
+    function buildHostContext() {
+      return {
+        theme: currentTheme,
+        displayMode: currentWidth >= 1000 ? "fullscreen" : "inline",
+        containerDimensions: { width: currentWidth, height: 680 },
+        "com.google.antigravity/resources": { read: true, write: true },
+      };
+    }
+
+    async function loadSelectedView() {
+      statusBadge.textContent = `Loading ${currentView}...`;
+      const fixRes = await fetch(`/api/fixture/${encodeURIComponent(currentView)}`);
+      activeFixture = fixRes.ok ? await fixRes.json() : {};
+      frame.src = `/view/${encodeURIComponent(currentView)}?t=${Date.now()}`;
+      appendLog(`Mounted view="${currentView}" width=${currentWidth} theme=${currentTheme}`);
+    }
+
+    async function handleToolCallFromApp(name, args) {
+      if (name === "save_tla_draft") {
+        const key = `${args.fileName}::${args.sourceHash}`;
+        if (args.draftContent === null || args.clear) {
+          draftStore.delete(key);
+          return { content: [{ type: "text", text: "Cleared draft" }], structuredContent: { ok: true, cleared: true } };
+        }
+        draftStore.set(key, { draftContent: args.draftContent, updatedAt: new Date().toISOString() });
+        return { content: [{ type: "text", text: "Saved draft" }], structuredContent: { ok: true } };
+      }
+      if (name === "load_tla_draft") {
+        const key = `${args.fileName}::${args.sourceHash}`;
+        const saved = draftStore.get(key);
+        return {
+          content: [{ type: "text", text: saved ? "Found draft" : "No draft" }],
+          structuredContent: saved ? { found: true, ...saved } : { found: false },
+        };
+      }
+      const res = await fetch("/api/mock-tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ viewId: currentView, name, arguments: args || {} }),
+      });
+      return res.json();
+    }
+
+    window.addEventListener("message", async (event) => {
+      if (event.source !== frame.contentWindow) return;
+      const msg = event.data;
+      if (!msg || msg.jsonrpc !== "2.0") return;
+
+      if (msg.method === "ui/initialize") {
+        sendToFrame({
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            protocolVersion: "2026-01-26",
+            hostInfo: { name: "astack-dev-host", version: "0.5.0" },
+            hostCapabilities: {
+              openLinks: {},
+              serverTools: { listChanged: false },
+              serverResources: { listChanged: false },
+              updateModelContext: { text: {}, structuredContent: {} },
+              message: { text: {} },
+            },
+            hostContext: buildHostContext(),
+          },
+        });
+        appendLog(`<- ui/initialize (${msg.params?.appInfo?.name || "app"})`);
+        return;
+      }
+
+      if (msg.method === "ui/notifications/initialized") {
+        appendLog("<- ui/notifications/initialized -> sending fixture result");
+        sendToFrame({
+          jsonrpc: "2.0",
+          method: "ui/notifications/tool-input",
+          params: { arguments: activeFixture.input || {} },
+        });
+        sendToFrame({
+          jsonrpc: "2.0",
+          method: "ui/notifications/tool-result",
+          params: {
+            content: [{ type: "text", text: `Fixture for ${currentView}` }],
+            structuredContent: activeFixture,
+          },
+        });
+        statusBadge.textContent = `Rendered ${currentView}`;
+        return;
+      }
+
+      if (msg.method === "ui/notifications/size-changed") {
+        if (typeof msg.params?.height === "number" && msg.params.height > 120) {
+          frame.style.height = `${Math.min(1200, Math.max(320, msg.params.height + 16))}px`;
+        }
+        return;
+      }
+
+      if (msg.id !== undefined && msg.method) {
+        appendLog(`<- request ${msg.method} ${JSON.stringify(msg.params || {})}`);
+        try {
+          if (msg.method === "resources/read") {
+            const text = typeof activeFixture.resourceText === "string"
+              ? activeFixture.resourceText
+              : JSON.stringify(activeFixture.bundle || activeFixture);
+            sendToFrame({
+              jsonrpc: "2.0",
+              id: msg.id,
+              result: { contents: [{ uri: msg.params?.uri, mimeType: "text/plain", text }] },
+            });
+            return;
+          }
+          if (msg.method === "tools/call") {
+            const toolResult = await handleToolCallFromApp(msg.params?.name, msg.params?.arguments);
+            sendToFrame({ jsonrpc: "2.0", id: msg.id, result: toolResult });
+            return;
+          }
+          sendToFrame({ jsonrpc: "2.0", id: msg.id, result: { isError: false } });
+        } catch (err) {
+          sendToFrame({ jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: err.message } });
+        }
+      }
+    });
+
+    async function init() {
+      const res = await fetch("/api/views");
+      const { views } = await res.json();
+      for (const v of views) {
+        const opt = document.createElement("option");
+        opt.value = v.id;
+        opt.textContent = `${v.title} (${v.id})`;
+        viewSel.appendChild(opt);
+      }
+      if (!views.some((v) => v.id === currentView)) {
+        currentView = views[0]?.id || "pr-dossier";
+      }
+      viewSel.value = currentView;
+      applyHostChrome();
+      await loadSelectedView();
+    }
+
+    viewSel.addEventListener("change", () => {
+      currentView = viewSel.value;
+      loadSelectedView();
+    });
+    widthSel.addEventListener("change", () => {
+      currentWidth = Number(widthSel.value) || 800;
+      applyHostChrome();
+      sendToFrame({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: buildHostContext() });
+    });
+    themeSel.addEventListener("change", () => {
+      currentTheme = themeSel.value === "dark" ? "dark" : "light";
+      applyHostChrome();
+      sendToFrame({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: buildHostContext() });
+    });
+    reloadBtn.addEventListener("click", loadSelectedView);
+
+    init();
+  </script>
+</body>
+</html>

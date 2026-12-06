@@ -6,7 +6,14 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { validateAStack } from "../validate-astack.mjs";
-import { applyTrustSettingsAction, resolveWorkspaceScope } from "../trust/index.mjs";
+import {
+  applyTrustSettingsAction,
+  buildDossierPayload,
+  createProofBundle,
+  resolveWorkspaceScope,
+  verifyProofBundleDigest,
+} from "../trust/index.mjs";
+import { verifySnapshotIntegrity } from "../mcp/src/views/proof-viewer.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(here, "../..");
@@ -121,6 +128,13 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       "record_proof_manifest",
       "record_review_report",
       "open_tla_viewer",
+      "open_proof_viewer",
+      "open_astack_control_tower",
+      "get_control_tower_state",
+      "open_astack_workbench",
+      "get_workbench_state",
+      "save_tla_draft",
+      "load_tla_draft",
       "get_dossier_detail",
       "scaffold_repo_policies",
     ]) {
@@ -139,8 +153,14 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
     const uris = listResources.result.resources.map((r) => r.uri);
     assert.deepEqual(uris.sort(), [
       "ui://astack/arch-audit.html",
+      "ui://astack/control-tower.html",
+      "ui://astack/doctor.html",
+      "ui://astack/intent.html",
       "ui://astack/pr-dossier.html",
+      "ui://astack/proof-viewer.html",
       "ui://astack/tla-viewer.html",
+      "ui://astack/trust.html",
+      "ui://astack/workbench.html",
     ]);
 
     for (const uri of uris) {
@@ -152,10 +172,12 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       assert.doesNotMatch(content.text, /<script[^>]+src=["']https?:/i);
       assert.doesNotMatch(content.text, /<link[^>]+href=["']https?:/i);
       if (uri === "ui://astack/arch-audit.html") {
+        assert.match(content.text, /<meta name="astack-view" content="arch-audit">/);
         assert.match(content.text, /Architecture audit failed\./);
         assert.match(content.text, /gardeningHits/);
       }
       if (uri === "ui://astack/pr-dossier.html") {
+        assert.match(content.text, /<meta name="astack-view" content="pr-dossier">/);
         assert.match(content.text, /Could not compile PR dossier\./);
         assert.match(content.text, /Review First/);
         assert.match(content.text, /Checked & ruled out/);
@@ -163,6 +185,18 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
         assert.match(content.text, /tabular-nums/);
         assert.match(content.text, /Review Findings/);
         assert.match(content.text, /Blocking only/);
+      }
+      if (uri === "ui://astack/tla-viewer.html") {
+        assert.match(content.text, /<meta name="astack-view" content="tla-viewer">/);
+      }
+      if (uri === "ui://astack/proof-viewer.html") {
+        assert.match(content.text, /<meta name="astack-view" content="proof-viewer">/);
+      }
+      if (uri === "ui://astack/control-tower.html") {
+        assert.match(content.text, /<meta name="astack-view" content="control-tower">/);
+      }
+      if (uri === "ui://astack/workbench.html") {
+        assert.match(content.text, /<meta name="astack-view" content="workbench">/);
       }
     }
 
@@ -410,7 +444,9 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       fs.rmSync(reportArtDir, { recursive: true, force: true });
     }
 
-    assert.equal(client.getStderr(), "");
+    const stderrLines = client.getStderr().trim().split(/\r?\n/).filter(Boolean);
+    assert.equal(stderrLines.length, 1);
+    assert.match(stderrLines[0], /^\[astack-mcp\] negotiated capabilities=.*uiSupported=true$/);
   } finally {
     await client.close();
     fs.rmSync(tmpRepo, { recursive: true, force: true });
@@ -489,6 +525,341 @@ test("MCP get_trust_status isolates Auto Mode per conversationId on the same enr
   } finally {
     await client.close();
     fs.rmSync(tmpRepo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("MCP tools/list and resources/list match per-tool golden fixtures under scripts/test/fixtures/mcp-catalog", async () => {
+  const fixtureDir = path.join(rootDir, "scripts", "test", "fixtures", "mcp-catalog");
+  const client = startMcpClient({});
+  try {
+    await client.request("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+    });
+    client.notify("notifications/initialized");
+
+    const listTools = await client.request("tools/list");
+    const listResources = await client.request("resources/list");
+
+    const toolFiles = fs.readdirSync(fixtureDir).filter((f) => f.endsWith(".json") && !f.startsWith("_")).sort();
+    const expectedTools = new Map(
+      toolFiles.map((f) => [f.replace(/\.json$/, ""), JSON.parse(fs.readFileSync(path.join(fixtureDir, f), "utf8"))]),
+    );
+    const liveNames = listTools.result.tools.map((t) => t.name).sort();
+    assert.deepEqual(liveNames, [...expectedTools.keys()]);
+    for (const tool of listTools.result.tools) {
+      assert.deepEqual(tool, expectedTools.get(tool.name), `Golden mismatch for tool ${tool.name}`);
+    }
+
+    const expectedResources = JSON.parse(fs.readFileSync(path.join(fixtureDir, "_resources.json"), "utf8"));
+    assert.deepEqual(listResources.result.resources, expectedResources);
+  } finally {
+    await client.close();
+  }
+});
+
+test("MCP server fails closed on UI-only tools for uninitialized and non-UI clients", async () => {
+  const scratchRepo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-nonui-"));
+  try {
+    // 1. Pre-initialize client must fail closed
+    const preInitClient = startMcpClient({});
+    try {
+      const listBefore = await preInitClient.request("tools/list");
+      const namesBefore = listBefore.result.tools.map((t) => t.name);
+      for (const hidden of [
+        "get_dossier_detail",
+        "scaffold_repo_policies",
+        "open_tla_viewer",
+        "open_proof_viewer",
+        "get_control_tower_state",
+        "get_workbench_state",
+        "save_tla_draft",
+        "load_tla_draft",
+      ]) {
+        assert.equal(namesBefore.includes(hidden), false, `Pre-init tools/list exposed ${hidden}`);
+        const callRes = await preInitClient.request("tools/call", {
+          name: hidden,
+          arguments: { cwd: scratchRepo },
+        });
+        assert.equal(callRes.result.isError, true, `Pre-init tools/call should reject ${hidden}`);
+        assert.match(callRes.result.content[0].text, /io\.modelcontextprotocol\/ui/);
+      }
+      assert.equal(fs.existsSync(path.join(scratchRepo, ".agents")), false);
+    } finally {
+      await preInitClient.close();
+    }
+
+    // 2. Non-UI client (capabilities: {}) must fail closed with zero disk writes
+    const cliClient = startMcpClient({});
+    try {
+      await cliClient.request("initialize", { protocolVersion: "2025-03-26", capabilities: {} });
+      cliClient.notify("notifications/initialized");
+
+      const listTools = await cliClient.request("tools/list");
+      const names = listTools.result.tools.map((t) => t.name);
+      for (const hidden of [
+        "get_dossier_detail",
+        "scaffold_repo_policies",
+        "open_tla_viewer",
+        "open_proof_viewer",
+        "get_control_tower_state",
+        "get_workbench_state",
+        "save_tla_draft",
+        "load_tla_draft",
+      ]) {
+        assert.equal(names.includes(hidden), false, `Non-UI tools/list exposed ${hidden}`);
+        const callRes = await cliClient.request("tools/call", {
+          name: hidden,
+          arguments: { cwd: scratchRepo },
+        });
+        assert.equal(callRes.result.isError, true, `Non-UI tools/call should reject ${hidden}`);
+        assert.match(callRes.result.content[0].text, /io\.modelcontextprotocol\/ui/);
+      }
+      assert.equal(fs.existsSync(path.join(scratchRepo, ".agents")), false);
+      assert.match(cliClient.getStderr(), /uiSupported=false/);
+    } finally {
+      await cliClient.close();
+    }
+  } finally {
+    fs.rmSync(scratchRepo, { recursive: true, force: true });
+  }
+});
+
+test("portable .astack-proof bundle passes SHA-256 verification and rejects 1-byte tampering", async () => {
+  const { payload } = buildDossierPayload({ cwd: rootDir, writeEvidence: false });
+  const bundle = createProofBundle(payload, { workspaceDir: rootDir, now: "2026-12-06T12:00:00Z" });
+  assert.equal(verifyProofBundleDigest(bundle).valid, true);
+  assert.equal((await verifySnapshotIntegrity(bundle)).valid, true);
+
+  const tampered = structuredClone(bundle);
+  tampered.data.viewModel.header.riskLabel = "TAMPERED";
+  assert.equal(verifyProofBundleDigest(tampered).valid, false);
+  const clientRes = await verifySnapshotIntegrity(tampered);
+  assert.equal(clientRes.valid, false);
+  assert.match(clientRes.reason, /Integrity mismatch/);
+});
+
+test("open_astack_control_tower handles {} empty and multi-repo stores with cold/warm caching", async () => {
+  const emptyDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-ct-empty-"));
+  const popDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-ct-pop-"));
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-ct-repo-"));
+  try {
+    const emptyClient = startMcpClient({}, emptyDataDir);
+    try {
+      await emptyClient.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+      });
+      emptyClient.notify("notifications/initialized");
+      const ctEmpty = await emptyClient.request("tools/call", {
+        name: "open_astack_control_tower",
+        arguments: {},
+      });
+      assert.equal(ctEmpty.result.isError, undefined);
+      assert.deepEqual(ctEmpty.result.structuredContent.repos, []);
+    } finally {
+      await emptyClient.close();
+    }
+
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: repo, stdio: "ignore" });
+    fs.mkdirSync(path.join(repo, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".agents", "risk-policy.json"), JSON.stringify({ schemaVersion: 1 }), "utf8");
+    execFileSync("git", ["add", "."], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "enroll"], { cwd: repo, stdio: "ignore" });
+
+    const scope = resolveWorkspaceScope(repo);
+    applyTrustSettingsAction({
+      repoId: scope.repoId,
+      workspaceDir: repo,
+      action: { promotionMode: "manual" },
+      dataDir: popDataDir,
+    });
+
+    const popClient = startMcpClient({}, popDataDir);
+    try {
+      await popClient.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+      });
+      popClient.notify("notifications/initialized");
+
+      const cold = await popClient.request("tools/call", { name: "get_control_tower_state", arguments: {} });
+      assert.equal(cold.result.isError, undefined);
+      assert.equal(cold.result.structuredContent.repos.length, 1);
+      assert.equal(cold.result.structuredContent.cacheHit, false);
+
+      const warm = await popClient.request("tools/call", { name: "get_control_tower_state", arguments: {} });
+      assert.equal(warm.result.isError, undefined);
+      assert.equal(warm.result.structuredContent.cacheHit, true);
+      assert.match(popClient.getStderr(), /get_control_tower_state cache=warm/);
+    } finally {
+      await popClient.close();
+    }
+  } finally {
+    fs.rmSync(emptyDataDir, { recursive: true, force: true });
+    fs.rmSync(popDataDir, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test("open_astack_workbench invalidates cache on findings, intent, and settings mtime changes and contains zero setInterval", async () => {
+  const workbenchSrc = fs.readFileSync(path.join(rootDir, "scripts", "mcp", "src", "views", "workbench.js"), "utf8");
+  assert.doesNotMatch(workbenchSrc, /\bsetInterval\b/, "workbench.js must never poll with setInterval");
+
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-wb-repo-"));
+  const artDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-wb-art-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-wb-data-"));
+  try {
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: repo, stdio: "ignore" });
+    fs.mkdirSync(path.join(repo, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(repo, ".agents", "risk-policy.json"), JSON.stringify({ schemaVersion: 1 }), "utf8");
+    fs.writeFileSync(path.join(repo, "app.js"), "export const a = 1;\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: repo, stdio: "ignore" });
+    const headSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+    const scope = resolveWorkspaceScope(repo);
+
+    const client = startMcpClient({}, dataDir);
+    try {
+      await client.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+      });
+      client.notify("notifications/initialized");
+
+      const rCold = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDir, stage: "3. Build & Guard" },
+      });
+      assert.equal(rCold.result.isError, undefined);
+      assert.equal(rCold.result.structuredContent.cacheHit, false);
+
+      const rWarm = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDir, stage: "4. Clean & Harden" },
+      });
+      assert.equal(rWarm.result.structuredContent.cacheHit, true);
+      assert.equal(rWarm.result.structuredContent.stage, "4. Clean & Harden");
+
+      // 1. Editing findings.json must invalidate even with unchanged HEAD
+      const trustDir = path.join(artDir, "astack-trust");
+      fs.mkdirSync(trustDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(trustDir, "findings.json"),
+        JSON.stringify({
+          schemaVersion: 1,
+          headSha,
+          baseSha: headSha,
+          round: 1,
+          verdict: "PASS",
+          summary: "Clean",
+          findings: [],
+          dropped: [],
+          reviewMdCompliance: { checked: true, violations: [] },
+        }),
+        "utf8",
+      );
+      const rAfterFindings = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDir, stage: "5. Live Proof & AI Review" },
+      });
+      assert.equal(rAfterFindings.result.structuredContent.cacheHit, false);
+
+      // 2. Writing an intent.*.json file must invalidate
+      await client.request("tools/call", {
+        name: "declare_intent",
+        arguments: {
+          cwd: repo,
+          artifactDir: artDir,
+          goal: "Test invalidation",
+          affectedGlobs: ["app.js"],
+          rollbackPlan: "git checkout -- app.js",
+        },
+      });
+      const rAfterIntent = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDir },
+      });
+      assert.equal(rAfterIntent.result.structuredContent.cacheHit, false);
+
+      // 3. Updating ${PLUGIN_DATA}/trust/<repoId>/settings.json must invalidate
+      applyTrustSettingsAction({ repoId: scope.repoId, action: { promotionMode: "manual" }, dataDir });
+      const rAfterSettings = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDir },
+      });
+      assert.equal(rAfterSettings.result.structuredContent.cacheHit, false);
+    } finally {
+      await client.close();
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(artDir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("save_tla_draft and load_tla_draft isolate same basename by sourceHash and clear cleanly on save", async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tla-draft-"));
+  const client = startMcpClient({}, dataDir);
+  try {
+    await client.request("initialize", {
+      protocolVersion: "2025-03-26",
+      capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+    });
+    client.notify("notifications/initialized");
+
+    const hashA = "a".repeat(64);
+    const hashB = "b".repeat(64);
+
+    const saveA = await client.request("tools/call", {
+      name: "save_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashA, draftContent: "edited A" },
+    });
+    assert.equal(saveA.result.structuredContent.ok, true);
+
+    const saveB = await client.request("tools/call", {
+      name: "save_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashB, draftContent: "edited B" },
+    });
+    assert.equal(saveB.result.structuredContent.ok, true);
+
+    const loadA = await client.request("tools/call", {
+      name: "load_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashA },
+    });
+    const loadB = await client.request("tools/call", {
+      name: "load_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashB },
+    });
+    assert.equal(loadA.result.structuredContent.found, true);
+    assert.equal(loadA.result.structuredContent.draftContent, "edited A");
+    assert.equal(loadB.result.structuredContent.found, true);
+    assert.equal(loadB.result.structuredContent.draftContent, "edited B");
+
+    const clearA = await client.request("tools/call", {
+      name: "save_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashA, draftContent: null, clear: true },
+    });
+    assert.equal(clearA.result.structuredContent.cleared, true);
+
+    const afterClearA = await client.request("tools/call", {
+      name: "load_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashA },
+    });
+    assert.equal(afterClearA.result.structuredContent.found, false);
+    const stillB = await client.request("tools/call", {
+      name: "load_tla_draft",
+      arguments: { fileName: "Spec.tla", sourceHash: hashB },
+    });
+    assert.equal(stillB.result.structuredContent.found, true);
+  } finally {
+    await client.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

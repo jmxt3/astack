@@ -1,0 +1,24 @@
+{
+  "name": "audit_architecture",
+  "title": "Audit Repository Architecture",
+  "description": "Scan the repository against .agents/boundaries.json import rules, banned patterns, Ousterhout shallow module thresholds, and workaround comments.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target repository directory (defaults to current working directory)."
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/arch-audit.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    }
+  }
+}

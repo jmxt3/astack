@@ -1,0 +1,76 @@
+{
+  "name": "compile_pr_dossier",
+  "title": "Compile PR Review Dossier",
+  "description": "Compile a Blast-Radius Risk Tier evidence snapshot, Guided Reading clusters, recent verification checks, and optional PR verifier findings for a git repository.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target git repository directory (defaults to current working directory)."
+      },
+      "baseRef": {
+        "type": "string",
+        "description": "Base git ref to compare against (auto-detected if omitted)."
+      },
+      "headRef": {
+        "type": "string",
+        "description": "Head git ref (defaults to HEAD)."
+      },
+      "artifactDir": {
+        "type": "string",
+        "description": "Optional conversation artifact directory containing receipts and findings.json."
+      },
+      "conversationId": {
+        "type": "string",
+        "description": "Optional conversation identifier for per-chat Auto Mode lookup."
+      },
+      "findingsPath": {
+        "type": "string",
+        "description": "Optional path to pr-verifier findings.json."
+      },
+      "critiquePath": {
+        "type": "string",
+        "description": "Optional path to design-critic critique.json."
+      },
+      "securityFindingsPath": {
+        "type": "string",
+        "description": "Optional path to security-auditor security-findings.json."
+      },
+      "unattended": {
+        "type": "boolean",
+        "description": "Treat the run as an unattended factory run for load-bearing test checks."
+      },
+      "pendingHumanReviews": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "Number of open human-gated PRs for back-pressure assessment."
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "antigravity",
+          "github"
+        ],
+        "description": "Rendered dossier format."
+      },
+      "screenshots": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Optional screenshot paths to embed."
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/pr-dossier.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    }
+  }
+}

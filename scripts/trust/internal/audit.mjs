@@ -1,6 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import { evaluateBoundaryViolations, loadBoundaries } from "./policy.mjs";
+import {
+  evaluateBoundaryViolations,
+  extractImportSpecifiers,
+  fileMatchesZone,
+  loadBoundaries,
+  matchesAnyGlob,
+  matchesPublicEntry,
+  resolveRelativeImportPath,
+} from "./policy.mjs";
 
 const SKIP_DIRS = new Set([
   ".git",
@@ -112,7 +120,7 @@ function isCommentLine(trimmedLine) {
 }
 
 /**
- * Scans a repository for `.agents/boundaries.json` violations, shallow modules, and stale workarounds.
+ * Scans a repository for `.agents/boundaries.json` violations, shallow modules, stale workarounds, and single-pass zone topology.
  */
 export function runArchitectureAudit({ cwd = process.cwd() } = {}) {
   const rootDir = path.resolve(cwd);
@@ -128,12 +136,95 @@ export function runArchitectureAudit({ cwd = process.cwd() } = {}) {
   const shallowModules = [];
   const gardeningHits = [];
 
+  const declaredZoneEntries = boundaries?.zones && typeof boundaries.zones === "object"
+    ? Object.entries(boundaries.zones)
+    : [];
+  const zoneBuckets = new Map(
+    declaredZoneEntries.map(([id, spec]) => [
+      id,
+      { id, label: typeof spec?.label === "string" && spec.label ? spec.label : id, fileCount: 0, files: [] },
+    ]),
+  );
+  const edgeMap = new Map();
+  const importRules = Array.isArray(boundaries?.importRules) ? boundaries.importRules : [];
+
+  const classifyZones = (relPath) => {
+    const matched = [];
+    for (const [zoneId, zoneSpec] of declaredZoneEntries) {
+      if (fileMatchesZone(relPath, zoneSpec)) matched.push(zoneId);
+    }
+    return matched;
+  };
+
+  const findViolatingRule = (fromZone, fromRel, resolvedTarget, toZone) => {
+    for (const rule of importRules) {
+      if (Array.isArray(rule.allowPaths) && matchesAnyGlob(fromRel, rule.allowPaths)) continue;
+      const matchesFrom = rule.from
+        ? fromZone === rule.from || (boundaries.zones?.[rule.from] && fileMatchesZone(fromRel, boundaries.zones[rule.from]))
+        : true;
+      if (!matchesFrom) continue;
+      const forbidden = Array.isArray(rule.forbidImportFrom) ? rule.forbidImportFrom : [];
+      if (!forbidden.includes(toZone)) continue;
+      const targetZone = boundaries.zones?.[toZone];
+      const publicEntries = targetZone?.publicEntry ?? [];
+      if (resolvedTarget && publicEntries.some((entry) => matchesPublicEntry(resolvedTarget, entry))) {
+        continue;
+      }
+      return rule;
+    }
+    return null;
+  };
+
   for (const { full, rel } of files) {
     const content = fs.readFileSync(full, "utf8");
     const isTest = TEST_FILE_REGEX.test(rel);
+    const imports = boundaries ? extractImportSpecifiers(content) : [];
 
     if (boundaries) {
-      for (const hit of evaluateBoundaryViolations({ relPath: rel, content, boundaries })) {
+      const fromZones = classifyZones(rel);
+      for (const zId of fromZones) {
+        const bucket = zoneBuckets.get(zId);
+        bucket.fileCount += 1;
+        if (bucket.files.length < 100) bucket.files.push(rel);
+      }
+
+      if (fromZones.length > 0 && imports.length > 0) {
+        for (const imp of imports) {
+          const resolved = resolveRelativeImportPath(rel, imp.specifier);
+          if (!resolved) continue;
+          const toZones = classifyZones(resolved);
+          for (const fromZone of fromZones) {
+            for (const toZone of toZones) {
+              if (fromZone === toZone) continue;
+              const violatedRule = findViolatingRule(fromZone, rel, resolved, toZone);
+              const key = `${fromZone}->${toZone}::${violatedRule ? violatedRule.id || "violation" : "ok"}`;
+              let edge = edgeMap.get(key);
+              if (!edge) {
+                edge = {
+                  from: fromZone,
+                  to: toZone,
+                  count: 0,
+                  violated: Boolean(violatedRule),
+                  ruleId: violatedRule?.id ?? null,
+                  samples: [],
+                };
+                edgeMap.set(key, edge);
+              }
+              edge.count += 1;
+              if (edge.samples.length < 15) {
+                edge.samples.push({ file: rel, line: imp.line, target: resolved });
+              }
+            }
+          }
+        }
+      }
+
+      for (const hit of evaluateBoundaryViolations({
+        relPath: rel,
+        content,
+        boundaries,
+        preExtractedImports: imports,
+      })) {
         if (hit.kind === "banned") {
           bannedHits.push({ file: rel, detail: hit.detail });
         } else {
@@ -176,6 +267,10 @@ export function runArchitectureAudit({ cwd = process.cwd() } = {}) {
     bannedHits,
     shallowModules,
     gardeningHits,
+    topology: {
+      zones: [...zoneBuckets.values()],
+      edges: [...edgeMap.values()].sort((a, b) => Number(b.violated) - Number(a.violated) || b.count - a.count),
+    },
     summary: {
       filesScanned: files.length,
       boundaryViolations: boundaryViolations.length,

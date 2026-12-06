@@ -5,6 +5,7 @@ import path from "node:path";
 import { sanitizeConversationId } from "./envelope.mjs";
 import { resolveEnrolledWorkspaceScope } from "./policy.mjs";
 import { TRUST_CATEGORIES } from "./risk.mjs";
+import { resolveGitDirs } from "./workspace-scope.mjs";
 
 export const OUTCOME_SCORES = {
   clean: 1,
@@ -372,6 +373,16 @@ export function verifyLedgerChain(rawText) {
         lastHash: expectedPrev,
       };
     }
+    if (typeof parsed.y !== "number" || !Number.isFinite(parsed.y) || parsed.y !== OUTCOME_SCORES[parsed.outcome]) {
+      return {
+        ok: false,
+        chainValid: false,
+        brokenAtLine: lineNum,
+        reason: `Outcome score mismatch at ledger line ${lineNum}`,
+        entries,
+        lastHash: expectedPrev,
+      };
+    }
     if (!HEX40_RE.test(String(parsed.headSha ?? ""))) {
       return {
         ok: false,
@@ -516,6 +527,18 @@ export function appendOutcome({
 
     const serialized = JSON.stringify(entry);
     fs.appendFileSync(existing.ledgerPath, `${serialized}\n`, "utf8");
+    if (resolvedScope.repoRoot || resolvedScope.commonDir || workspaceDir) {
+      writeRepoMetaAtomic(
+        resolvedScope.repoId,
+        {
+          workspaceDir: resolvedScope.repoRoot ?? workspaceDir,
+          repoRoot: resolvedScope.repoRoot ?? null,
+          commonDir: resolvedScope.commonDir ?? null,
+          baseRef: resolvedScope.baseRef ?? null,
+        },
+        { dataDir, now },
+      );
+    }
     return {
       duplicate: false,
       entry,
@@ -833,4 +856,376 @@ export function classifyObservedOutcome({
     };
   }
   return { outcome: "clean", y: 1, reason: "Merged cleanly with no edits, reverts, or regressions" };
+}
+
+const MAX_RECENT_ROOTS = 5;
+
+function isSafePathPresent(targetPath) {
+  if (typeof targetPath !== "string" || !targetPath.trim()) return false;
+  try {
+    const st = fs.lstatSync(targetPath);
+    return !st.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function normalizeRecentRoots(roots = []) {
+  const seen = new Set();
+  const out = [];
+  for (const raw of roots) {
+    if (typeof raw !== "string" || !raw.trim()) continue;
+    const resolved = path.resolve(raw.trim());
+    const key = normalizePathForCompare(resolved);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(resolved);
+    if (out.length >= MAX_RECENT_ROOTS) break;
+  }
+  return out;
+}
+
+/**
+ * Reads `${PLUGIN_DATA}/trust/<repoId>/meta.json` without writing to disk or spawning `git`.
+ */
+export function readRepoMeta(repoId, options = {}) {
+  const storeDir = resolveTrustStoreDir(repoId, options);
+  if (!storeDir) {
+    return { present: false, parseError: null, metaPath: null, meta: null };
+  }
+  const metaPath = path.join(storeDir, "meta.json");
+  try {
+    const lst = fs.lstatSync(metaPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      return { present: false, parseError: "Refusing non-regular meta.json", metaPath, meta: null };
+    }
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      return { present: false, parseError: null, metaPath, meta: null };
+    }
+    return { present: false, parseError: err?.message ?? "Failed to stat meta.json", metaPath, meta: null };
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(metaPath, "utf8"));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { present: false, parseError: "Invalid meta.json object", metaPath, meta: null };
+    }
+    return {
+      present: true,
+      parseError: null,
+      metaPath,
+      meta: {
+        schemaVersion: 1,
+        repoId: typeof parsed.repoId === "string" ? parsed.repoId : repoId,
+        name: typeof parsed.name === "string" && parsed.name ? parsed.name : null,
+        commonDir: typeof parsed.commonDir === "string" && parsed.commonDir ? parsed.commonDir : null,
+        recentRoots: Array.isArray(parsed.recentRoots) ? normalizeRecentRoots(parsed.recentRoots) : [],
+        baseRef: typeof parsed.baseRef === "string" && parsed.baseRef ? parsed.baseRef : null,
+        updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
+      },
+    };
+  } catch (err) {
+    return { present: false, parseError: err?.message ?? "Invalid meta.json", metaPath, meta: null };
+  }
+}
+
+/**
+ * Atomically updates `${PLUGIN_DATA}/trust/<repoId>/meta.json` with worktree-safe `commonDir` and bounded `recentRoots`.
+ */
+export function writeRepoMetaAtomic(repoId, patch = {}, options = {}) {
+  const storeDir = resolveTrustStoreDir(repoId, options);
+  if (!storeDir) {
+    throw new Error("Invalid repoId for repo meta write");
+  }
+  const doWrite = () => {
+    const existing = readRepoMeta(repoId, options).meta;
+    const dirs = patch.workspaceDir ? resolveGitDirs(patch.workspaceDir) : null;
+    const commonDir =
+      patch.commonDir || dirs?.commonDir || existing?.commonDir || null;
+    const repoRoot =
+      patch.repoRoot || dirs?.repoRoot || null;
+    const combinedRoots = [
+      ...(repoRoot ? [repoRoot] : []),
+      ...(Array.isArray(patch.recentRoots) ? patch.recentRoots : []),
+      ...(existing?.recentRoots ?? []),
+    ];
+    const recentRoots = normalizeRecentRoots(
+      combinedRoots.filter((r, idx) => idx === 0 || isSafePathPresent(r)),
+    );
+    const derivedName =
+      patch.name ||
+      existing?.name ||
+      (repoRoot ? path.basename(repoRoot) : null) ||
+      (commonDir
+        ? path.basename(commonDir) === ".git"
+          ? path.basename(path.dirname(commonDir))
+          : path.basename(commonDir)
+        : null) ||
+      repoId;
+    const nextMeta = {
+      schemaVersion: 1,
+      repoId: String(repoId).toLowerCase(),
+      name: derivedName,
+      commonDir: commonDir ? path.resolve(commonDir) : null,
+      recentRoots,
+      baseRef: patch.baseRef ?? existing?.baseRef ?? null,
+      updatedAt: options.now ?? new Date().toISOString(),
+    };
+    fs.mkdirSync(storeDir, { recursive: true });
+    assertPathNotSymlink(storeDir, "trust store directory");
+    assertPathNotSymlink(path.join(storeDir, "meta.json"), "repo meta file");
+    const target = path.join(storeDir, "meta.json");
+    const tmp = path.join(
+      storeDir,
+      `meta.json.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,
+    );
+    fs.writeFileSync(tmp, `${JSON.stringify(nextMeta, null, 2)}\n`, "utf8");
+    renameWithRetrySync(tmp, target);
+    return { meta: nextMeta, metaPath: target };
+  };
+  if (options.alreadyLocked === true) {
+    return doWrite();
+  }
+  return withTrustStoreLock(storeDir, "meta.lock", doWrite);
+}
+
+/**
+ * Verifies the SHA-256 hash chain across `${PLUGIN_DATA}/trust/<repoId>/settings-audit.jsonl`.
+ */
+export function verifySettingsAuditChain(rawText) {
+  const entries = [];
+  let expectedPrev = GENESIS_HASH;
+  let lineNum = 0;
+
+  for (const rawLine of String(rawText ?? "").split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    lineNum += 1;
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return {
+        ok: false,
+        chainValid: false,
+        brokenAtLine: lineNum,
+        reason: `Malformed JSON at settings-audit line ${lineNum}`,
+        entries,
+        lastHash: expectedPrev,
+      };
+    }
+    if (!parsed || typeof parsed !== "object" || parsed.prevHash !== expectedPrev) {
+      return {
+        ok: false,
+        chainValid: false,
+        brokenAtLine: lineNum,
+        reason: `Hash chain mismatch at settings-audit line ${lineNum}`,
+        entries,
+        lastHash: expectedPrev,
+      };
+    }
+    if (typeof parsed.action !== "string" || !parsed.action || typeof parsed.source !== "string" || !parsed.source) {
+      return {
+        ok: false,
+        chainValid: false,
+        brokenAtLine: lineNum,
+        reason: `Missing source/action at settings-audit line ${lineNum}`,
+        entries,
+        lastHash: expectedPrev,
+      };
+    }
+    const lineHash = sha256Hex(JSON.stringify({ ...parsed, hash: undefined }));
+    if (parsed.hash !== undefined && parsed.hash !== lineHash && parsed.hash !== sha256Hex(trimmed)) {
+      return {
+        ok: false,
+        chainValid: false,
+        brokenAtLine: lineNum,
+        reason: `Entry digest mismatch at settings-audit line ${lineNum}`,
+        entries,
+        lastHash: expectedPrev,
+      };
+    }
+    entries.push(parsed);
+    expectedPrev = parsed.hash && typeof parsed.hash === "string" ? parsed.hash : sha256Hex(trimmed);
+  }
+
+  return {
+    ok: true,
+    chainValid: true,
+    brokenAtLine: null,
+    reason: null,
+    entries,
+    lastHash: expectedPrev,
+  };
+}
+
+/**
+ * Reads and verifies optional `${PLUGIN_DATA}/trust/<repoId>/settings-audit.jsonl` without writing to disk.
+ */
+export function readSettingsAudit(repoId, options = {}) {
+  const storeDir = resolveTrustStoreDir(repoId, options);
+  if (!storeDir) {
+    return {
+      ok: false,
+      present: false,
+      chainValid: false,
+      brokenAtLine: null,
+      reason: "Invalid repoId",
+      entries: [],
+      lastHash: GENESIS_HASH,
+      auditPath: null,
+    };
+  }
+  const auditPath = path.join(storeDir, "settings-audit.jsonl");
+  if (!fs.existsSync(auditPath)) {
+    return {
+      ok: true,
+      present: false,
+      chainValid: true,
+      brokenAtLine: null,
+      reason: null,
+      entries: [],
+      lastHash: GENESIS_HASH,
+      auditPath,
+    };
+  }
+  try {
+    const lst = fs.lstatSync(auditPath);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      return {
+        ok: false,
+        present: true,
+        chainValid: false,
+        brokenAtLine: 1,
+        reason: "Refusing symlinked or non-file settings-audit.jsonl",
+        entries: [],
+        lastHash: GENESIS_HASH,
+        auditPath,
+      };
+    }
+    const verified = verifySettingsAuditChain(fs.readFileSync(auditPath, "utf8"));
+    return { ...verified, present: true, auditPath };
+  } catch (err) {
+    return {
+      ok: false,
+      present: true,
+      chainValid: false,
+      brokenAtLine: 1,
+      reason: err?.message ?? "Failed to read settings-audit.jsonl",
+      entries: [],
+      lastHash: GENESIS_HASH,
+      auditPath,
+    };
+  }
+}
+
+/**
+ * Pure read-only discovery of enrolled repositories under `${PLUGIN_DATA}/trust/`.
+ * Performs zero disk writes, skips symlinks and corrupt entries, and never spawns `git`.
+ */
+export function listEnrolledRepos({ dataDir = null } = {}) {
+  const trustRoot = path.join(resolvePluginDataDir({ dataDir }), "trust");
+  let rootStat;
+  try {
+    rootStat = fs.lstatSync(trustRoot);
+  } catch {
+    return [];
+  }
+  if (rootStat.isSymbolicLink() || !rootStat.isDirectory()) {
+    return [];
+  }
+
+  let dirEntries = [];
+  try {
+    dirEntries = fs.readdirSync(trustRoot, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+
+  const repos = [];
+  for (const dirent of dirEntries) {
+    const rawName = dirent.name;
+    if (!SAFE_REPO_ID_RE.test(rawName)) continue;
+    const repoId = rawName.toLowerCase();
+    const repoDir = path.join(trustRoot, rawName);
+    let lst;
+    try {
+      lst = fs.lstatSync(repoDir);
+    } catch {
+      continue;
+    }
+    if (lst.isSymbolicLink() || !lst.isDirectory()) continue;
+
+    const metaRes = readRepoMeta(repoId, { dataDir });
+    const settingsRes = readTrustSettings(repoId, { dataDir });
+    let ledgerRes;
+    try {
+      ledgerRes = readOutcomeLedger(repoId, { dataDir });
+    } catch (err) {
+      ledgerRes = {
+        ok: false,
+        chainValid: false,
+        brokenAtLine: 1,
+        reason: err?.message ?? "Failed to read ledger.jsonl",
+        entries: [],
+      };
+    }
+    const auditRes = readSettingsAudit(repoId, { dataDir });
+
+    const commonDir = metaRes.meta?.commonDir ?? null;
+    const commonDirExists = isSafePathPresent(commonDir);
+    const recentRoots = metaRes.meta?.recentRoots ?? [];
+    let activeRoot = recentRoots.find((r) => isSafePathPresent(r)) ?? null;
+    if (!activeRoot && commonDirExists && path.basename(commonDir) === ".git") {
+      const parentDir = path.dirname(commonDir);
+      if (isSafePathPresent(parentDir)) {
+        activeRoot = parentDir;
+      }
+    }
+
+    const rootMissing = Boolean(commonDir ? !commonDirExists : recentRoots.length > 0 && !activeRoot);
+    const name =
+      metaRes.meta?.name ||
+      (activeRoot ? path.basename(activeRoot) : null) ||
+      (commonDir
+        ? path.basename(commonDir) === ".git"
+          ? path.basename(path.dirname(commonDir))
+          : path.basename(commonDir)
+        : null) ||
+      repoId;
+
+    repos.push({
+      repoId,
+      name,
+      commonDir,
+      commonDirExists,
+      recentRoots,
+      activeRoot,
+      rootMissing,
+      baseRef: metaRes.meta?.baseRef ?? null,
+      updatedAt: metaRes.meta?.updatedAt ?? settingsRes.settings?.updatedAt ?? null,
+      metaPresent: metaRes.present,
+      metaError: metaRes.parseError,
+      settingsPresent: settingsRes.present,
+      settingsParseError: settingsRes.parseError,
+      promotionMode: settingsRes.settings.promotionMode,
+      ceilings: settingsRes.settings.ceilings,
+      confirmedLevels: settingsRes.settings.confirmedLevels,
+      ledgerChainValid: Boolean(ledgerRes.chainValid),
+      ledgerBrokenAtLine: ledgerRes.brokenAtLine ?? null,
+      outcomeCount: ledgerRes.entries.length,
+      settingsAuditPresent: auditRes.present,
+      settingsAuditChainValid: Boolean(auditRes.chainValid),
+      settingsAuditBrokenAtLine: auditRes.brokenAtLine ?? null,
+      chainValid: Boolean(ledgerRes.chainValid && auditRes.chainValid),
+    });
+  }
+
+  repos.sort((a, b) => {
+    const tsA = a.updatedAt ? Date.parse(a.updatedAt) || 0 : 0;
+    const tsB = b.updatedAt ? Date.parse(b.updatedAt) || 0 : 0;
+    if (tsB !== tsA) return tsB - tsA;
+    return a.repoId.localeCompare(b.repoId);
+  });
+  return repos;
 }

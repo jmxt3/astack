@@ -1,0 +1,24 @@
+{
+  "name": "get_control_tower_state",
+  "title": "Get Control Tower State",
+  "description": "App-only read-only snapshot of enrolled repositories, trust matrices, and hash-chain health.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "repoId": {
+        "type": "string"
+      },
+      "conversationId": {
+        "type": "string"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
-import { TOOL_DEFINITIONS, UI_RESOURCES, dispatchToolCall } from "./tools.mjs";
+import { TOOL_DEFINITIONS, UI_RESOURCES, dispatchToolCall, isUiOnlyTool, listToolsForContext } from "./tools.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -28,6 +28,17 @@ function readUiHtml(resource) {
   const uiDir = process.env.ASTACK_MCP_UI_DIR
     ? path.resolve(process.env.ASTACK_MCP_UI_DIR)
     : path.join(__dirname, "ui");
+  const sharedPath = path.join(uiDir, "astack-app.html");
+  if (fs.existsSync(sharedPath)) {
+    const raw = fs.readFileSync(sharedPath, "utf8");
+    const viewId = typeof resource.viewId === "string" && /^[a-z0-9-]+$/i.test(resource.viewId)
+      ? resource.viewId
+      : "pr-dossier";
+    if (raw.includes('content="__ASTACK_VIEW__"')) {
+      return raw.replace('content="__ASTACK_VIEW__"', `content="${viewId}"`);
+    }
+    return raw;
+  }
   const candidate = path.join(uiDir, resource.fileName);
   if (fs.existsSync(candidate)) {
     return fs.readFileSync(candidate, "utf8");
@@ -54,7 +65,16 @@ function handleRequest(msg, context) {
   switch (method) {
     case "initialize": {
       if (isNotification) return;
-      context.uiSupported = Boolean(params?.capabilities?.extensions?.["io.modelcontextprotocol/ui"]);
+      const ext = params?.capabilities?.extensions;
+      context.uiSupported = Boolean(ext && typeof ext === "object" && ext["io.modelcontextprotocol/ui"]);
+      if (!context.capabilitiesLogged) {
+        context.capabilitiesLogged = true;
+        const capKeys = Object.keys(params?.capabilities ?? {}).sort();
+        const extKeys = ext && typeof ext === "object" ? Object.keys(ext).sort() : [];
+        process.stderr.write(
+          `[astack-mcp] negotiated capabilities=[${capKeys.join(",")}] extensions=[${extKeys.join(",")}] uiSupported=${context.uiSupported}\n`,
+        );
+      }
       const clientVersion = typeof params?.protocolVersion === "string" ? params.protocolVersion : "2025-03-26";
       writeJsonRpc({
         jsonrpc: "2.0",
@@ -84,7 +104,7 @@ function handleRequest(msg, context) {
         writeJsonRpc({
           jsonrpc: "2.0",
           id,
-          result: { tools: TOOL_DEFINITIONS },
+          result: { tools: listToolsForContext(context) },
         });
       }
       return;
@@ -93,6 +113,23 @@ function handleRequest(msg, context) {
       const toolName = params?.name;
       if (typeof toolName !== "string" || !toolName) {
         sendError(id, -32602, "Missing required string parameter: name");
+        return;
+      }
+      const toolDef = TOOL_DEFINITIONS.find((t) => t.name === toolName);
+      if (toolDef && !context.uiSupported && isUiOnlyTool(toolDef)) {
+        writeJsonRpc({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            isError: true,
+            content: [
+              {
+                type: "text",
+                text: `Tool "${toolName}" requires MCP Apps UI capability (io.modelcontextprotocol/ui).`,
+              },
+            ],
+          },
+        });
         return;
       }
       const result = dispatchToolCall(toolName, params?.arguments ?? {}, context);
@@ -105,7 +142,7 @@ function handleRequest(msg, context) {
           jsonrpc: "2.0",
           id,
           result: {
-            resources: UI_RESOURCES.map(({ fileName: _file, ...rest }) => rest),
+            resources: UI_RESOURCES.map(({ fileName: _file, viewId: _viewId, ...rest }) => rest),
           },
         });
       }
@@ -215,6 +252,7 @@ function main() {
   const context = {
     dataDir: values["data-dir"] ? path.resolve(values["data-dir"]) : null,
     uiSupported: false,
+    capabilitiesLogged: false,
   };
   startStdioLoop(context);
 }

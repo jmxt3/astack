@@ -460,6 +460,30 @@ export function runWorkspaceDoctor({
     });
   }
 
+  const cloudEnvPath = path.join(status.cwd, ".agents", "environment.json");
+  if (fs.existsSync(cloudEnvPath)) {
+    try {
+      JSON.parse(fs.readFileSync(cloudEnvPath, "utf8"));
+      checks.push({
+        id: "cloud-env",
+        status: "pass",
+        detail: ".agents/environment.json valid for Remote Agents (personal Pro/Ultra).",
+      });
+    } catch (err) {
+      checks.push({
+        id: "cloud-env",
+        status: "warn",
+        detail: `Invalid JSON in .agents/environment.json (${err.message}); re-run /env-setup in a Remote chat.`,
+      });
+    }
+  } else {
+    checks.push({
+      id: "cloud-env",
+      status: "info",
+      detail: "Optional for Remote Agents (personal Pro/Ultra): run /env-setup in a Remote chat and store API keys in Network Secrets.",
+    });
+  }
+
   return {
     ok: checks.every((c) => c.status !== "warn"),
     workspace: status.workspace,

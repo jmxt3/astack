@@ -7,8 +7,11 @@
   },
   "scripts": {
     "build:mcp-ui": "node scripts/mcp/build-ui.mjs",
+    "build:cloud-skill": "node scripts/build-cloud-skill.mjs",
+    "check:mcp-ui": "node scripts/mcp/build-ui.mjs --check",
+    "dev:mcp-ui": "node scripts/mcp/dev-host.mjs",
     "validate": "node scripts/validate-astack.mjs",
-    "test:plugin": "node --test scripts/test/hooks.test.mjs scripts/test/validate.test.mjs scripts/test/upstream-watch.test.mjs",
+    "test:plugin": "node --test scripts/test/hooks.test.mjs scripts/test/validate.test.mjs scripts/test/upstream-watch.test.mjs scripts/test/cloud-probe.test.mjs scripts/test/cloud-skill.test.mjs",
     "test:sidecar": "node --test sidecars/astack_timeline/timeline.test.mjs sidecars/astack_timeline/server.test.mjs",
     "test:trust": "node --test scripts/test/trust-core.test.mjs scripts/test/risk.test.mjs scripts/test/mitigation.test.mjs scripts/test/intent.test.mjs scripts/test/outcomes.test.mjs scripts/test/trust-level.test.mjs scripts/test/prove-test.test.mjs skills/pre-pr/scripts/pr-dossier.test.mjs skills/audit-architecture/scripts/arch-audit.test.mjs",
     "test:helpers": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test skills/astack-mode/scripts/check-plan.test.ts skills/astack-mode/scripts/worktree-audit.test.mjs skills/investigate/scripts/find-polluter.test.mjs skills/show-me-your-work/scripts/log.test.mjs skills/setup-astack/scripts/setup-banner.test.mjs skills/review-pr/scripts/route-pr-review.test.mjs",
@@ -18,7 +21,7 @@
     "test:eval": "node --test scripts/eval/eval.test.mjs",
     "test:mcp": "node --test scripts/test/mcp-server.test.mjs",
     "test:cli": "node --test scripts/test/cli-statusline.test.mjs",
-    "test": "node --run validate && node --run test:plugin && node --run test:sidecar && node --run test:trust && node --run test:helpers && node --run test:watch-pr && node --run test:statechart && node --run test:security-audit && node --run test:eval && node --run test:mcp && node --run test:cli"
+    "test": "node --run validate && node --run check:mcp-ui && node --run test:plugin && node --run test:sidecar && node --run test:trust && node --run test:helpers && node --run test:watch-pr && node --run test:statechart && node --run test:security-audit && node --run test:eval && node --run test:mcp && node --run test:cli"
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "^2.0.4",

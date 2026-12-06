@@ -1,0 +1,26 @@
+{
+  "name": "record_proof_manifest",
+  "title": "Record Proof Manifest",
+  "description": "Validate and atomically write proof-manifest.json into the active session trust directory.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "manifest"
+    ],
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target repository directory (defaults to current working directory)."
+      },
+      "artifactDir": {
+        "type": "string",
+        "description": "Optional artifact directory containing astack-trust/."
+      },
+      "manifest": {
+        "type": "object",
+        "description": "Validated proof-manifest.json object matching proof-manifest-schema."
+      }
+    }
+  }
+}

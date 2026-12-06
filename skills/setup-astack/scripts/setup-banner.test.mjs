@@ -433,3 +433,45 @@ test("scaffoldRepoPolicies --preset factory scaffolds .out-of-scope/README.md an
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("runWorkspaceDoctor cloud-env check emits info when absent (preserving ok: true), pass on valid JSON, and warn on corrupt JSON", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-doctor-cloud-env-"));
+  try {
+    const workspaceDir = path.join(tmp, "ws");
+    const homeDir = path.join(tmp, "home");
+    const pluginRoot = path.join(tmp, "plugin");
+    fs.mkdirSync(workspaceDir, { recursive: true });
+    fs.mkdirSync(homeDir, { recursive: true });
+    writeFile(
+      path.join(workspaceDir, ".agents", "skills", "verify-app", "SKILL.md"),
+      "---\nname: verify-app\ndescription: app\n---\n",
+    );
+    writeFile(
+      path.join(pluginRoot, "hooks.json"),
+      JSON.stringify({
+        "astack-receipt-ledger": { enabled: true, PostToolUse: [] },
+        "astack-trust-gate": { enabled: true, PreToolUse: [] },
+        "astack-evidence-gate": { enabled: true, PreToolUse: [] },
+      }),
+    );
+    scaffoldRepoPolicies({ cwd: workspaceDir });
+
+    const missingEnv = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    const missingCheck = missingEnv.checks.find((c) => c.id === "cloud-env");
+    assert.equal(missingCheck?.status, "info");
+    assert.match(missingCheck?.detail ?? "", /\/env-setup/);
+    assert.equal(missingEnv.ok, true, "missing optional .agents/environment.json must preserve doctor ok === true");
+
+    writeFile(path.join(workspaceDir, ".agents", "environment.json"), JSON.stringify({ schemaVersion: 1 }));
+    const validEnv = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(validEnv.checks.find((c) => c.id === "cloud-env")?.status, "pass");
+    assert.equal(validEnv.ok, true);
+
+    writeFile(path.join(workspaceDir, ".agents", "environment.json"), "{not-json");
+    const corruptEnv = runWorkspaceDoctor({ cwd: workspaceDir, homeDir, pluginRoot });
+    assert.equal(corruptEnv.checks.find((c) => c.id === "cloud-env")?.status, "warn");
+    assert.equal(corruptEnv.ok, false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

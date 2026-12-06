@@ -1,0 +1,41 @@
+{
+  "name": "open_proof_viewer",
+  "title": "AStack Proof Viewer",
+  "description": "Verify SHA-256 integrity and open a portable .astack-proof snapshot in AStack's dossier viewer.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "file": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceUri": {
+            "type": "string"
+          }
+        }
+      },
+      "cwd": {
+        "type": "string"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/proof-viewer.html"
+    },
+    "com.google.antigravity/ui": {
+      "entrypoints": [
+        {
+          "type": "file",
+          "title": "AStack Proof Viewer",
+          "extensions": [
+            ".astack-proof"
+          ]
+        }
+      ]
+    }
+  }
+}

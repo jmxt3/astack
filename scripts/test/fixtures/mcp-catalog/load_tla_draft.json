@@ -1,0 +1,28 @@
+{
+  "name": "load_tla_draft",
+  "title": "Load Keyed TLA+ Studio Draft",
+  "description": "App-only helper retrieving a cached .tla draft matching fileName and loaded source SHA-256.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "fileName",
+      "sourceHash"
+    ],
+    "properties": {
+      "fileName": {
+        "type": "string"
+      },
+      "sourceHash": {
+        "type": "string"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

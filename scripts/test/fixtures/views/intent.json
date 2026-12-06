@@ -1,0 +1,14 @@
+{
+  "ok": true,
+  "targetPath": ".astack-trust/intent.demo.json",
+  "wideScope": false,
+  "intent": {
+    "category": "ui",
+    "predictedRisk": "low",
+    "goal": "Add inline cards for doctor, trust, and intent inside Antigravity chat",
+    "affectedGlobs": ["scripts/mcp/src/views/**", "scripts/mcp/views.mjs", "scripts/mcp/tools.mjs"],
+    "assumptions": ["Views remain strictly SDK-free", "Gate H1 remains enforced before trust mutations"],
+    "edgeCases": ["non_repo scope hides matrix cleanly", "unregistered git repo shows Trust OFF badge"],
+    "rollbackPlan": "git checkout -- scripts/mcp/"
+  }
+}

@@ -4,7 +4,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
 import {
+  buildDossierPayload,
   compilePrDossier,
+  createProofBundle,
   loadRiskPolicy,
   readHeadShaFast,
   recordVerifierReceipt,
@@ -15,6 +17,7 @@ import {
   validateFindingsDocument,
   validatePrBodyContract,
 } from "../../../scripts/trust/index.mjs";
+import { renderStaticHtml } from "../../../scripts/mcp/render-static.mjs";
 
 const REPORT_TARGETS = Object.freeze({
   findings: { fileName: "findings.json", validate: validateFindingsDocument },
@@ -40,14 +43,15 @@ Options:
   --input <path|->              Input JSON file (or '-' for stdin) used with --record-report
   --record-verifier             Append a verifier receipt from --findings before compiling evidence.json
   --screenshots <paths>         Comma-separated screenshot paths to embed in carousel (antigravity mode)
-  --format <mode>               Output format: antigravity (default) or github
+  --format <mode>               Output format: antigravity (default), github, or html
+  --export-proof <path>         Export portable .astack-proof JSON with relative paths and SHA-256 digest
   --proof-manifest <path>       Optional path to proof-manifest.json
   --statechart <path>           Optional path to Mermaid stateDiagram-v2 (.mmd)
   --feature-map <dir>           Optional path to verify-<app>/features directory
   --repo-url <url>              Optional GitHub repository URL override
   --merge-body <path>           Optional existing PR body Markdown file for idempotent updates
   --check-pr-body <path>        Validate a PR body file (or '-' for stdin) and exit 0/1
-  --out <path>                  Output Markdown path for compiled dossier or PR body
+  --out <path>                  Output path for compiled dossier, HTML artifact, or PR body
   --json                        Emit machine-readable JSON output
   -h, --help                    Show this help text and exit 0`;
 
@@ -70,6 +74,7 @@ function main() {
       "record-verifier": { type: "boolean", default: false },
       screenshots: { type: "string" },
       format: { type: "string", default: "antigravity" },
+      "export-proof": { type: "string" },
       "proof-manifest": { type: "string" },
       statechart: { type: "string" },
       "feature-map": { type: "string" },
@@ -197,6 +202,74 @@ function main() {
   }
 
   const conversationId = String(values.conversation ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? "").trim() || null;
+
+  if (values.format === "html" || values["export-proof"] !== undefined) {
+    const isHtml = values.format === "html";
+    const dossierOut = !isHtml && !values["export-proof"] ? values.out ?? null : null;
+    const { markdown, evidencePath, outPath, payload } = buildDossierPayload({
+      cwd,
+      baseRef: values.base,
+      headRef: values.head,
+      artifactDir: values["artifact-dir"] ?? null,
+      findingsPath: values.findings ?? null,
+      critiquePath: values.critique ?? null,
+      securityFindingsPath: values["security-findings"] ?? null,
+      unattended: typeof values.unattended === "boolean" ? values.unattended : undefined,
+      pendingHumanReviews,
+      screenshots,
+      outPath: dossierOut,
+      format: isHtml ? "antigravity" : values.format,
+      proofManifestPath: values["proof-manifest"] ?? null,
+      statechartPath: values.statechart ?? null,
+      featureMapDir: values["feature-map"] ?? null,
+      repoUrl: values["repo-url"] ?? null,
+      mergeBodyPath: values["merge-body"] ?? null,
+      dataDir: values["data-dir"] ?? null,
+      conversationId,
+    });
+
+    let proofInfo = null;
+    if (values["export-proof"] !== undefined) {
+      const targetProofPath = path.resolve(cwd, values["export-proof"]);
+      const bundle = createProofBundle(payload, { workspaceDir: cwd });
+      fs.mkdirSync(path.dirname(targetProofPath), { recursive: true });
+      fs.writeFileSync(targetProofPath, `${JSON.stringify(bundle, null, 2)}\n`, "utf8");
+      proofInfo = {
+        proofPath: targetProofPath,
+        digest: bundle.integrity.digest,
+        headSha: bundle.headSha,
+      };
+    }
+
+    if (isHtml) {
+      const html = renderStaticHtml({
+        viewId: "pr-dossier",
+        payload,
+        markdownFallback: markdown,
+        title: "AStack PR Dossier",
+      });
+      if (values.out) {
+        const htmlOut = path.resolve(cwd, values.out);
+        fs.mkdirSync(path.dirname(htmlOut), { recursive: true });
+        fs.writeFileSync(htmlOut, html, "utf8");
+        if (values.json) {
+          process.stdout.write(`${JSON.stringify({ evidencePath, outPath: htmlOut, ...proofInfo }, null, 2)}\n`);
+        } else {
+          process.stdout.write(`Wrote static PR dossier HTML to ${htmlOut}\n`);
+        }
+      } else {
+        process.stdout.write(html);
+      }
+      return;
+    }
+
+    if (values.json) {
+      process.stdout.write(`${JSON.stringify({ evidencePath, outPath, ...proofInfo }, null, 2)}\n`);
+    } else if (proofInfo) {
+      process.stdout.write(`Exported portable .astack-proof (${proofInfo.digest.slice(0, 12)}) to ${proofInfo.proofPath}\n`);
+    }
+    return;
+  }
 
   const result = compilePrDossier({
     cwd,

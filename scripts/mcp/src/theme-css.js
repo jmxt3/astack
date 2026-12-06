@@ -1,17 +1,3 @@
-import {
-  App,
-  applyDocumentTheme,
-  applyHostStyleVariables,
-} from "@modelcontextprotocol/ext-apps";
-
-export const PASS_THROUGH_SCHEMA = {
-  "~standard": {
-    version: 1,
-    vendor: "astack",
-    validate: (value) => ({ value }),
-  },
-};
-
 export const BASE_THEME_CSS = `
   :root {
     color-scheme: light dark;
@@ -65,7 +51,7 @@ export const BASE_THEME_CSS = `
   .btn { appearance: none; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.12s ease; }
   .btn:hover:not(:disabled) { background: var(--bg-3); border-color: var(--accent); }
   .btn:active:not(:disabled) { transform: scale(0.98); }
-  .btn:focus-visible, .tab:focus-visible, .link-btn:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .btn:focus-visible, .tab:focus-visible, .link-btn:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn.primary { background: color-mix(in srgb, var(--accent) 16%, var(--bg)); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
   .link-btn { appearance: none; border: 0; background: transparent; color: var(--accent); font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; padding: 0; cursor: pointer; text-align: left; word-break: break-all; transition: color 0.12s ease; }
@@ -136,88 +122,15 @@ export const BASE_THEME_CSS = `
   .critic-summary { border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
   .item-title { font-size: 12.5px; font-weight: 500; color: var(--fg); overflow-wrap: anywhere; }
   .item-details { margin-top: 4px; padding: 4px 8px; font-size: 11.5px; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 720px) { .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpi-card { background: var(--bg-2); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .kpi-label { font-size: 11px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+  .kpi-value { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .matrix-table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .matrix-table th, .matrix-table td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
+  .matrix-table thead th { border-top: 0; font-size: 11px; text-transform: uppercase; color: var(--fg-muted); letter-spacing: 0.03em; }
+  .split-pane { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(260px, 1fr); gap: 10px; }
+  @media (max-width: 760px) { .split-pane { grid-template-columns: minmax(0, 1fr); } }
+  .svg-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); padding: 8px; }
 `;
-
-export function domEl(tag, cls = "", text = null) {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== null && text !== undefined) node.textContent = String(text);
-  return node;
-}
-
-export function applyContextTheme(ctx) {
-  if (!ctx) return;
-  if (ctx.theme) applyDocumentTheme(ctx.theme);
-  if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
-}
-
-export function renderStatus(msg) {
-  let el = document.getElementById("status-line");
-  if (!el) {
-    const root = document.getElementById("app");
-    if (!root) return;
-    const shell = root.querySelector(".shell") || root.appendChild(domEl("div", "shell"));
-    el = domEl("div", "status-line");
-    el.id = "status-line";
-    shell.appendChild(el);
-  }
-  el.textContent = msg || "";
-}
-
-export function renderErrorCard(title, message) {
-  const root = document.getElementById("app");
-  if (!root) return;
-  const shell = domEl("div", "shell");
-  const hdr = domEl("div", "hdr");
-  hdr.appendChild(domEl("h2", "title", title));
-  const badges = domEl("div", "badges");
-  badges.appendChild(domEl("span", "pill err", "ERROR"));
-  hdr.appendChild(badges);
-  const card = domEl("div", "card");
-  card.appendChild(domEl("p", "muted", message));
-  shell.append(hdr, card);
-  root.replaceChildren(shell);
-}
-
-export async function openFileInSidePane(app, fileUri, setStatus) {
-  if (!fileUri) return;
-  try {
-    const res = await app.request(
-      { method: "com.google.antigravity/toggle-aux-pane", params: { tabType: "fileView", uri: fileUri } },
-      PASS_THROUGH_SCHEMA,
-    );
-    if (res?.isError && setStatus) {
-      setStatus(`File path copied: ${fileUri}`);
-    }
-  } catch (err) {
-    if (setStatus) {
-      setStatus(err?.code === -32601 ? `Side pane open unsupported by host (${fileUri})` : `Could not open ${fileUri}`);
-    }
-  }
-}
-
-export function bootMcpApp(appName, { onInput, onResult, onCancel, onHostChange } = {}) {
-  const app = new App({ name: appName, version: "0.4.0" }, {}, { autoResize: true });
-
-  app.ontoolinput = (params) => onInput?.(params?.arguments ?? {}, app);
-  app.ontoolresult = (result) => onResult?.(result, app);
-  app.ontoolcancelled = (params) => onCancel?.(params?.reason ?? "Cancelled", app);
-  app.onhostcontextchanged = (ctx) => {
-    applyContextTheme(ctx);
-    onHostChange?.(ctx, app);
-  };
-
-  return {
-    app,
-    connect: async () => {
-      await app.connect();
-      const ctx = app.getHostContext();
-      applyContextTheme(ctx);
-      onHostChange?.(ctx, app);
-      return {
-        capabilities: app.getHostCapabilities(),
-        context: ctx,
-      };
-    },
-  };
-}

@@ -1,29 +1,35 @@
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import {
-  buildEnrichedDossierViewModel,
-  compilePrDossier,
+  buildAuditPayload,
+  buildDossierPayload,
   computeFreshness,
   evaluateIntentScope,
   evaluateRepoTrust,
   formatPipelineRail,
+  listEnrolledRepos,
   loadRiskPolicy,
   readEvidenceSnapshot,
   readHeadShaFast,
+  readIntentCard,
   readMergedReceipts,
   recordIntentCard,
   recordRollbackReceipt,
   recordVerifierReceipt,
   resolveBaseRef,
+  resolvePluginDataDir,
   resolveTrustDir,
+  resolveTrustStoreDir,
   resolveWorkspaceScope,
-  runArchitectureAudit,
   validateCritiqueDocument,
   validateFindingsDocument,
   validateProofManifest,
 } from "../trust/index.mjs";
 import { scaffoldRepoPolicies } from "../../skills/setup-astack/scripts/init-repo-policy.mjs";
 import { runWorkspaceDoctor } from "../../skills/setup-astack/scripts/setup-banner.mjs";
+import { buildUiResourcesFromViews } from "./views.mjs";
 
 const MAX_TEXT_CHARS = 120_000;
 
@@ -32,44 +38,13 @@ function truncateText(text, limit = MAX_TEXT_CHARS) {
   return `${text.slice(0, limit)}\n\n...(truncated at ${limit} characters)`;
 }
 
-function toFileUrl(absPath, line = 1) {
-  const normalized = path.resolve(absPath).replace(/\\/g, "/");
-  const prefix = normalized.startsWith("/") ? "file://" : "file:///";
-  return `${prefix}${normalized}#L${line}`;
-}
-
 const REVIEW_REPORT_TARGETS = Object.freeze({
   findings: { fileName: "findings.json", validate: validateFindingsDocument },
   critique: { fileName: "critique.json", validate: validateCritiqueDocument },
   security: { fileName: "security-findings.json", validate: validateFindingsDocument },
 });
 
-export const UI_RESOURCES = [
-  {
-    uri: "ui://astack/pr-dossier.html",
-    name: "AStack PR Dossier Card",
-    description: "Interactive Blast-Radius Risk Tier, Guided Reading clusters, and PR verifier findings card.",
-    mimeType: "text/html;profile=mcp-app",
-    fileName: "pr-dossier.html",
-    _meta: { ui: { prefersBorder: true } },
-  },
-  {
-    uri: "ui://astack/arch-audit.html",
-    name: "AStack Architecture Audit Card",
-    description: "Interactive boundaries, banned patterns, shallow modules, and gardening audit card.",
-    mimeType: "text/html;profile=mcp-app",
-    fileName: "arch-audit.html",
-    _meta: { ui: { prefersBorder: true } },
-  },
-  {
-    uri: "ui://astack/tla-viewer.html",
-    name: "AStack TLA+ Formal Spec Viewer",
-    description: "Custom TLA+ state, invariant outline, and editor view for .tla specifications.",
-    mimeType: "text/html;profile=mcp-app",
-    fileName: "tla-viewer.html",
-    _meta: { ui: { prefersBorder: false } },
-  },
-];
+export const UI_RESOURCES = buildUiResourcesFromViews();
 
 export const TOOL_DEFINITIONS = [
   {
@@ -133,6 +108,12 @@ export const TOOL_DEFINITIONS = [
         cwd: { type: "string", description: "Target repository directory (defaults to current working directory)." },
       },
     },
+    _meta: {
+      ui: {
+        resourceUri: "ui://astack/doctor.html",
+        visibility: ["model", "app"],
+      },
+    },
   },
   {
     name: "get_trust_status",
@@ -147,6 +128,12 @@ export const TOOL_DEFINITIONS = [
         artifactDir: { type: "string", description: "Optional artifact directory containing astack-trust/." },
         conversationId: { type: "string", description: "Optional conversation identifier for per-chat Auto Mode lookup." },
         playbook: { type: "string", description: "Playbook label shown in the pipeline rail (defaults to feature)." },
+      },
+    },
+    _meta: {
+      ui: {
+        resourceUri: "ui://astack/trust.html",
+        visibility: ["model", "app"],
       },
     },
   },
@@ -186,6 +173,12 @@ export const TOOL_DEFINITIONS = [
         rollbackPlan: { type: "string", description: "Concrete undo command or rollback procedure." },
         predictedRisk: { description: "Predicted risk score in [0, 1] or label (low, medium, high, critical)." },
         category: { type: "string", enum: ["docs", "tests", "ui", "skills", "tooling", "core", "governance"] },
+      },
+    },
+    _meta: {
+      ui: {
+        resourceUri: "ui://astack/intent.html",
+        visibility: ["model", "app"],
       },
     },
   },
@@ -288,6 +281,173 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: "open_proof_viewer",
+    title: "AStack Proof Viewer",
+    description: "Verify SHA-256 integrity and open a portable .astack-proof snapshot in AStack's dossier viewer.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        file: {
+          type: "object",
+          properties: {
+            name: { type: "string" },
+            resourceUri: { type: "string" },
+          },
+        },
+        cwd: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        resourceUri: "ui://astack/proof-viewer.html",
+      },
+      "com.google.antigravity/ui": {
+        entrypoints: [
+          {
+            type: "file",
+            title: "AStack Proof Viewer",
+            extensions: [".astack-proof"],
+          },
+        ],
+      },
+    },
+  },
+  {
+    name: "open_astack_control_tower",
+    title: "AStack Control Tower",
+    description: "Open the full-page AStack Control Tower (read-only) across enrolled repositories.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        repoId: { type: "string", description: "Optional repository ID to focus." },
+        conversationId: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        resourceUri: "ui://astack/control-tower.html",
+        visibility: ["model", "app"],
+      },
+      "com.google.antigravity/ui": {
+        entrypoints: [
+          {
+            type: "global",
+            title: "AStack Control Tower",
+          },
+        ],
+      },
+    },
+  },
+  {
+    name: "get_control_tower_state",
+    title: "Get Control Tower State",
+    description: "App-only read-only snapshot of enrolled repositories, trust matrices, and hash-chain health.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        repoId: { type: "string" },
+        conversationId: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "open_astack_workbench",
+    title: "AStack Workbench",
+    description: "Open or update the AStack side-panel Workbench (Rail, PR Findings, Topology, Doctor & Trust).",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        cwd: { type: "string" },
+        artifactDir: { type: "string" },
+        conversationId: { type: "string" },
+        stage: { type: "string", description: "Active pipeline stage label (e.g. '3. Build & Guard')." },
+      },
+    },
+    _meta: {
+      ui: {
+        resourceUri: "ui://astack/workbench.html",
+        visibility: ["model", "app"],
+      },
+      "com.google.antigravity/ui": {
+        entrypoints: [
+          {
+            type: "aux_pane",
+            title: "AStack Workbench",
+          },
+        ],
+      },
+    },
+  },
+  {
+    name: "get_workbench_state",
+    title: "Get AStack Workbench State",
+    description: "App-only cached aggregator returning dossier, architecture topology, intent, doctor, and trust status.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        cwd: { type: "string" },
+        artifactDir: { type: "string" },
+        conversationId: { type: "string" },
+        stage: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "save_tla_draft",
+    title: "Save Keyed TLA+ Studio Draft",
+    description: "App-only helper storing debounced .tla edits keyed by fileName and SHA-256 of loaded source.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileName", "sourceHash"],
+      properties: {
+        fileName: { type: "string" },
+        sourceHash: { type: "string" },
+        draftContent: { type: ["string", "null"] },
+        clear: { type: "boolean" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "load_tla_draft",
+    title: "Load Keyed TLA+ Studio Draft",
+    description: "App-only helper retrieving a cached .tla draft matching fileName and loaded source SHA-256.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["fileName", "sourceHash"],
+      properties: {
+        fileName: { type: "string" },
+        sourceHash: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
 ];
 
 function resolveToolConversationId(args = {}) {
@@ -297,13 +457,12 @@ function resolveToolConversationId(args = {}) {
 
 function handleCompilePrDossier(args = {}, context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
-  const artifactDir = args.artifactDir || null;
   const conversationId = resolveToolConversationId(args);
-  const result = compilePrDossier({
+  const { markdown, payload } = buildDossierPayload({
     cwd: workspaceDir,
     baseRef: args.baseRef,
     headRef: args.headRef || "HEAD",
-    artifactDir,
+    artifactDir: args.artifactDir || null,
     findingsPath: args.findingsPath || null,
     critiquePath: args.critiquePath || null,
     securityFindingsPath: args.securityFindingsPath || null,
@@ -317,86 +476,19 @@ function handleCompilePrDossier(args = {}, context = {}) {
     dataDir: args.dataDir ?? context.dataDir ?? null,
     conversationId,
   });
-  const findingsDoc = result.findingsDoc ?? null;
-  const {
-    evidence: enrichedEvidence,
-    findingsDoc: enrichedFindingsDoc,
-    critiqueDoc,
-    securityFindingsDoc: enrichedSecurityDoc,
-    viewModel,
-  } = buildEnrichedDossierViewModel({
-    workspaceDir,
-    result,
-    findingsDoc,
-    critiqueDoc: result.critiqueDoc ?? null,
-    securityFindingsDoc: result.securityFindingsDoc ?? null,
-    artifactDir,
-  });
 
   return {
-    content: [{ type: "text", text: truncateText(result.markdown) }],
-    structuredContent: {
-      workspaceDir,
-      evidencePath: result.evidencePath,
-      evidence: enrichedEvidence,
-      findingsDoc: enrichedFindingsDoc,
-      critiqueDoc,
-      securityFindingsDoc: enrichedSecurityDoc,
-      viewModel,
-    },
+    content: [{ type: "text", text: truncateText(markdown) }],
+    structuredContent: payload,
   };
 }
 
 function handleAuditArchitecture(args = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
-  const report = runArchitectureAudit({ cwd: workspaceDir });
-  const summary = report.summary;
-  const lines = [
-    `# Architecture Audit (${report.ok ? "PASS" : "VIOLATIONS FOUND"})`,
-    "",
-    `- Workspace: \`${workspaceDir}\``,
-    `- Boundaries config: ${report.boundariesPresent ? "present" : "absent"}`,
-    `- Files scanned: ${summary.filesScanned}`,
-    `- Boundary violations: ${summary.boundaryViolations}`,
-    `- Banned pattern hits: ${summary.bannedHits}`,
-    `- Shallow module warnings: ${summary.shallowModules}`,
-    `- Gardening hits: ${summary.gardeningHits}`,
-  ];
-  for (const v of report.boundaryViolations.slice(0, 25)) {
-    lines.push(`- [BOUNDARY] ${v.file}: ${v.detail}`);
-  }
-  for (const b of report.bannedHits.slice(0, 25)) {
-    lines.push(`- [BANNED] ${b.file}: ${b.detail}`);
-  }
-  for (const m of report.shallowModules.slice(0, 25)) {
-    lines.push(`- [SHALLOW] ${m.file}: ${m.reason}`);
-  }
-  for (const g of report.gardeningHits.slice(0, 25)) {
-    lines.push(`- [GARDEN:${g.id}] ${g.file}:${g.line} ${g.snippet}`);
-  }
-
+  const { markdown, payload } = buildAuditPayload({ cwd: workspaceDir, includeUris: true });
   return {
-    content: [{ type: "text", text: truncateText(lines.join("\n")) }],
-    structuredContent: {
-      ...report,
-      workspaceDir,
-      boundaryViolations: report.boundaryViolations.slice(0, 100).map((v) => ({
-        ...v,
-        uri: toFileUrl(path.resolve(workspaceDir, v.file), 1),
-      })),
-      bannedHits: report.bannedHits.slice(0, 100).map((b) => ({
-        ...b,
-        uri: toFileUrl(path.resolve(workspaceDir, b.file), 1),
-      })),
-      shallowModules: report.shallowModules.slice(0, 100).map((m) => ({
-        ...m,
-        uri: toFileUrl(path.resolve(workspaceDir, m.file), 1),
-      })),
-      gardeningHits: report.gardeningHits.slice(0, 100).map((g) => ({
-        ...g,
-        uri: toFileUrl(path.resolve(workspaceDir, g.file), g.line || 1),
-      })),
-    },
+    content: [{ type: "text", text: truncateText(markdown) }],
+    structuredContent: payload,
   };
 }
 
@@ -658,6 +750,298 @@ function handleOpenTlaViewer(args = {}) {
   };
 }
 
+function handleOpenProofViewer(args = {}) {
+  const fileInfo = args?.file && typeof args.file === "object" ? args.file : {};
+  const name = typeof fileInfo.name === "string" && fileInfo.name ? fileInfo.name : "snapshot.astack-proof";
+  const resourceUri = typeof fileInfo.resourceUri === "string" ? fileInfo.resourceUri : null;
+  let localHeadSha = null;
+  if (typeof args?.cwd === "string" && args.cwd.trim()) {
+    localHeadSha = readHeadShaFast(path.resolve(args.cwd));
+  }
+  const text = resourceUri
+    ? `Opened AStack Proof Viewer for ${name} (${resourceUri})`
+    : "Opened AStack Proof Viewer.";
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: {
+      file: { name, resourceUri },
+      localHeadSha,
+    },
+  };
+}
+
+const controlTowerEvalCache = new Map();
+
+function statStamp(filePath) {
+  if (!filePath) return "none";
+  try {
+    const st = fs.statSync(filePath);
+    return `${st.mtimeMs}:${st.size}`;
+  } catch {
+    return "missing";
+  }
+}
+
+function handleGetControlTowerState(args = {}, context = {}) {
+  const t0 = performance.now();
+  const dataDir = args.dataDir ?? context.dataDir ?? null;
+  const conversationId = resolveToolConversationId(args);
+  const resolvedDataDir = resolvePluginDataDir({ dataDir });
+  const rawRepos = listEnrolledRepos({ dataDir });
+  let allWarm = rawRepos.length > 0;
+
+  const repos = rawRepos.map((repo) => {
+    const storeDir = resolveTrustStoreDir(repo.repoId, { dataDir });
+    const policyPath = repo.activeRoot ? path.join(repo.activeRoot, ".agents", "risk-policy.json") : null;
+    const cacheKey = `${resolvedDataDir}::${repo.repoId}::${conversationId || "default"}::${statStamp(path.join(storeDir || "", "settings.json"))}::${statStamp(path.join(storeDir || "", "ledger.jsonl"))}::${statStamp(path.join(storeDir || "", "settings-audit.jsonl"))}::${statStamp(policyPath)}`;
+    let evaluation = controlTowerEvalCache.get(cacheKey);
+    if (!evaluation) {
+      allWarm = false;
+      const { policy } = repo.activeRoot
+        ? loadRiskPolicy(repo.activeRoot, { baseRef: repo.baseRef || "main" })
+        : { policy: undefined };
+      evaluation = evaluateRepoTrust({
+        repoId: repo.repoId,
+        conversationId,
+        policy,
+        dataDir,
+      });
+      if (controlTowerEvalCache.size > 64) {
+        const firstKey = controlTowerEvalCache.keys().next().value;
+        controlTowerEvalCache.delete(firstKey);
+      }
+      controlTowerEvalCache.set(cacheKey, evaluation);
+    }
+    return {
+      ...repo,
+      evaluation,
+    };
+  });
+
+  const selectedRepoId =
+    typeof args.repoId === "string" && repos.some((r) => r.repoId === args.repoId)
+      ? args.repoId
+      : repos[0]?.repoId || null;
+  const latencyMs = Number((performance.now() - t0).toFixed(2));
+  process.stderr.write(
+    `[astack-mcp] get_control_tower_state cache=${allWarm ? "warm" : "cold"} latencyMs=${latencyMs} repos=${repos.length}\n`,
+  );
+
+  const summaryText = repos.length
+    ? `Control Tower: ${repos.length} enrolled repo(s), chains=${repos.filter((r) => r.chainValid).length}/${repos.length} valid (${latencyMs} ms).`
+    : `Control Tower: 0 enrolled repositories found under ${resolvedDataDir}.`;
+
+  return {
+    content: [{ type: "text", text: summaryText }],
+    structuredContent: {
+      selectedRepoId,
+      latencyMs,
+      cacheHit: allWarm,
+      repos,
+    },
+  };
+}
+
+const workbenchCache = new Map();
+
+function getDirtyHash(workspaceDir) {
+  try {
+    const out = execFileSync("git", ["status", "--porcelain"], {
+      cwd: workspaceDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    return crypto.createHash("sha256").update(out, "utf8").digest("hex").slice(0, 16);
+  } catch {
+    return "no-git";
+  }
+}
+
+function collectTrustDirStamps(trustDir) {
+  if (!trustDir || !fs.existsSync(trustDir)) return "no-trust-dir";
+  const parts = [];
+  for (const fixed of ["findings.json", "critique.json", "security-findings.json", "proof-manifest.json"]) {
+    parts.push(`${fixed}:${statStamp(path.join(trustDir, fixed))}`);
+  }
+  try {
+    const entries = fs.readdirSync(trustDir).filter((n) => /^(?:intent\..*\.json|receipts\..*\.jsonl)$/i.test(n)).sort();
+    for (const name of entries) {
+      parts.push(`${name}:${statStamp(path.join(trustDir, name))}`);
+    }
+  } catch {
+    parts.push("err-readdir");
+  }
+  return parts.join("|");
+}
+
+function handleGetWorkbenchState(args = {}, context = {}) {
+  const t0 = performance.now();
+  const workspaceDir = path.resolve(args.cwd || process.cwd());
+  const artifactDir = args.artifactDir || null;
+  const conversationId = resolveToolConversationId(args);
+  const dataDir = args.dataDir ?? context.dataDir ?? null;
+  const stage = typeof args.stage === "string" && args.stage.trim() ? args.stage.trim() : null;
+
+  const scope = resolveWorkspaceScope(workspaceDir);
+  const repoRoot = scope.repoRoot || workspaceDir;
+  const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
+  const storeDir = scope.repoId ? resolveTrustStoreDir(scope.repoId, { dataDir }) : null;
+  const headSha = readHeadShaFast(workspaceDir) || "no-head";
+  const dirtyHash = getDirtyHash(workspaceDir);
+  const trustStamps = collectTrustDirStamps(trustDir);
+  const storeStamps = storeDir
+    ? ["settings.json", "ledger.jsonl", "settings-audit.jsonl"].map((f) => `${f}:${statStamp(path.join(storeDir, f))}`).join("|")
+    : "no-store";
+  const cacheKey = `${repoRoot}::${headSha}::${dirtyHash}::${trustStamps}::${storeStamps}::${conversationId || "default"}`;
+
+  let cached = workbenchCache.get(cacheKey);
+  const cacheHit = Boolean(cached);
+  if (!cached) {
+    const isGitRepo = scope.kind !== "non_repo";
+    const dossier = isGitRepo
+      ? buildDossierPayload({ cwd: workspaceDir, artifactDir, dataDir, conversationId, writeEvidence: false }).payload
+      : { evidence: null, viewModel: null };
+    const audit = buildAuditPayload({ cwd: workspaceDir, includeUris: true }).payload;
+    const doctor = runWorkspaceDoctor({ cwd: workspaceDir });
+    const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId, dataDir }, context).structuredContent;
+    const intent = trustDir ? readIntentCard(trustDir, conversationId || "default") : null;
+    cached = {
+      workspaceDir,
+      artifactDir,
+      dossier,
+      audit,
+      doctor,
+      trustStatus,
+      intent: intent ? { intent } : {},
+    };
+    if (workbenchCache.size > 16) {
+      const oldest = workbenchCache.keys().next().value;
+      workbenchCache.delete(oldest);
+    }
+    workbenchCache.set(cacheKey, cached);
+  }
+
+  const latencyMs = Number((performance.now() - t0).toFixed(2));
+  process.stderr.write(
+    `[astack-mcp] get_workbench_state cache=${cacheHit ? "warm" : "cold"} latencyMs=${latencyMs} stage=${stage || "none"}\n`,
+  );
+
+  return {
+    content: [
+      {
+        type: "text",
+        text: `AStack Workbench (${cacheHit ? "warm" : "cold"} ${latencyMs} ms)${stage ? ` · Stage: ${stage}` : ""}`,
+      },
+    ],
+    structuredContent: {
+      ...cached,
+      stage,
+      cacheHit,
+      latencyMs,
+    },
+  };
+}
+
+function resolveTlaDraftPath(args = {}, context = {}) {
+  const rawName = typeof args.fileName === "string" ? args.fileName.trim() : "";
+  if (!rawName || /[\\/\0]/.test(rawName) || rawName.includes("..") || rawName === ".") {
+    throw new Error("Invalid fileName for TLA+ draft (basename only; separators and traversal forbidden)");
+  }
+  const sourceHash = typeof args.sourceHash === "string" ? args.sourceHash.trim().toLowerCase() : "";
+  if (!/^[0-9a-f]{64}$/.test(sourceHash)) {
+    throw new Error("Invalid sourceHash for TLA+ draft (expected 64-hex SHA-256 digest)");
+  }
+  const dataDir = args.dataDir ?? context.dataDir ?? null;
+  const baseDir = resolvePluginDataDir({ dataDir });
+  const draftsDir = path.join(baseDir, "tla-drafts");
+  const safeName = rawName.replace(/[^A-Za-z0-9._-]/g, "_");
+  return {
+    fileName: rawName,
+    sourceHash,
+    draftsDir,
+    draftPath: path.join(draftsDir, `${safeName}.${sourceHash}.json`),
+  };
+}
+
+function handleSaveTlaDraft(args = {}, context = {}) {
+  const { fileName, sourceHash, draftsDir, draftPath } = resolveTlaDraftPath(args, context);
+  if (args.clear === true || args.draftContent === null || args.draftContent === undefined) {
+    if (fs.existsSync(draftPath)) {
+      fs.unlinkSync(draftPath);
+    }
+    return {
+      content: [{ type: "text", text: `Cleared TLA+ draft for ${fileName} (${sourceHash.slice(0, 8)})` }],
+      structuredContent: { ok: true, cleared: true, fileName, sourceHash },
+    };
+  }
+  if (typeof args.draftContent !== "string") {
+    throw new Error("draftContent must be a string or null");
+  }
+  fs.mkdirSync(draftsDir, { recursive: true });
+  const record = {
+    schemaVersion: 1,
+    fileName,
+    sourceHash,
+    draftContent: args.draftContent,
+    updatedAt: new Date().toISOString(),
+  };
+  const tmpPath = `${draftPath}.tmp.${process.pid}.${Date.now()}`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(record, null, 2)}\n`, "utf8");
+  fs.renameSync(tmpPath, draftPath);
+  return {
+    content: [{ type: "text", text: `Saved TLA+ draft for ${fileName} (${sourceHash.slice(0, 8)})` }],
+    structuredContent: { ok: true, fileName, sourceHash, draftPath },
+  };
+}
+
+function handleLoadTlaDraft(args = {}, context = {}) {
+  const { fileName, sourceHash, draftPath } = resolveTlaDraftPath(args, context);
+  if (!fs.existsSync(draftPath)) {
+    return {
+      content: [{ type: "text", text: `No draft for ${fileName} (${sourceHash.slice(0, 8)})` }],
+      structuredContent: { found: false, fileName, sourceHash },
+    };
+  }
+  const parsed = JSON.parse(fs.readFileSync(draftPath, "utf8"));
+  return {
+    content: [{ type: "text", text: `Loaded TLA+ draft for ${fileName} (${sourceHash.slice(0, 8)})` }],
+    structuredContent: {
+      found: true,
+      fileName,
+      sourceHash,
+      draftContent: parsed.draftContent,
+      updatedAt: parsed.updatedAt ?? null,
+    },
+  };
+}
+
+/**
+ * Returns true if a tool is restricted to MCP App UI clients (`visibility: ["app"]` without `"model"`, or `type: "file"` entrypoint).
+ */
+export function isUiOnlyTool(def) {
+  const visibility = def?._meta?.ui?.visibility;
+  if (Array.isArray(visibility) && visibility.includes("app") && !visibility.includes("model")) {
+    return true;
+  }
+  const entrypoints = [
+    ...(Array.isArray(def?._meta?.["com.google.antigravity/ui"]?.entrypoints)
+      ? def._meta["com.google.antigravity/ui"].entrypoints
+      : []),
+    ...(Array.isArray(def?._meta?.ui?.entrypoints) ? def._meta.ui.entrypoints : []),
+  ];
+  return entrypoints.some((ep) => ep?.type === "file");
+}
+
+/**
+ * Returns tool definitions visible to the current MCP client context (`uiSupported` fail-closed).
+ */
+export function listToolsForContext(context = {}) {
+  if (context?.uiSupported === true) {
+    return TOOL_DEFINITIONS;
+  }
+  return TOOL_DEFINITIONS.filter((def) => !isUiOnlyTool(def));
+}
+
 /**
  * Dispatches an MCP `tools/call` invocation to AStack's pure-ESM domain facade.
  */
@@ -681,6 +1065,18 @@ export function dispatchToolCall(name, args = {}, context = {}) {
         return handleDeclareIntent(args);
       case "open_tla_viewer":
         return handleOpenTlaViewer(args);
+      case "open_proof_viewer":
+        return handleOpenProofViewer(args);
+      case "open_astack_control_tower":
+      case "get_control_tower_state":
+        return handleGetControlTowerState(args, context);
+      case "open_astack_workbench":
+      case "get_workbench_state":
+        return handleGetWorkbenchState(args, context);
+      case "save_tla_draft":
+        return handleSaveTlaDraft(args, context);
+      case "load_tla_draft":
+        return handleLoadTlaDraft(args, context);
       case "scaffold_repo_policies": {
         const res = scaffoldRepoPolicies({
           cwd: args.cwd || process.cwd(),

@@ -1,0 +1,30 @@
+{
+  "name": "scaffold_repo_policies",
+  "title": "Scaffold Repo Trust Policies",
+  "description": "App-only helper to idempotently scaffold .agents/risk-policy.json, boundaries.json, REVIEW.md, and GLOSSARY.md.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string"
+      },
+      "dryRun": {
+        "type": "boolean"
+      },
+      "targets": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "file": {
+    "name": "WorkflowGate.tla",
+    "resourceUri": "dev-host://WorkflowGate.tla"
+  },
+  "resourceText": "---- MODULE WorkflowGate ----\nEXTENDS Naturals, Sequences\nVARIABLES stage, approved, receiptCount\n\nInit == stage = \"plan\" /\\ approved = FALSE /\\ receiptCount = 0\n\nApprove == stage = \"plan\" /\\ approved' = TRUE /\\ stage' = \"build\" /\\ UNCHANGED receiptCount\nRecordReceipt == stage = \"build\" /\\ receiptCount' = receiptCount + 1 /\\ UNCHANGED <<stage, approved>>\nShip == stage = \"build\" /\\ approved /\\ receiptCount >= 1 /\\ stage' = \"done\" /\\ UNCHANGED <<approved, receiptCount>>\n\nNext == Approve \\/ RecordReceipt \\/ Ship\n\nTypeInvariant == approved \\in BOOLEAN /\\ receiptCount \\in Nat\n====\n"
+}

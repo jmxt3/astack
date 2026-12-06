@@ -1,0 +1,41 @@
+{
+  "name": "open_astack_workbench",
+  "title": "AStack Workbench",
+  "description": "Open or update the AStack side-panel Workbench (Rail, PR Findings, Topology, Doctor & Trust).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string"
+      },
+      "artifactDir": {
+        "type": "string"
+      },
+      "conversationId": {
+        "type": "string"
+      },
+      "stage": {
+        "type": "string",
+        "description": "Active pipeline stage label (e.g. '3. Build & Guard')."
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/workbench.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    },
+    "com.google.antigravity/ui": {
+      "entrypoints": [
+        {
+          "type": "aux_pane",
+          "title": "AStack Workbench"
+        }
+      ]
+    }
+  }
+}

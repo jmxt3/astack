@@ -1,0 +1,38 @@
+{
+  "name": "open_tla_viewer",
+  "title": "AStack TLA+ Viewer",
+  "description": "Open a .tla formal specification in AStack's interactive TLA+ outline and editor view.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "file": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "resourceUri": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/tla-viewer.html"
+    },
+    "com.google.antigravity/ui": {
+      "entrypoints": [
+        {
+          "type": "file",
+          "title": "AStack TLA+ Viewer",
+          "extensions": [
+            ".tla"
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,2299 @@
+{
+  "workspaceDir": ".",
+  "evidencePath": null,
+  "evidence": {
+    "schemaVersion": 1,
+    "generatedAt": "2026-12-06T15:11:15.464Z",
+    "baseRef": "origin/main",
+    "baseSha": "0a706a6efd1254b1995e8f04b5b248ecae2021ae",
+    "headSha": "ba31a4adc8b9eaf45f48d59246cb41b36fc863e9",
+    "patchId": "1867636925d72b3be3ad4b9acae5529fcfaf7314",
+    "freshness": "missing_receipts",
+    "riskTier": 3,
+    "riskLabel": "critical",
+    "matchedRiskRules": [
+      {
+        "tier": 3,
+        "glob": ".agents/**",
+        "files": [
+          ".agents/skills/verify-astack/SKILL.md",
+          ".agents/skills/verify-astack/features/README.md",
+          ".agents/skills/verify-astack/features/lifecycle-hooks.md",
+          ".agents/skills/verify-astack/features/native-routing.md",
+          ".agents/skills/verify-astack/features/plugin-validation.md",
+          ".agents/skills/verify-astack/features/setup-onboarding.md",
+          ".agents/skills/verify-astack/features/upstream-watch.md",
+          ".agents/skills/verify-astack/features/watch-pr-and-statechart.md",
+          ".agents/skills/verify-astack/features/workflow-clis.md",
+          ".agents/skills/verify-trust-boundary-formal/SKILL.md",
+          ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts"
+        ]
+      },
+      {
+        "tier": 3,
+        "glob": ".github/workflows/**",
+        "files": [
+          ".github/workflows/ci.yml"
+        ]
+      },
+      {
+        "tier": 3,
+        "glob": "scripts/trust/**",
+        "files": [
+          "scripts/trust/index.mjs",
+          "scripts/trust/internal/outcomes.mjs",
+          "scripts/trust/internal/trust-level.mjs",
+          "scripts/trust/internal/payloads.mjs"
+        ]
+      },
+      {
+        "tier": 2,
+        "glob": "package.json",
+        "files": [
+          "package.json"
+        ]
+      },
+      {
+        "tier": 2,
+        "glob": "scripts/**",
+        "files": [
+          "scripts/mcp/build-ui.mjs",
+          "scripts/mcp/server.mjs",
+          "scripts/mcp/src/arch-audit.js",
+          "scripts/mcp/src/pr-dossier.js",
+          "scripts/mcp/src/theme.js",
+          "scripts/mcp/src/tla-viewer.js",
+          "scripts/mcp/tools.mjs",
+          "scripts/mcp/ui/arch-audit.html",
+          "scripts/mcp/ui/pr-dossier.html",
+          "scripts/mcp/ui/tla-viewer.html",
+          "scripts/test/mcp-server.test.mjs",
+          "scripts/test/outcomes.test.mjs",
+          "scripts/mcp/dev-host.html",
+          "scripts/mcp/dev-host.mjs",
+          "scripts/mcp/render-static.mjs",
+          "scripts/mcp/src/dom.js",
+          "scripts/mcp/src/shell-mcp.js",
+          "scripts/mcp/src/shell-static.js",
+          "scripts/mcp/src/theme-css.js",
+          "scripts/mcp/src/views/arch-audit.js",
+          "scripts/mcp/src/views/pr-dossier.js",
+          "scripts/mcp/src/views/proof-viewer.js",
+          "scripts/mcp/src/views/tla-viewer.js",
+          "scripts/mcp/ui/astack-app.html",
+          "scripts/mcp/ui/static-arch-audit.html",
+          "scripts/mcp/ui/static-pr-dossier.html",
+          "scripts/mcp/views.mjs",
+          "scripts/test/fixtures/mcp-catalog/_resources.json",
+          "scripts/test/fixtures/mcp-catalog/audit_architecture.json",
+          "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json",
+          "scripts/test/fixtures/mcp-catalog/declare_intent.json",
+          "scripts/test/fixtures/mcp-catalog/doctor_workspace.json",
+          "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json",
+          "scripts/test/fixtures/mcp-catalog/get_trust_status.json",
+          "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json",
+          "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json",
+          "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json",
+          "scripts/test/fixtures/mcp-catalog/record_review_report.json",
+          "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json",
+          "scripts/test/fixtures/views/tla-viewer.json"
+        ]
+      },
+      {
+        "tier": 1,
+        "glob": "skills/**",
+        "files": [
+          "skills/audit-architecture/scripts/arch-audit.mjs",
+          "skills/audit-architecture/scripts/arch-audit.test.mjs",
+          "skills/pre-pr/scripts/pr-dossier.mjs",
+          "skills/pre-pr/scripts/pr-dossier.test.mjs"
+        ]
+      },
+      {
+        "tier": 0,
+        "glob": "**/*.md",
+        "files": [
+          "README.md",
+          "docs/adr/0001-one-renderer-many-hosts.md",
+          "docs/ideas/astack-v0.5-roadmap.md"
+        ]
+      }
+    ],
+    "riskAssessment": {
+      "action": "open_pr",
+      "category": "governance",
+      "tier": 3,
+      "signals": [
+        {
+          "id": "touches_governance",
+          "severity": 3,
+          "weight": 0.55,
+          "evidence": ".agents/skills/verify-astack/SKILL.md, .agents/skills/verify-astack/features/README.md, .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/native-routing.md"
+        },
+        {
+          "id": "public_surface_changed",
+          "severity": 2,
+          "weight": 0.3,
+          "evidence": "scripts/mcp/tools.mjs, scripts/trust/index.mjs"
+        },
+        {
+          "id": "dependency_changed",
+          "severity": 2,
+          "weight": 0.25,
+          "evidence": "package.json"
+        },
+        {
+          "id": "large_diff",
+          "severity": 2,
+          "weight": 0.22,
+          "evidence": "2780 changed lines exceeds threshold 400"
+        },
+        {
+          "id": "new_path",
+          "severity": 1,
+          "weight": 0.12,
+          "evidence": ".agents/skills/verify-trust-boundary-formal/SKILL.md, .agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts, docs/adr/0001-one-renderer-many-hosts.md, docs/ideas/astack-v0.5-roadmap.md"
+        },
+        {
+          "id": "wide_declared_scope",
+          "severity": 1,
+          "weight": 0.2,
+          "evidence": "intent globs span 13 non-doc/test globs across 2 code categories"
+        },
+        {
+          "id": "scope_drift",
+          "severity": 3,
+          "weight": 0.55,
+          "evidence": "outside intent scope: .agents/skills/verify-astack/SKILL.md, .agents/skills/verify-astack/features/README.md, .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/native-routing.md"
+        }
+      ],
+      "inherentScore": 0.9416,
+      "score": 0.9416,
+      "inherent": "critical",
+      "requiredMitigations": [
+        "targeted_tests",
+        "human_governance_review",
+        "blast_radius_proof",
+        "amended_intent"
+      ],
+      "satisfied": [],
+      "residual": "blocked",
+      "rollback": {
+        "kind": "revert",
+        "plan": "git reset --hard 3d1fd0bdbca7847fd033643ec06a27b2c3c6671a"
+      },
+      "summary": "Blocked risk (R 0.94) because of touches_governance, public_surface_changed, dependency_changed. Undo: git reset --hard 3d1fd0bdbca7847fd033643ec06a27b2c3c6671a.",
+      "unattended": false,
+      "predictedAt": "2026-12-06T15:11:15.418Z",
+      "headSha": "ba31a4adc8b9eaf45f48d59246cb41b36fc863e9",
+      "missingMitigations": [
+        "targeted_tests",
+        "human_governance_review",
+        "blast_radius_proof",
+        "amended_intent"
+      ]
+    },
+    "intent": {
+      "goal": "Adapt vetted workflow patterns from mattpocock/skills and obra/superpowers into AStack skills, playbooks, agents, upstream-watch, and validate-astack without adding skills or leaking upstream names",
+      "affectedGlobs": [
+        "CREDITS.md",
+        "package.json",
+        "scripts/catalog.json",
+        "scripts/catalog.mjs",
+        "scripts/upstream-watch.json",
+        "scripts/upstream-watch.mjs",
+        "scripts/validate-astack.mjs",
+        "scripts/test/upstream-watch.test.mjs",
+        "scripts/test/validate.test.mjs",
+        "agents/astack-agent.md",
+        "agents/pr-verifier.md",
+        "agents/design-critic.md",
+        "skills/**/SKILL.md",
+        "skills/**/playbooks/*.md",
+        "skills/**/references/*.md",
+        "skills/investigate/scripts/find-polluter.mjs",
+        "skills/investigate/scripts/find-polluter.test.mjs"
+      ],
+      "rollbackPlan": "git reset --hard 3d1fd0bdbca7847fd033643ec06a27b2c3c6671a",
+      "predictedRisk": "medium",
+      "inScope": false,
+      "driftedFiles": [
+        ".agents/skills/verify-astack/SKILL.md",
+        ".agents/skills/verify-astack/features/README.md",
+        ".agents/skills/verify-astack/features/lifecycle-hooks.md",
+        ".agents/skills/verify-astack/features/native-routing.md",
+        ".agents/skills/verify-astack/features/plugin-validation.md",
+        ".agents/skills/verify-astack/features/setup-onboarding.md",
+        ".agents/skills/verify-astack/features/upstream-watch.md",
+        ".agents/skills/verify-astack/features/watch-pr-and-statechart.md",
+        ".agents/skills/verify-astack/features/workflow-clis.md",
+        ".github/workflows/ci.yml",
+        "README.md",
+        "scripts/mcp/build-ui.mjs",
+        "scripts/mcp/server.mjs",
+        "scripts/mcp/src/arch-audit.js",
+        "scripts/mcp/src/pr-dossier.js",
+        "scripts/mcp/src/theme.js",
+        "scripts/mcp/src/tla-viewer.js",
+        "scripts/mcp/tools.mjs",
+        "scripts/mcp/ui/arch-audit.html",
+        "scripts/mcp/ui/pr-dossier.html",
+        "scripts/mcp/ui/tla-viewer.html",
+        "scripts/test/mcp-server.test.mjs",
+        "scripts/test/outcomes.test.mjs",
+        "scripts/trust/index.mjs",
+        "scripts/trust/internal/outcomes.mjs",
+        "scripts/trust/internal/trust-level.mjs",
+        "skills/audit-architecture/scripts/arch-audit.mjs",
+        "skills/audit-architecture/scripts/arch-audit.test.mjs",
+        "skills/pre-pr/scripts/pr-dossier.mjs",
+        "skills/pre-pr/scripts/pr-dossier.test.mjs",
+        ".agents/skills/verify-trust-boundary-formal/SKILL.md",
+        ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts",
+        "docs/adr/0001-one-renderer-many-hosts.md",
+        "docs/ideas/astack-v0.5-roadmap.md",
+        "scripts/mcp/dev-host.html",
+        "scripts/mcp/dev-host.mjs",
+        "scripts/mcp/render-static.mjs",
+        "scripts/mcp/src/dom.js",
+        "scripts/mcp/src/shell-mcp.js",
+        "scripts/mcp/src/shell-static.js",
+        "scripts/mcp/src/theme-css.js",
+        "scripts/mcp/src/views/arch-audit.js",
+        "scripts/mcp/src/views/pr-dossier.js",
+        "scripts/mcp/src/views/proof-viewer.js",
+        "scripts/mcp/src/views/tla-viewer.js",
+        "scripts/mcp/ui/astack-app.html",
+        "scripts/mcp/ui/static-arch-audit.html",
+        "scripts/mcp/ui/static-pr-dossier.html",
+        "scripts/mcp/views.mjs",
+        "scripts/test/fixtures/mcp-catalog/_resources.json",
+        "scripts/test/fixtures/mcp-catalog/audit_architecture.json",
+        "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json",
+        "scripts/test/fixtures/mcp-catalog/declare_intent.json",
+        "scripts/test/fixtures/mcp-catalog/doctor_workspace.json",
+        "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json",
+        "scripts/test/fixtures/mcp-catalog/get_trust_status.json",
+        "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json",
+        "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json",
+        "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json",
+        "scripts/test/fixtures/mcp-catalog/record_review_report.json",
+        "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json",
+        "scripts/test/fixtures/views/tla-viewer.json",
+        "scripts/trust/internal/payloads.mjs"
+      ]
+    },
+    "trustContext": {
+      "enrolled": true,
+      "scopeKind": "enrolled_repo",
+      "category": "governance",
+      "categoryLabel": "Policy, Hooks & REVIEW.md",
+      "level": 0,
+      "earnedLevel": 0,
+      "ceiling": 2,
+      "maxCeiling": 2,
+      "score": 0,
+      "brier": 0,
+      "clean": 0,
+      "edited": 0,
+      "reverted": 0,
+      "merges": 0,
+      "totalOutcomes": 0,
+      "beastOn": false,
+      "promotionMode": "auto",
+      "frozen": false,
+      "requiredMergeLevel": null,
+      "minMergesForL3": 12,
+      "minScoreForL3": 0.85,
+      "mergesRemainingForL3": null
+    },
+    "autoMerge": {
+      "eligible": false,
+      "mode": "human_review",
+      "label": "No (Human review required: governance changes are capped at L2 forever and never auto-merge)",
+      "reason": "governance changes are capped at L2 forever and never auto-merge"
+    },
+    "autoMergeEligible": false,
+    "reviewRound": 0,
+    "maxReviewRounds": 3,
+    "roundState": "open",
+    "passedChecks": [
+      {
+        "ts": "2026-11-25T00:43:32.128Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- sidecars/astack_timeline CREDITS.md && rm -f sidecars/astack_timeline/living-rail.js",
+        "headSha": "f12a33ee718806accd0cc2400695530ea5c2d15f"
+      },
+      {
+        "ts": "2026-11-25T02:34:33.549Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- .agents/skills/verify-astack && Remove-Item -Recurse -Force .agents/skills/verify-risk-mitigation-formal",
+        "headSha": "3a53ea59a7ee20ffdc12f6c69fba269933586858"
+      },
+      {
+        "ts": "2026-11-27T00:47:38.677Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git revert <sha>",
+        "headSha": "a6199ce57fb9c7e3975ce321cd1089c7725b1931"
+      },
+      {
+        "ts": "2026-11-27T02:36:09.790Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git reset --hard HEAD && git clean -fd",
+        "headSha": "a6199ce57fb9c7e3975ce321cd1089c7725b1931"
+      },
+      {
+        "ts": "2026-11-27T17:43:27.835Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- sidecars/astack_timeline/timeline-engine.mjs sidecars/astack_timeline/app.js sidecars/astack_timeline/styles.css sidecars/astack_timeline/timeline.test.mjs sidecars/",
+        "headSha": "d95354253fed961c3b503df07796a3e8774fd430"
+      },
+      {
+        "ts": "2026-11-27T18:34:03.073Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- sidecars/astack_timeline/",
+        "headSha": "d95354253fed961c3b503df07796a3e8774fd430"
+      },
+      {
+        "ts": "2026-11-28T02:12:58.700Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- sidecars/astack_timeline/command-catalog.json sidecars/astack_timeline/app.js sidecars/astack_timeline/styles.css sidecars/astack_timeline/server.test.mjs",
+        "headSha": "454658d92482ba18c541e6d8f9174555d992847a"
+      },
+      {
+        "ts": "2026-11-29T01:05:19.076Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- sidecars/astack_timeline/app.js sidecars/astack_timeline/styles.css sidecars/astack_timeline/server.test.mjs",
+        "headSha": "b3e4d014168bc87b5ae14c7378fa7c9cc9ebcaa6"
+      },
+      {
+        "ts": "2026-12-02T00:47:01.454Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git checkout -- sidecars/astack_timeline/app.js sidecars/astack_timeline/styles.css sidecars/astack_timeline/server.test.mjs",
+        "headSha": "29db9b4e67f3fcdeb547c27804c7cb455f0a223b"
+      },
+      {
+        "ts": "2026-12-02T01:53:54.185Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git revert HEAD (or git reset --hard origin/main on branch fix_global_astack_mode)",
+        "headSha": "29db9b4e67f3fcdeb547c27804c7cb455f0a223b"
+      },
+      {
+        "ts": "2026-12-04T00:18:34.572Z",
+        "category": "verify",
+        "modelName": null,
+        "summary": "rollback (revert): git reset --hard 3d1fd0bdbca7847fd033643ec06a27b2c3c6671a",
+        "headSha": "3d1fd0bdbca7847fd033643ec06a27b2c3c6671a"
+      }
+    ],
+    "recentChecks": [],
+    "assertionDelta": {
+      "added": 66,
+      "removed": 1,
+      "weakeningRatio": 0.015,
+      "flagged": false,
+      "flaggedFiles": [],
+      "maxAllowedRatio": 0.25
+    },
+    "baseReviewPolicy": {
+      "present": true,
+      "baseBlobSha": "8b8e10eb4e4847b18926c0e19151090c80720dbb",
+      "modifiedInPr": false,
+      "riskPolicyModifiedInPr": false
+    },
+    "verifier": {
+      "verdict": null,
+      "headSha": null,
+      "stale": false,
+      "findingsPath": null,
+      "importantCount": 0,
+      "reviewViolationCount": 0
+    },
+    "proveTest": {
+      "attached": false,
+      "status": null,
+      "ok": false,
+      "headSha": null,
+      "stale": false,
+      "reason": "",
+      "implPaths": [],
+      "testPaths": [],
+      "ts": null
+    },
+    "critic": {
+      "attached": false,
+      "position": null,
+      "strongestObjection": null,
+      "assumptionsIntroduced": [],
+      "maintainabilityCost": null,
+      "simplerAlternative": null,
+      "wouldStrangerUnderstand": null,
+      "smellsCount": 0,
+      "smells": [],
+      "headSha": null,
+      "stale": false,
+      "critiquePath": null
+    },
+    "security": {
+      "attached": false,
+      "verdict": null,
+      "summary": null,
+      "headSha": null,
+      "stale": false,
+      "findingsPath": null,
+      "importantCount": 0,
+      "totalFindings": 0
+    },
+    "backPressure": {
+      "factoryEnabled": false,
+      "pendingHumanReviews": null,
+      "maxPendingHumanReviews": 3,
+      "queueFull": false
+    },
+    "clusters": [
+      {
+        "id": "contracts-and-tests",
+        "title": "1. Contracts and Tests",
+        "files": [
+          "scripts/test/mcp-server.test.mjs",
+          "scripts/test/outcomes.test.mjs",
+          "skills/audit-architecture/scripts/arch-audit.test.mjs",
+          "skills/pre-pr/scripts/pr-dossier.test.mjs",
+          "scripts/test/fixtures/mcp-catalog/_resources.json",
+          "scripts/test/fixtures/mcp-catalog/audit_architecture.json",
+          "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json",
+          "scripts/test/fixtures/mcp-catalog/declare_intent.json",
+          "scripts/test/fixtures/mcp-catalog/doctor_workspace.json",
+          "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json",
+          "scripts/test/fixtures/mcp-catalog/get_trust_status.json",
+          "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json",
+          "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json",
+          "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json",
+          "scripts/test/fixtures/mcp-catalog/record_review_report.json",
+          "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json",
+          "scripts/test/fixtures/views/tla-viewer.json"
+        ],
+        "additions": 341,
+        "deletions": 2,
+        "firstLines": {
+          "scripts/test/mcp-server.test.mjs": 6,
+          "scripts/test/outcomes.test.mjs": 6,
+          "skills/audit-architecture/scripts/arch-audit.test.mjs": 101,
+          "skills/pre-pr/scripts/pr-dossier.test.mjs": 1626,
+          "scripts/test/fixtures/mcp-catalog/_resources.json": 1,
+          "scripts/test/fixtures/mcp-catalog/audit_architecture.json": 1,
+          "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json": 1,
+          "scripts/test/fixtures/mcp-catalog/declare_intent.json": 1,
+          "scripts/test/fixtures/mcp-catalog/doctor_workspace.json": 1,
+          "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json": 1,
+          "scripts/test/fixtures/mcp-catalog/get_trust_status.json": 1,
+          "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json": 1,
+          "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json": 1,
+          "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json": 1,
+          "scripts/test/fixtures/mcp-catalog/record_review_report.json": 1,
+          "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json": 1,
+          "scripts/test/fixtures/views/tla-viewer.json": 1
+        },
+        "fileStats": {
+          "scripts/test/mcp-server.test.mjs": {
+            "additions": 114,
+            "deletions": 2,
+            "firstLine": 6
+          },
+          "scripts/test/outcomes.test.mjs": {
+            "additions": 140,
+            "deletions": 0,
+            "firstLine": 6
+          },
+          "skills/audit-architecture/scripts/arch-audit.test.mjs": {
+            "additions": 30,
+            "deletions": 0,
+            "firstLine": 101
+          },
+          "skills/pre-pr/scripts/pr-dossier.test.mjs": {
+            "additions": 57,
+            "deletions": 0,
+            "firstLine": 1626
+          },
+          "scripts/test/fixtures/mcp-catalog/_resources.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/audit_architecture.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/declare_intent.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/doctor_workspace.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/get_trust_status.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/record_review_report.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/test/fixtures/views/tla-viewer.json": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          }
+        },
+        "fileLinks": [
+          {
+            "path": "scripts/test/mcp-server.test.mjs",
+            "line": 6,
+            "additions": 114,
+            "deletions": 2
+          },
+          {
+            "path": "scripts/test/outcomes.test.mjs",
+            "line": 6,
+            "additions": 140,
+            "deletions": 0
+          },
+          {
+            "path": "skills/audit-architecture/scripts/arch-audit.test.mjs",
+            "line": 101,
+            "additions": 30,
+            "deletions": 0
+          },
+          {
+            "path": "skills/pre-pr/scripts/pr-dossier.test.mjs",
+            "line": 1626,
+            "additions": 57,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/_resources.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/audit_architecture.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/declare_intent.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/doctor_workspace.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/get_trust_status.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/record_review_report.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/test/fixtures/views/tla-viewer.json",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          }
+        ]
+      },
+      {
+        "id": "core-domain",
+        "title": "2. Core State and Domain",
+        "files": [
+          "scripts/trust/index.mjs",
+          "scripts/trust/internal/outcomes.mjs",
+          "scripts/trust/internal/trust-level.mjs",
+          "scripts/trust/internal/payloads.mjs"
+        ],
+        "additions": 435,
+        "deletions": 0,
+        "firstLines": {
+          "scripts/trust/index.mjs": 80,
+          "scripts/trust/internal/outcomes.mjs": 5,
+          "scripts/trust/internal/trust-level.mjs": 10,
+          "scripts/trust/internal/payloads.mjs": 1
+        },
+        "fileStats": {
+          "scripts/trust/index.mjs": {
+            "additions": 26,
+            "deletions": 0,
+            "firstLine": 80
+          },
+          "scripts/trust/internal/outcomes.mjs": {
+            "additions": 395,
+            "deletions": 0,
+            "firstLine": 5
+          },
+          "scripts/trust/internal/trust-level.mjs": {
+            "additions": 14,
+            "deletions": 0,
+            "firstLine": 10
+          },
+          "scripts/trust/internal/payloads.mjs": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          }
+        },
+        "fileLinks": [
+          {
+            "path": "scripts/trust/index.mjs",
+            "line": 80,
+            "additions": 26,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/trust/internal/outcomes.mjs",
+            "line": 5,
+            "additions": 395,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/trust/internal/trust-level.mjs",
+            "line": 10,
+            "additions": 14,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/trust/internal/payloads.mjs",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          }
+        ]
+      },
+      {
+        "id": "plumbing-and-wiring",
+        "title": "3. Plumbing and Wiring",
+        "files": [
+          ".github/workflows/ci.yml",
+          "package.json",
+          "scripts/mcp/build-ui.mjs",
+          "scripts/mcp/server.mjs",
+          "scripts/mcp/src/arch-audit.js",
+          "scripts/mcp/src/pr-dossier.js",
+          "scripts/mcp/src/theme.js",
+          "scripts/mcp/src/tla-viewer.js",
+          "scripts/mcp/tools.mjs",
+          "scripts/mcp/ui/arch-audit.html",
+          "scripts/mcp/ui/pr-dossier.html",
+          "scripts/mcp/ui/tla-viewer.html",
+          "skills/audit-architecture/scripts/arch-audit.mjs",
+          "skills/pre-pr/scripts/pr-dossier.mjs",
+          ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts",
+          "scripts/mcp/dev-host.html",
+          "scripts/mcp/dev-host.mjs",
+          "scripts/mcp/render-static.mjs",
+          "scripts/mcp/src/dom.js",
+          "scripts/mcp/src/shell-mcp.js",
+          "scripts/mcp/src/shell-static.js",
+          "scripts/mcp/src/theme-css.js",
+          "scripts/mcp/src/views/arch-audit.js",
+          "scripts/mcp/src/views/pr-dossier.js",
+          "scripts/mcp/src/views/proof-viewer.js",
+          "scripts/mcp/src/views/tla-viewer.js",
+          "scripts/mcp/ui/astack-app.html",
+          "scripts/mcp/ui/static-arch-audit.html",
+          "scripts/mcp/ui/static-pr-dossier.html",
+          "scripts/mcp/views.mjs"
+        ],
+        "additions": 436,
+        "deletions": 1909,
+        "firstLines": {
+          ".github/workflows/ci.yml": 23,
+          "package.json": 7,
+          "scripts/mcp/build-ui.mjs": 3,
+          "scripts/mcp/server.mjs": 3,
+          "scripts/mcp/src/arch-audit.js": 1,
+          "scripts/mcp/src/pr-dossier.js": 1,
+          "scripts/mcp/src/theme.js": 1,
+          "scripts/mcp/src/tla-viewer.js": 1,
+          "scripts/mcp/tools.mjs": 1,
+          "scripts/mcp/ui/arch-audit.html": 1,
+          "scripts/mcp/ui/pr-dossier.html": 1,
+          "scripts/mcp/ui/tla-viewer.html": 1,
+          "skills/audit-architecture/scripts/arch-audit.mjs": 1,
+          "skills/pre-pr/scripts/pr-dossier.mjs": 4,
+          ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts": 1,
+          "scripts/mcp/dev-host.html": 1,
+          "scripts/mcp/dev-host.mjs": 1,
+          "scripts/mcp/render-static.mjs": 1,
+          "scripts/mcp/src/dom.js": 1,
+          "scripts/mcp/src/shell-mcp.js": 1,
+          "scripts/mcp/src/shell-static.js": 1,
+          "scripts/mcp/src/theme-css.js": 1,
+          "scripts/mcp/src/views/arch-audit.js": 1,
+          "scripts/mcp/src/views/pr-dossier.js": 1,
+          "scripts/mcp/src/views/proof-viewer.js": 1,
+          "scripts/mcp/src/views/tla-viewer.js": 1,
+          "scripts/mcp/ui/astack-app.html": 1,
+          "scripts/mcp/ui/static-arch-audit.html": 1,
+          "scripts/mcp/ui/static-pr-dossier.html": 1,
+          "scripts/mcp/views.mjs": 1
+        },
+        "fileStats": {
+          ".github/workflows/ci.yml": {
+            "additions": 12,
+            "deletions": 0,
+            "firstLine": 23
+          },
+          "package.json": {
+            "additions": 3,
+            "deletions": 1,
+            "firstLine": 7
+          },
+          "scripts/mcp/build-ui.mjs": {
+            "additions": 177,
+            "deletions": 25,
+            "firstLine": 3
+          },
+          "scripts/mcp/server.mjs": {
+            "additions": 42,
+            "deletions": 4,
+            "firstLine": 3
+          },
+          "scripts/mcp/src/arch-audit.js": {
+            "additions": 0,
+            "deletions": 140,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/pr-dossier.js": {
+            "additions": 0,
+            "deletions": 530,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/theme.js": {
+            "additions": 0,
+            "deletions": 223,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/tla-viewer.js": {
+            "additions": 0,
+            "deletions": 144,
+            "firstLine": 1
+          },
+          "scripts/mcp/tools.mjs": {
+            "additions": 93,
+            "deletions": 110,
+            "firstLine": 1
+          },
+          "scripts/mcp/ui/arch-audit.html": {
+            "additions": 0,
+            "deletions": 241,
+            "firstLine": 1
+          },
+          "scripts/mcp/ui/pr-dossier.html": {
+            "additions": 0,
+            "deletions": 241,
+            "firstLine": 1
+          },
+          "scripts/mcp/ui/tla-viewer.html": {
+            "additions": 0,
+            "deletions": 241,
+            "firstLine": 1
+          },
+          "skills/audit-architecture/scripts/arch-audit.mjs": {
+            "additions": 34,
+            "deletions": 7,
+            "firstLine": 1
+          },
+          "skills/pre-pr/scripts/pr-dossier.mjs": {
+            "additions": 75,
+            "deletions": 2,
+            "firstLine": 4
+          },
+          ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/dev-host.html": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/dev-host.mjs": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/render-static.mjs": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/dom.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/shell-mcp.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/shell-static.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/theme-css.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/views/arch-audit.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/views/pr-dossier.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/views/proof-viewer.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/src/views/tla-viewer.js": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/ui/astack-app.html": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/ui/static-arch-audit.html": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/ui/static-pr-dossier.html": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "scripts/mcp/views.mjs": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          }
+        },
+        "fileLinks": [
+          {
+            "path": ".github/workflows/ci.yml",
+            "line": 23,
+            "additions": 12,
+            "deletions": 0
+          },
+          {
+            "path": "package.json",
+            "line": 7,
+            "additions": 3,
+            "deletions": 1
+          },
+          {
+            "path": "scripts/mcp/build-ui.mjs",
+            "line": 3,
+            "additions": 177,
+            "deletions": 25
+          },
+          {
+            "path": "scripts/mcp/server.mjs",
+            "line": 3,
+            "additions": 42,
+            "deletions": 4
+          },
+          {
+            "path": "scripts/mcp/src/arch-audit.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 140
+          },
+          {
+            "path": "scripts/mcp/src/pr-dossier.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 530
+          },
+          {
+            "path": "scripts/mcp/src/theme.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 223
+          },
+          {
+            "path": "scripts/mcp/src/tla-viewer.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 144
+          },
+          {
+            "path": "scripts/mcp/tools.mjs",
+            "line": 1,
+            "additions": 93,
+            "deletions": 110
+          },
+          {
+            "path": "scripts/mcp/ui/arch-audit.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 241
+          },
+          {
+            "path": "scripts/mcp/ui/pr-dossier.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 241
+          },
+          {
+            "path": "scripts/mcp/ui/tla-viewer.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 241
+          },
+          {
+            "path": "skills/audit-architecture/scripts/arch-audit.mjs",
+            "line": 1,
+            "additions": 34,
+            "deletions": 7
+          },
+          {
+            "path": "skills/pre-pr/scripts/pr-dossier.mjs",
+            "line": 4,
+            "additions": 75,
+            "deletions": 2
+          },
+          {
+            "path": ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/dev-host.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/dev-host.mjs",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/render-static.mjs",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/dom.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/shell-mcp.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/shell-static.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/theme-css.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/views/arch-audit.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/views/pr-dossier.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/views/proof-viewer.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/src/views/tla-viewer.js",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/ui/astack-app.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/ui/static-arch-audit.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/ui/static-pr-dossier.html",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "scripts/mcp/views.mjs",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          }
+        ]
+      },
+      {
+        "id": "docs-and-generated",
+        "title": "4. Docs and Generated",
+        "files": [
+          ".agents/skills/verify-astack/SKILL.md",
+          ".agents/skills/verify-astack/features/README.md",
+          ".agents/skills/verify-astack/features/lifecycle-hooks.md",
+          ".agents/skills/verify-astack/features/native-routing.md",
+          ".agents/skills/verify-astack/features/plugin-validation.md",
+          ".agents/skills/verify-astack/features/setup-onboarding.md",
+          ".agents/skills/verify-astack/features/upstream-watch.md",
+          ".agents/skills/verify-astack/features/watch-pr-and-statechart.md",
+          ".agents/skills/verify-astack/features/workflow-clis.md",
+          "README.md",
+          ".agents/skills/verify-trust-boundary-formal/SKILL.md",
+          "docs/adr/0001-one-renderer-many-hosts.md",
+          "docs/ideas/astack-v0.5-roadmap.md"
+        ],
+        "additions": 353,
+        "deletions": 114,
+        "firstLines": {
+          ".agents/skills/verify-astack/SKILL.md": 44,
+          ".agents/skills/verify-astack/features/README.md": 38,
+          ".agents/skills/verify-astack/features/lifecycle-hooks.md": 7,
+          ".agents/skills/verify-astack/features/native-routing.md": 8,
+          ".agents/skills/verify-astack/features/plugin-validation.md": 6,
+          ".agents/skills/verify-astack/features/setup-onboarding.md": 1,
+          ".agents/skills/verify-astack/features/upstream-watch.md": 1,
+          ".agents/skills/verify-astack/features/watch-pr-and-statechart.md": 10,
+          ".agents/skills/verify-astack/features/workflow-clis.md": 7,
+          "README.md": 1,
+          ".agents/skills/verify-trust-boundary-formal/SKILL.md": 1,
+          "docs/adr/0001-one-renderer-many-hosts.md": 1,
+          "docs/ideas/astack-v0.5-roadmap.md": 1
+        },
+        "fileStats": {
+          ".agents/skills/verify-astack/SKILL.md": {
+            "additions": 9,
+            "deletions": 9,
+            "firstLine": 44
+          },
+          ".agents/skills/verify-astack/features/README.md": {
+            "additions": 6,
+            "deletions": 6,
+            "firstLine": 38
+          },
+          ".agents/skills/verify-astack/features/lifecycle-hooks.md": {
+            "additions": 5,
+            "deletions": 5,
+            "firstLine": 7
+          },
+          ".agents/skills/verify-astack/features/native-routing.md": {
+            "additions": 1,
+            "deletions": 1,
+            "firstLine": 8
+          },
+          ".agents/skills/verify-astack/features/plugin-validation.md": {
+            "additions": 4,
+            "deletions": 4,
+            "firstLine": 6
+          },
+          ".agents/skills/verify-astack/features/setup-onboarding.md": {
+            "additions": 6,
+            "deletions": 6,
+            "firstLine": 1
+          },
+          ".agents/skills/verify-astack/features/upstream-watch.md": {
+            "additions": 3,
+            "deletions": 3,
+            "firstLine": 1
+          },
+          ".agents/skills/verify-astack/features/watch-pr-and-statechart.md": {
+            "additions": 3,
+            "deletions": 1,
+            "firstLine": 10
+          },
+          ".agents/skills/verify-astack/features/workflow-clis.md": {
+            "additions": 18,
+            "deletions": 8,
+            "firstLine": 7
+          },
+          "README.md": {
+            "additions": 298,
+            "deletions": 71,
+            "firstLine": 1
+          },
+          ".agents/skills/verify-trust-boundary-formal/SKILL.md": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "docs/adr/0001-one-renderer-many-hosts.md": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          },
+          "docs/ideas/astack-v0.5-roadmap.md": {
+            "additions": 0,
+            "deletions": 0,
+            "firstLine": 1
+          }
+        },
+        "fileLinks": [
+          {
+            "path": ".agents/skills/verify-astack/SKILL.md",
+            "line": 44,
+            "additions": 9,
+            "deletions": 9
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/README.md",
+            "line": 38,
+            "additions": 6,
+            "deletions": 6
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/lifecycle-hooks.md",
+            "line": 7,
+            "additions": 5,
+            "deletions": 5
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/native-routing.md",
+            "line": 8,
+            "additions": 1,
+            "deletions": 1
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/plugin-validation.md",
+            "line": 6,
+            "additions": 4,
+            "deletions": 4
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/setup-onboarding.md",
+            "line": 1,
+            "additions": 6,
+            "deletions": 6
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/upstream-watch.md",
+            "line": 1,
+            "additions": 3,
+            "deletions": 3
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/watch-pr-and-statechart.md",
+            "line": 10,
+            "additions": 3,
+            "deletions": 1
+          },
+          {
+            "path": ".agents/skills/verify-astack/features/workflow-clis.md",
+            "line": 7,
+            "additions": 18,
+            "deletions": 8
+          },
+          {
+            "path": "README.md",
+            "line": 1,
+            "additions": 298,
+            "deletions": 71
+          },
+          {
+            "path": ".agents/skills/verify-trust-boundary-formal/SKILL.md",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "docs/adr/0001-one-renderer-many-hosts.md",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          },
+          {
+            "path": "docs/ideas/astack-v0.5-roadmap.md",
+            "line": 1,
+            "additions": 0,
+            "deletions": 0
+          }
+        ]
+      }
+    ],
+    "screenshots": []
+  },
+  "findingsDoc": null,
+  "critiqueDoc": null,
+  "securityFindingsDoc": null,
+  "viewModel": {
+    "header": {
+      "riskTier": 3,
+      "riskLabel": "critical",
+      "freshness": "missing_receipts",
+      "freshnessTone": "warn",
+      "shortHead": "ba31a4a",
+      "reviewRound": 0,
+      "maxReviewRounds": 3,
+      "roundState": "open"
+    },
+    "decision": {
+      "mode": "defect_blocked",
+      "tone": "err",
+      "badge": "DEFECT BLOCKED",
+      "headline": "Action needed: red-flag guardrail tripped",
+      "why": "outside intent scope: .agents/skills/verify-astack/SKILL.md, .agents/skills/verify-astack/features/README.md, .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/native-routing.md",
+      "next": "Resolve the failing guardrail above and re-run verification on HEAD.",
+      "inherentScore": 0.9416,
+      "residualScore": 0.9416,
+      "residual": "blocked",
+      "primaryAction": {
+        "id": "rerun_pre_pr",
+        "label": "Re-run /pre-pr"
+      }
+    },
+    "trustSummary": {
+      "category": "governance",
+      "level": 0,
+      "ceiling": 2,
+      "score": 0,
+      "merges": 0,
+      "minMergesForL3": 12,
+      "targetLabel": "L2 cap",
+      "line": "Agent Trust: governance L0/L2 cap (T 0.00, ceiling L2, 0/12 merges)",
+      "autoMergeMode": "human_review",
+      "autoMergeReason": "governance changes are capped at L2 forever and never auto-merge"
+    },
+    "intentStrip": {
+      "declared": true,
+      "goal": "Adapt vetted workflow patterns from mattpocock/skills and obra/superpowers into AStack skills, playbooks, agents, upstream-watch, and validate-astack without adding skills or leaking upstream names",
+      "inScope": false,
+      "driftedCount": 63,
+      "rollbackPlan": "git reset --hard 3d1fd0bdbca7847fd033643ec06a27b2c3c6671a"
+    },
+    "assertionSummary": {
+      "added": 66,
+      "removed": 1,
+      "net": 65,
+      "weakeningRatio": 0.015,
+      "maxAllowedRatio": 0.25,
+      "flagged": false,
+      "flaggedFiles": []
+    },
+    "signals": [
+      {
+        "id": "touches_governance",
+        "tone": "warn",
+        "badge": "GATE",
+        "weight": 0.55,
+        "evidence": ".agents/skills/verify-astack/SKILL.md, .agents/skills/verify-astack/features/README.md, .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/native-routing.md",
+        "file": ".agents/skills/verify-astack/SKILL.md",
+        "line": 44
+      },
+      {
+        "id": "public_surface_changed",
+        "tone": "neutral",
+        "badge": "INFO",
+        "weight": 0.3,
+        "evidence": "scripts/mcp/tools.mjs, scripts/trust/index.mjs",
+        "file": "scripts/trust/index.mjs",
+        "line": 80
+      },
+      {
+        "id": "dependency_changed",
+        "tone": "neutral",
+        "badge": "INFO",
+        "weight": 0.25,
+        "evidence": "package.json",
+        "file": "package.json",
+        "line": 7
+      },
+      {
+        "id": "large_diff",
+        "tone": "neutral",
+        "badge": "INFO",
+        "weight": 0.22,
+        "evidence": "2780 changed lines exceeds threshold 400",
+        "file": null,
+        "line": null,
+        "uri": null
+      },
+      {
+        "id": "new_path",
+        "tone": "neutral",
+        "badge": "INFO",
+        "weight": 0.12,
+        "evidence": ".agents/skills/verify-trust-boundary-formal/SKILL.md, .agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts, docs/adr/0001-one-renderer-many-hosts.md, docs/ideas/astack-v0.5-roadmap.md",
+        "file": ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts",
+        "line": 1
+      },
+      {
+        "id": "wide_declared_scope",
+        "tone": "neutral",
+        "badge": "INFO",
+        "weight": 0.2,
+        "evidence": "intent globs span 13 non-doc/test globs across 2 code categories",
+        "file": null,
+        "line": null,
+        "uri": null
+      },
+      {
+        "id": "scope_drift",
+        "tone": "err",
+        "badge": "FAIL",
+        "weight": 0.55,
+        "evidence": "outside intent scope: .agents/skills/verify-astack/SKILL.md, .agents/skills/verify-astack/features/README.md, .agents/skills/verify-astack/features/lifecycle-hooks.md, .agents/skills/verify-astack/features/native-routing.md",
+        "file": ".agents/skills/verify-astack/SKILL.md",
+        "line": 44
+      }
+    ],
+    "guardrails": [
+      {
+        "id": "review_md",
+        "label": "Base REVIEW.md",
+        "tone": "ok",
+        "status": "OK",
+        "detail": "Unchanged on base"
+      },
+      {
+        "id": "risk_policy",
+        "label": "Risk policy",
+        "tone": "ok",
+        "status": "OK",
+        "detail": ".agents/risk-policy.json unchanged"
+      },
+      {
+        "id": "test_integrity",
+        "label": "Test integrity",
+        "tone": "ok",
+        "status": "OK",
+        "detail": "+66/-1 (net +65)"
+      },
+      {
+        "id": "intent_scope",
+        "label": "Intent scope",
+        "tone": "err",
+        "status": "FAIL",
+        "detail": "63 files outside declared globs"
+      },
+      {
+        "id": "trust_boundaries",
+        "label": "Trust boundaries",
+        "tone": "ok",
+        "status": "OK",
+        "detail": "0 cross-zone imports, 0 sidecar permission keys"
+      },
+      {
+        "id": "freshness",
+        "label": "Proof freshness",
+        "tone": "warn",
+        "status": "WARN",
+        "detail": "Freshness missing_receipts"
+      }
+    ],
+    "reading": {
+      "totalFiles": 64,
+      "totalAdditions": 1565,
+      "totalDeletions": 2025,
+      "reviewFirst": [
+        {
+          "path": ".agents/skills/verify-astack/features/lifecycle-hooks.md",
+          "line": 7,
+          "additions": 5,
+          "deletions": 5,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "touches_governance"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/native-routing.md",
+          "line": 8,
+          "additions": 1,
+          "deletions": 1,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "touches_governance"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/README.md",
+          "line": 38,
+          "additions": 6,
+          "deletions": 6,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "touches_governance"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/SKILL.md",
+          "line": 44,
+          "additions": 9,
+          "deletions": 9,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "touches_governance"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "new_path"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-trust-boundary-formal/SKILL.md",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "new_path"
+          ]
+        },
+        {
+          "path": "scripts/trust/index.mjs",
+          "line": 80,
+          "additions": 26,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift",
+            "public_surface_changed"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/plugin-validation.md",
+          "line": 6,
+          "additions": 4,
+          "deletions": 4,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/setup-onboarding.md",
+          "line": 1,
+          "additions": 6,
+          "deletions": 6,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/upstream-watch.md",
+          "line": 1,
+          "additions": 3,
+          "deletions": 3,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/watch-pr-and-statechart.md",
+          "line": 10,
+          "additions": 3,
+          "deletions": 1,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": ".agents/skills/verify-astack/features/workflow-clis.md",
+          "line": 7,
+          "additions": 18,
+          "deletions": 8,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 23,
+          "additions": 12,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/trust/internal/outcomes.mjs",
+          "line": 5,
+          "additions": 395,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/trust/internal/payloads.mjs",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/trust/internal/trust-level.mjs",
+          "line": 10,
+          "additions": 14,
+          "deletions": 0,
+          "tier": 3,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/tools.mjs",
+          "line": 1,
+          "additions": 93,
+          "deletions": 110,
+          "tier": 2,
+          "signals": [
+            "scope_drift",
+            "public_surface_changed"
+          ]
+        },
+        {
+          "path": "package.json",
+          "line": 7,
+          "additions": 3,
+          "deletions": 1,
+          "tier": 2,
+          "signals": [
+            "dependency_changed"
+          ]
+        },
+        {
+          "path": "scripts/mcp/build-ui.mjs",
+          "line": 3,
+          "additions": 177,
+          "deletions": 25,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/dev-host.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/dev-host.mjs",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/render-static.mjs",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/server.mjs",
+          "line": 3,
+          "additions": 42,
+          "deletions": 4,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/arch-audit.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 140,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/dom.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/pr-dossier.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 530,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/shell-mcp.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/shell-static.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/theme-css.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/theme.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 223,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/tla-viewer.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 144,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/views/arch-audit.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/views/pr-dossier.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/views/proof-viewer.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/src/views/tla-viewer.js",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/ui/arch-audit.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 241,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/ui/astack-app.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/ui/pr-dossier.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 241,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/ui/static-arch-audit.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/ui/static-pr-dossier.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/ui/tla-viewer.html",
+          "line": 1,
+          "additions": 0,
+          "deletions": 241,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/mcp/views.mjs",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/_resources.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/audit_architecture.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/compile_pr_dossier.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/declare_intent.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/doctor_workspace.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/get_dossier_detail.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/get_trust_status.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/open_proof_viewer.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/open_tla_viewer.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/record_proof_manifest.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/record_review_report.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/mcp-catalog/scaffold_repo_policies.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/fixtures/views/tla-viewer.json",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/mcp-server.test.mjs",
+          "line": 6,
+          "additions": 114,
+          "deletions": 2,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "scripts/test/outcomes.test.mjs",
+          "line": 6,
+          "additions": 140,
+          "deletions": 0,
+          "tier": 2,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "skills/audit-architecture/scripts/arch-audit.mjs",
+          "line": 1,
+          "additions": 34,
+          "deletions": 7,
+          "tier": 1,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "skills/audit-architecture/scripts/arch-audit.test.mjs",
+          "line": 101,
+          "additions": 30,
+          "deletions": 0,
+          "tier": 1,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "skills/pre-pr/scripts/pr-dossier.mjs",
+          "line": 4,
+          "additions": 75,
+          "deletions": 2,
+          "tier": 1,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "skills/pre-pr/scripts/pr-dossier.test.mjs",
+          "line": 1626,
+          "additions": 57,
+          "deletions": 0,
+          "tier": 1,
+          "signals": [
+            "scope_drift"
+          ]
+        },
+        {
+          "path": "docs/adr/0001-one-renderer-many-hosts.md",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 0,
+          "signals": [
+            "scope_drift",
+            "new_path"
+          ]
+        },
+        {
+          "path": "docs/ideas/astack-v0.5-roadmap.md",
+          "line": 1,
+          "additions": 0,
+          "deletions": 0,
+          "tier": 0,
+          "signals": [
+            "scope_drift",
+            "new_path"
+          ]
+        },
+        {
+          "path": "README.md",
+          "line": 1,
+          "additions": 298,
+          "deletions": 71,
+          "tier": 0,
+          "signals": [
+            "scope_drift",
+            "touches_governance"
+          ]
+        }
+      ],
+      "remainingClusters": [],
+      "remainingFileCount": 0
+    },
+    "verifier": {
+      "attached": false,
+      "verdict": null,
+      "verdictTone": "neutral",
+      "summary": null,
+      "stale": false,
+      "verifiedHead": null,
+      "reviewMdChecked": false,
+      "reviewMdViolations": [],
+      "counts": {
+        "all": 0,
+        "important": 0,
+        "nit": 0,
+        "pre_existing": 0
+      },
+      "findings": [],
+      "dropped": []
+    },
+    "proveTest": {
+      "attached": false,
+      "status": null,
+      "tone": "neutral",
+      "stale": false,
+      "reason": "",
+      "headSha": null,
+      "implCount": 0,
+      "testCount": 0
+    },
+    "critic": {
+      "attached": false,
+      "position": null,
+      "tone": "neutral",
+      "stale": false,
+      "headSha": null,
+      "strongestObjection": null,
+      "assumptionsIntroduced": [],
+      "maintainabilityCost": null,
+      "simplerAlternative": null,
+      "wouldStrangerUnderstand": null,
+      "smells": []
+    },
+    "security": {
+      "attached": false,
+      "verdict": null,
+      "tone": "neutral",
+      "stale": false,
+      "headSha": null,
+      "summary": null,
+      "importantCount": 0,
+      "counts": {
+        "all": 0,
+        "important": 0,
+        "nit": 0
+      },
+      "findings": []
+    },
+    "reviewSummary": {
+      "attachedAxesCount": 0,
+      "blockingCount": 0,
+      "advisoryCount": 0,
+      "totalCount": 0,
+      "hasStaleAxis": false,
+      "axes": {
+        "verifier": {
+          "key": "verifier",
+          "label": "Verifier",
+          "attached": false,
+          "status": "NOT RUN",
+          "tone": "neutral",
+          "stale": false,
+          "verifiedHead": null,
+          "blockingCount": 0,
+          "totalCount": 0,
+          "summary": "Not run yet"
+        },
+        "critic": {
+          "key": "critic",
+          "label": "Critique",
+          "attached": false,
+          "status": "NOT RUN",
+          "tone": "neutral",
+          "stale": false,
+          "verifiedHead": null,
+          "blockingCount": 0,
+          "totalCount": 0,
+          "summary": "Adversarial design audit"
+        },
+        "security": {
+          "key": "security",
+          "label": "Security",
+          "attached": false,
+          "status": "OPTIONAL",
+          "tone": "neutral",
+          "stale": false,
+          "verifiedHead": null,
+          "blockingCount": 0,
+          "totalCount": 0,
+          "summary": "Conditional trust audit"
+        }
+      },
+      "items": []
+    },
+    "backPressure": {
+      "factoryEnabled": false,
+      "pendingHumanReviews": null,
+      "maxPendingHumanReviews": 3,
+      "queueFull": false
+    },
+    "actions": {
+      "canOpenPrReview": false,
+      "prReviewUri": null,
+      "canFixImportant": false,
+      "needsRerun": true,
+      "rollbackCommand": "git reset --hard 3d1fd0bdbca7847fd033643ec06a27b2c3c6671a"
+    }
+  }
+}

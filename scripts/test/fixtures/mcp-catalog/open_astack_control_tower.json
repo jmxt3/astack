@@ -1,0 +1,35 @@
+{
+  "name": "open_astack_control_tower",
+  "title": "AStack Control Tower",
+  "description": "Open the full-page AStack Control Tower (read-only) across enrolled repositories.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "repoId": {
+        "type": "string",
+        "description": "Optional repository ID to focus."
+      },
+      "conversationId": {
+        "type": "string"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/control-tower.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    },
+    "com.google.antigravity/ui": {
+      "entrypoints": [
+        {
+          "type": "global",
+          "title": "AStack Control Tower"
+        }
+      ]
+    }
+  }
+}

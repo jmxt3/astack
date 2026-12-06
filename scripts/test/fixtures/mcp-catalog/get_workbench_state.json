@@ -1,0 +1,30 @@
+{
+  "name": "get_workbench_state",
+  "title": "Get AStack Workbench State",
+  "description": "App-only cached aggregator returning dossier, architecture topology, intent, doctor, and trust status.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string"
+      },
+      "artifactDir": {
+        "type": "string"
+      },
+      "conversationId": {
+        "type": "string"
+      },
+      "stage": {
+        "type": "string"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

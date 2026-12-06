@@ -6,14 +6,17 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  GENESIS_HASH,
   appendOutcome,
   applyTrustSettingsAction,
   classifyObservedOutcome,
   computeBrierScore,
   evaluateRepoTrust,
   isProtectedTrustStorePath,
+  listEnrolledRepos,
   readConversationMode,
   readOutcomeLedger,
+  readRepoMeta,
   readTrustSettings,
   resolveConversationModePath,
   resolvePluginDataDir,
@@ -21,6 +24,7 @@ import {
   resolveWorkspaceScope,
   verifyLedgerChain,
   writeConversationModeAtomic,
+  writeRepoMetaAtomic,
 } from "../trust/index.mjs";
 import { createTimelineServer, startTimelineSidecar } from "../../sidecars/astack_timeline/main.mjs";
 
@@ -412,6 +416,142 @@ test("per-conversation Auto mode is isolated per conversationId, ignores legacy 
     assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-c", dataDir }).beastOn, true);
     assert.equal(evaluateRepoTrust({ repoId: scope.repoId, conversationId: "conv-b", dataDir }).beastOn, false);
   } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("verifyLedgerChain rejects tampered terminal y score mismatches and evaluateRepoTrust freezes on tampering", () => {
+  const repo = makeEnrolledRepo("astack-y-tamper-");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-y-tamper-data-"));
+  try {
+    const scope = resolveWorkspaceScope(repo);
+    assert.equal(scope.kind, "enrolled_repo");
+    const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+
+    const badEntries = [
+      { outcome: "reverted", y: 1 },
+      { outcome: "clean", y: 100 },
+      { outcome: "clean", y: "1" },
+      { outcome: "clean" },
+    ];
+    for (const bad of badEntries) {
+      const entry = {
+        schemaVersion: 1,
+        ts: "2026-11-22T12:00:00Z",
+        repoId: scope.repoId,
+        category: "core",
+        headSha: sha,
+        prNumber: 99,
+        predictedR: 0,
+        source: "manual",
+        note: "",
+        sampledAudit: false,
+        auditCompleted: null,
+        prevHash: GENESIS_HASH,
+        ...bad,
+      };
+      const res = verifyLedgerChain(`${JSON.stringify(entry)}\n`);
+      assert.equal(res.chainValid, false);
+      assert.equal(res.brokenAtLine, 1);
+      assert.match(res.reason, /Outcome score mismatch/i);
+    }
+
+    const r1 = appendOutcome({
+      workspaceDir: repo,
+      category: "core",
+      outcome: "reverted",
+      headSha: sha,
+      predictedR: 0.1,
+      prNumber: 101,
+      now: "2026-11-22T12:05:00Z",
+      dataDir,
+    });
+    const rawLine = JSON.parse(fs.readFileSync(r1.ledgerPath, "utf8").trim());
+    rawLine.y = 1;
+    fs.writeFileSync(r1.ledgerPath, `${JSON.stringify(rawLine)}\n`, "utf8");
+
+    const frozen = evaluateRepoTrust({ repoId: scope.repoId, dataDir });
+    assert.equal(frozen.chainValid, false);
+    assert.equal(frozen.frozen, true);
+    assert.equal(frozen.beastOn, false);
+    assert.equal(frozen.categories.core.level, 0);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("listEnrolledRepos is pure read-only, tolerates corrupt meta/stray dirs/symlinks, and survives deleted worktrees via commonDir", () => {
+  const repo = makeEnrolledRepo("astack-list-wt-");
+  const wt = fs.mkdtempSync(path.join(os.tmpdir(), "astack-list-wt-branch-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-list-data-"));
+  fs.rmSync(wt, { recursive: true, force: true });
+  try {
+    execFileSync("git", ["worktree", "add", "-b", "feat/wt-meta", wt], { cwd: repo, stdio: "ignore" });
+    const wtSha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: wt, encoding: "utf8" }).trim();
+    const scope = resolveWorkspaceScope(wt);
+    assert.equal(scope.kind, "enrolled_repo");
+
+    appendOutcome({
+      workspaceDir: wt,
+      category: "ui",
+      outcome: "clean",
+      headSha: wtSha,
+      predictedR: 0.1,
+      prNumber: 7,
+      now: "2026-12-01T10:00:00Z",
+      dataDir,
+    });
+    const metaAfterAppend = readRepoMeta(scope.repoId, { dataDir });
+    assert.equal(metaAfterAppend.present, true);
+    assert.ok(metaAfterAppend.meta.commonDir);
+    assert.ok(metaAfterAppend.meta.recentRoots.some((r) => path.resolve(r) === path.resolve(wt)));
+
+    // Remove the ephemeral worktree while commonDir in main repo still exists
+    execFileSync("git", ["worktree", "remove", "--force", wt], { cwd: repo, stdio: "ignore" });
+
+    // Plant a stray non-repo directory, a corrupt meta.json repo dir, and a best-effort symlink
+    const trustRoot = path.join(dataDir, "trust");
+    fs.mkdirSync(path.join(trustRoot, "not-a-valid-repo-id"), { recursive: true });
+    const corruptRepoDir = path.join(trustRoot, "deadbeefcafebabe");
+    fs.mkdirSync(corruptRepoDir, { recursive: true });
+    fs.writeFileSync(path.join(corruptRepoDir, "meta.json"), "{corrupt json", "utf8");
+    try {
+      fs.symlinkSync(corruptRepoDir, path.join(trustRoot, "abcdef1234567890"), "dir");
+    } catch {
+      // Symlink creation may require elevation on Windows; continue safely
+    }
+
+    const beforeDirMtime = fs.statSync(trustRoot).mtimeMs;
+    const beforeRepoMtime = fs.statSync(path.join(trustRoot, scope.repoId)).mtimeMs;
+
+    const list = listEnrolledRepos({ dataDir });
+
+    const afterDirMtime = fs.statSync(trustRoot).mtimeMs;
+    const afterRepoMtime = fs.statSync(path.join(trustRoot, scope.repoId)).mtimeMs;
+    assert.equal(afterDirMtime, beforeDirMtime, "listEnrolledRepos must not mutate trust root");
+    assert.equal(afterRepoMtime, beforeRepoMtime, "listEnrolledRepos must not mutate repo dir");
+
+    const foundMain = list.find((r) => r.repoId === scope.repoId);
+    assert.ok(foundMain, "enrolled repo discovered via listEnrolledRepos");
+    assert.equal(foundMain.commonDirExists, true);
+    assert.equal(foundMain.rootMissing, false, "survives worktree deletion when commonDir still exists");
+    assert.equal(foundMain.outcomeCount, 1);
+    assert.equal(foundMain.chainValid, true);
+
+    const foundCorrupt = list.find((r) => r.repoId === "deadbeefcafebabe");
+    assert.ok(foundCorrupt, "corrupt meta.json repo still returned safely without throwing");
+    assert.ok(foundCorrupt.metaError);
+    assert.equal(list.some((r) => r.repoId === "not-a-valid-repo-id"), false);
+    assert.equal(list.some((r) => r.repoId === "abcdef1234567890"), false);
+
+    // Non-existent dataDir returns empty array with zero writes
+    const emptyDataDir = path.join(os.tmpdir(), `astack-empty-${Date.now()}`);
+    assert.deepEqual(listEnrolledRepos({ dataDir: emptyDataDir }), []);
+    assert.equal(fs.existsSync(emptyDataDir), false);
+  } finally {
+    fs.rmSync(wt, { recursive: true, force: true });
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   }

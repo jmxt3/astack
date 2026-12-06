@@ -1,0 +1,37 @@
+{
+  "name": "save_tla_draft",
+  "title": "Save Keyed TLA+ Studio Draft",
+  "description": "App-only helper storing debounced .tla edits keyed by fileName and SHA-256 of loaded source.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "fileName",
+      "sourceHash"
+    ],
+    "properties": {
+      "fileName": {
+        "type": "string"
+      },
+      "sourceHash": {
+        "type": "string"
+      },
+      "draftContent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "clear": {
+        "type": "boolean"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

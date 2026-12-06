@@ -1626,3 +1626,60 @@ test("multi-axis dossier ingests findings, critique, and security reports with e
   }
 });
 
+test("pr-dossier --format html escapes XSS payloads safely and --export-proof strips local paths with valid SHA-256 digest", () => {
+  const repo = makeRepo();
+  const artifactDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-dossier-xss-"));
+  try {
+    const xssBranch = "feat/</script><img src=x onerror=alert(1)>";
+    try {
+      execFileSync("git", ["checkout", "-b", xssBranch], { cwd: repo, stdio: "ignore" });
+    } catch {
+      execFileSync("git", ["checkout", "-b", "feat/xss-test"], { cwd: repo, stdio: "ignore" });
+    }
+    fs.writeFileSync(path.join(repo, "README.md"), "# XSS </script><img src=x onerror=alert(1)> demo\n", "utf8");
+    execFileSync("git", ["add", "README.md"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "chore: </script><img src=x onerror=alert(1)>"], { cwd: repo, stdio: "ignore" });
+
+    const htmlOut = path.join(artifactDir, "dossier.html");
+    const proofOut = path.join(artifactDir, "snapshot.astack-proof");
+    const res = spawnSync(
+      process.execPath,
+      [
+        cliPath,
+        "--cwd",
+        repo,
+        "--base",
+        "main",
+        "--artifact-dir",
+        artifactDir,
+        "--format",
+        "html",
+        "--out",
+        htmlOut,
+        "--export-proof",
+        proofOut,
+      ],
+      { encoding: "utf8" },
+    );
+    assert.equal(res.status, 0, res.stderr);
+    const html = fs.readFileSync(htmlOut, "utf8");
+    assert.match(html, /<meta name="astack-view" content="pr-dossier">/);
+    assert.match(html, /<noscript><pre>[\s\S]*Visual PR Review Dossier/);
+    assert.doesNotMatch(html, /<img\s+src=x/i, "raw XSS <img> tag must never appear unescaped in HTML");
+    assert.doesNotMatch(html, /<\/script><img/i, "script tag must not be broken out of by payload");
+    assert.doesNotMatch(html, /<(?:script|link|img)[^>]+(?:src|href)=["']https?:/i);
+
+    const rawProof = fs.readFileSync(proofOut, "utf8");
+    assert.doesNotMatch(rawProof, /file:\/\/\//i, ".astack-proof must strip all file:// URIs");
+    assert.doesNotMatch(rawProof, /"[A-Za-z]:[/\\]/, ".astack-proof must strip Windows drive paths");
+    assert.doesNotMatch(rawProof, /"\/(?:Users|home|tmp|var|private)\//, ".astack-proof must strip POSIX machine paths");
+    const parsedProof = JSON.parse(rawProof);
+    assert.equal(parsedProof.kind, "astack-proof");
+    assert.equal(parsedProof.integrity.algorithm, "sha256");
+    assert.match(parsedProof.integrity.digest, /^[0-9a-f]{64}$/);
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(artifactDir, { recursive: true, force: true });
+  }
+});
+
