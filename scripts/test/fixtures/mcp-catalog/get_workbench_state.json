@@ -1,7 +1,7 @@
 {
   "name": "get_workbench_state",
   "title": "Get AStack Workbench State",
-  "description": "App-only cached aggregator returning dossier, architecture topology, intent, doctor, and trust status.",
+  "description": "App-only cached aggregator returning dossier, architecture topology, intent, doctor, trust status, and command launcher.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -17,6 +17,17 @@
       },
       "stage": {
         "type": "string"
+      },
+      "tab": {
+        "type": "string",
+        "enum": [
+          "rail",
+          "commands",
+          "findings",
+          "topology",
+          "doctor"
+        ],
+        "description": "Optional Workbench tab to focus."
       }
     }
   },

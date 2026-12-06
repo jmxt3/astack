@@ -734,10 +734,16 @@ test("open_astack_workbench invalidates cache on findings, intent, and settings 
 
       const rCold = await client.request("tools/call", {
         name: "get_workbench_state",
-        arguments: { cwd: repo, artifactDir: artDir, stage: "3. Build & Guard" },
+        arguments: { cwd: repo, artifactDir: artDir, stage: "3. Build & Guard", tab: "commands" },
       });
       assert.equal(rCold.result.isError, undefined);
       assert.equal(rCold.result.structuredContent.cacheHit, false);
+      assert.equal(rCold.result.structuredContent.tab, "commands");
+      assert.equal(rCold.result.structuredContent.commands.schemaVersion, 1);
+      assert.equal(rCold.result.structuredContent.commands.activeStageId, "build");
+      assert.equal(rCold.result.structuredContent.commands.stages.length, 6);
+      const totalBytes = Buffer.byteLength(JSON.stringify(rCold.result), "utf8");
+      assert.ok(totalBytes < 1024 * 1024, `Workbench CallToolResult exceeded 1 MiB: ${totalBytes}`);
 
       const rWarm = await client.request("tools/call", {
         name: "get_workbench_state",
@@ -745,6 +751,14 @@ test("open_astack_workbench invalidates cache on findings, intent, and settings 
       });
       assert.equal(rWarm.result.structuredContent.cacheHit, true);
       assert.equal(rWarm.result.structuredContent.stage, "4. Clean & Harden");
+      assert.equal(rWarm.result.structuredContent.commands.activeStageId, "build");
+
+      const rReviewWarm = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo, artifactDir: artDir, stage: "5. Live Proof & AI Review" },
+      });
+      assert.equal(rReviewWarm.result.structuredContent.cacheHit, true);
+      assert.equal(rReviewWarm.result.structuredContent.commands.activeStageId, "review");
 
       // 1. Editing findings.json must invalidate even with unchanged HEAD
       const trustDir = path.join(artDir, "astack-trust");

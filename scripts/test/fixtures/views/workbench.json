@@ -2966,5 +2966,1547 @@
       ],
       "rollbackPlan": "git checkout -- scripts/mcp/"
     }
+  },
+  "tab": null,
+  "commands": {
+    "schemaVersion": 1,
+    "h2Policy": {
+      "autoSkills": "send",
+      "manualOnlySkills": "send",
+      "nativeHarness": "send"
+    },
+    "activeStageId": "build",
+    "stages": [
+      {
+        "id": "setup",
+        "title": "Setup",
+        "primary": [
+          {
+            "id": "setup-pri-setup-astack",
+            "command": "/setup-astack",
+            "label": "/setup-astack",
+            "description": "Scaffold verify-<app> skills and repo guardrails once per project.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/setup-astack",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "setup-pri-create-verification-skill",
+            "command": "/create-verification-skill",
+            "label": "/create-verification-skill",
+            "description": "Generate .agents/skills/verify-<app>/ and a live feature map.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/create-verification-skill ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "setup-pri-create-formal-verification-skill",
+            "command": "/create-formal-verification-skill",
+            "label": "/create-formal-verification-skill",
+            "description": "Scaffold TLA+ or TypeScript bounded invariant verification checks.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/create-formal-verification-skill ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "setup-pri-maintain-verification-skill",
+            "command": "/maintain-verification-skill",
+            "label": "/maintain-verification-skill",
+            "description": "Audit and repair drifted verify-<app> checks against live app behavior.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/maintain-verification-skill",
+            "hasPlaceholder": false
+          }
+        ],
+        "autoSubCommands": [
+          {
+            "id": "setup-auto-create-verification-skill",
+            "command": "/create-verification-skill",
+            "label": "/create-verification-skill",
+            "description": "Generate .agents/skills/verify-<app>/ and a live feature map.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/create-verification-skill ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "setup-auto-create-formal-verification-skill",
+            "command": "/create-formal-verification-skill",
+            "label": "/create-formal-verification-skill",
+            "description": "Scaffold TLA+ or TypeScript bounded invariant verification checks.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/create-formal-verification-skill ",
+            "hasPlaceholder": false
+          }
+        ],
+        "moreCommands": [
+          {
+            "id": "setup-more-maintain-formal-verification-skill",
+            "command": "/maintain-formal-verification-skill",
+            "label": "/maintain-formal-verification-skill",
+            "description": "Re-sync TLA+ or bounded TypeScript specs after code changes.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/maintain-formal-verification-skill",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "setup-more-astack-help",
+            "command": "/astack-help",
+            "label": "/astack-help",
+            "description": "Pick the right skill, playbook, or multi-agent tier without running edits.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-help",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "setup-more-beast-mode",
+            "command": "/beast-mode",
+            "label": "/beast-mode",
+            "description": "Configure earned autonomy and Beast Mode settings inside human-set Ceilings.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/beast-mode ",
+            "hasPlaceholder": false
+          }
+        ],
+        "examples": [
+          {
+            "id": "ex-setup-setup-astack",
+            "command": "/setup-astack",
+            "label": "First-time setup",
+            "description": "Checks verification skills, formal checks, and opt-in hooks once per repository.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/setup-astack",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-setup-create-verify",
+            "command": "/create-verification-skill",
+            "label": "Verify skill",
+            "description": "Scaffolds a project-local verification skill and feature map for live checks.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/create-verification-skill Inspect this app's primary user flow and generate .agents/skills/verify-app/ with an end-to-end check.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-setup-create-formal",
+            "command": "/create-formal-verification-skill",
+            "label": "Formal check",
+            "description": "Generates a TLA+ or TypeScript invariant verifier for concurrency or state machines.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/create-formal-verification-skill Model the job lease and retry state so a job never runs twice at once.",
+            "hasPlaceholder": false
+          }
+        ]
+      },
+      {
+        "id": "plan",
+        "title": "Investigate & Plan",
+        "primary": [
+          {
+            "id": "plan-pri-investigate",
+            "command": "/investigate",
+            "label": "/investigate",
+            "description": "Reproduce and isolate root cause read-only, then pause at diagnosis.md before planning.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/investigate ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-plan",
+            "command": "/plan",
+            "label": "/plan",
+            "description": "Investigate read-only and write implementation_plan.md before editing files.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "contract",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/plan ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-grill-me",
+            "command": "/grill-me",
+            "label": "/grill-me",
+            "description": "Interview you one question at a time to sharpen a rough idea before planning.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "contract",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/grill-me ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-how",
+            "command": "/how",
+            "label": "/how",
+            "description": "Trace how a subsystem works right now and which module owns it.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/how ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-why",
+            "command": "/why",
+            "label": "/why",
+            "description": "Trace git history, PRs, and trackers for why code or limits exist.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/why ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-architect",
+            "command": "/architect",
+            "label": "/architect",
+            "description": "Explore competing boundary designs in parallel and screen red flags.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/architect ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-in-your-own-words",
+            "command": "/in-your-own-words",
+            "label": "/in-your-own-words",
+            "description": "Restate the ticket or goal read-only to catch misreads before coding.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/in-your-own-words ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-sharpen",
+            "command": "/sharpen",
+            "label": "/sharpen",
+            "description": "Rewrite an underspecified prompt deeper without executing edits.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/sharpen ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-pri-recall",
+            "command": "/recall",
+            "label": "/recall",
+            "description": "Reconstruct recent work from Antigravity transcripts and PR history.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/recall",
+            "hasPlaceholder": false
+          }
+        ],
+        "autoSubCommands": [
+          {
+            "id": "plan-auto-how",
+            "command": "/how",
+            "label": "/how",
+            "description": "Trace how a subsystem works right now and which module owns it.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/how ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-auto-why",
+            "command": "/why",
+            "label": "/why",
+            "description": "Trace git history, PRs, and trackers for why code or limits exist.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/why ",
+            "hasPlaceholder": false
+          }
+        ],
+        "moreCommands": [
+          {
+            "id": "plan-more-slice-plan",
+            "command": "/slice-plan",
+            "label": "/slice-plan",
+            "description": "Slice a spec into <=5-file vertical tasks with a Mermaid dependency DAG and checkpoints.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/slice-plan ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-more-triage",
+            "command": "/triage",
+            "label": "/triage",
+            "description": "Triage GitHub issues and PRs with canonical states, .out-of-scope/ checks, and handoff contracts.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/triage ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-more-teach",
+            "command": "/teach",
+            "label": "/teach",
+            "description": "Explain a subsystem or PR step by step with diagrams and rationale.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/teach ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-more-statechart",
+            "command": "/statechart",
+            "label": "/statechart",
+            "description": "Model-check TLA+ state machines and render failing paths as Mermaid charts.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/statechart ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "plan-more-figure-it-out",
+            "command": "/figure-it-out",
+            "label": "/figure-it-out",
+            "description": "Design an auditable hypothesis loop for huge unmapped migrations.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/figure-it-out ",
+            "hasPlaceholder": false
+          }
+        ],
+        "examples": [
+          {
+            "id": "ex-plan-investigate-bug",
+            "command": "/investigate",
+            "label": "Investigate bug",
+            "description": "Isolates root cause read-only and pauses at diagnosis.md before any plan or edits.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/investigate Reproduce why the build failed, rule out competing hypotheses read-only, and write diagnosis.md before planning any fix.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-plan-plan-first",
+            "command": "/plan",
+            "label": "Plan first",
+            "description": "Inspects read-only and pauses at implementation_plan.md until you click Proceed.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "contract",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/plan /astack-mode Add per-IP login rate limiting on login requests and stop with implementation_plan.md for approval.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-plan-clarify-idea",
+            "command": "/plan",
+            "label": "Clarify idea",
+            "description": "Asks one clarifying question at a time, then drafts the implementation plan.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "contract",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/plan /grill-me /astack-mode Let workspace admins export audit logs from the settings page.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-plan-understand",
+            "command": "/how",
+            "label": "Understand code",
+            "description": "Traces current mechanics and git or PR rationale read-only before editing.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "Use /how to explain how the trust receipt ledger works, then /why to trace why stale_sha invalidates prior proof.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-plan-compare-designs",
+            "command": "/architect",
+            "label": "Compare designs",
+            "description": "Compares candidate module boundaries in parallel and screens for design red flags.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/architect Design a shared webhook retry contract across packages/http-api and packages/worker. With checkpoint before coding.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-plan-restate-spec",
+            "command": "/in-your-own-words",
+            "label": "Restate spec",
+            "description": "Catches misreads on messy threads before any workspace file changes.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/in-your-own-words Read the linked spec and restate the date boundary rules and failure exit codes without editing files.",
+            "hasPlaceholder": false
+          }
+        ]
+      },
+      {
+        "id": "build",
+        "title": "Build & Prove",
+        "primary": [
+          {
+            "id": "build-pri-astack-mode",
+            "command": "/astack-mode",
+            "label": "/astack-mode",
+            "description": "Run the full playbook to implement, clean the diff, and prove it works live.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/astack-mode ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-pri-browser",
+            "command": "/browser",
+            "label": "/browser",
+            "description": "Delegate live web UI inspection, interaction, and screenshots to the browser subagent.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/browser ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-pri-swarm",
+            "command": "/swarm",
+            "label": "/swarm",
+            "description": "Spawn named workers with isolated workspaces and a @verifier on a shared board.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/swarm ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-pri-boost",
+            "command": "/boost",
+            "label": "/boost",
+            "description": "Three-tier multi-agent deep reasoning hierarchy for hard coupled bugs, races, and algorithms.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/boost <hard bug, race condition, or algorithm optimization with benchmark>",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "build-pri-goal",
+            "command": "/goal",
+            "label": "/goal",
+            "description": "Harness-owned continuous loop that keeps running until the done predicate holds.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/goal <task>. Done when <checkable predicate>.",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "build-pri-teamwork",
+            "command": "/teamwork",
+            "label": "/teamwork",
+            "description": "Sentinel scoping interview, binding spec, and agent teams for multi-day campaigns.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/teamwork <repo-scale migration or multi-day research campaign>",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "build-pri-tdd",
+            "command": "/tdd",
+            "label": "/tdd",
+            "description": "Write a minimal failing behavioral test first on cheap local tests.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/tdd ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-pri-deslop",
+            "command": "/deslop",
+            "label": "/deslop",
+            "description": "Strip speculative helpers, shims, and bloat before committing.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/deslop",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-pri-no-comments",
+            "command": "/no-comments",
+            "label": "/no-comments",
+            "description": "Delete narrating comments and flag workarounds via comment-sicko.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/no-comments",
+            "hasPlaceholder": false
+          }
+        ],
+        "autoSubCommands": [
+          {
+            "id": "build-auto-deslop",
+            "command": "/deslop",
+            "label": "/deslop",
+            "description": "Strip speculative helpers, shims, and bloat before committing.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/deslop",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-auto-no-comments",
+            "command": "/no-comments",
+            "label": "/no-comments",
+            "description": "Delete narrating comments and flag workarounds via comment-sicko.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/no-comments",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-auto-control-ui",
+            "command": "/control-ui",
+            "label": "/control-ui",
+            "description": "Boot isolated UI servers and verify user flows in a real browser.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/control-ui",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-auto-control-cli",
+            "command": "/control-cli",
+            "label": "/control-cli",
+            "description": "Verify CLIs, daemons, and HTTP APIs in isolated temp workspaces.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/control-cli",
+            "hasPlaceholder": false
+          }
+        ],
+        "moreCommands": [
+          {
+            "id": "build-more-typescript-best-practices",
+            "command": "/typescript-best-practices",
+            "label": "/typescript-best-practices",
+            "description": "Enforce discriminated unions, unknown boundary parsing, and strict TypeScript.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/typescript-best-practices ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-arena",
+            "command": "/arena",
+            "label": "/arena",
+            "description": "Race competing candidates in isolated branches and graft the cleanest wins.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/arena ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-fanout",
+            "command": "/fanout",
+            "label": "/fanout",
+            "description": "Run parallel subagent slices or review arms and consolidate findings.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/fanout ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-design-audit",
+            "command": "/design-audit",
+            "label": "/design-audit",
+            "description": "Audit desktop and mobile layout, keyboard nav, ARIA, and UI states live.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/design-audit",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-benchmark-checklist",
+            "command": "/benchmark-checklist",
+            "label": "/benchmark-checklist",
+            "description": "Vet performance speedups and regressions across seven empirical checks.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/benchmark-checklist",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-show-me-your-work",
+            "command": "/show-me-your-work",
+            "label": "/show-me-your-work",
+            "description": "Record an append-only TSV decision trail audited against transcripts.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/show-me-your-work",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-ketchup",
+            "command": "/ketchup",
+            "label": "/ketchup",
+            "description": "Summarize recent changes and pending human decisions in plain prose.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/ketchup ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-ketchup-video",
+            "command": "/ketchup-video",
+            "label": "/ketchup-video",
+            "description": "Catch up on recent changes as a short subtitled slide video plus open decisions.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/ketchup-video ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "build-more-bro",
+            "command": "/bro",
+            "label": "/bro",
+            "description": "Restate the last agent message in plain human language with no jargon.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/bro ",
+            "hasPlaceholder": false
+          }
+        ],
+        "examples": [
+          {
+            "id": "ex-build-feature-fix",
+            "command": "/astack-mode",
+            "label": "Feature or fix",
+            "description": "Runs the matching playbook, cleans the diff, and proves behavior on the live surface.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode Implement --dry-run on prune-sessions, run /deslop and /no-comments, and prove row counts stay unchanged via /control-cli.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-build-browser",
+            "command": "/browser",
+            "label": "UI check",
+            "description": "AStack runs it under /control-ui during Build & Prove.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/browser Open http://localhost:3000, drive the timeline sidecar, verify receipts render with zero console errors, and capture a screenshot.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-build-swarm",
+            "command": "/swarm",
+            "label": "Broad split",
+            "description": "AStack runs it for broad Build & Prove work and stacked PRs.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/swarm /astack-mode <task>. One worker per file or package in isolated workspaces, plus a @verifier that runs tests before sign-off.",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "ex-build-boost",
+            "command": "/boost",
+            "label": "Hard bug",
+            "description": "AStack suggests it from the bug-fix, perf-issue, and hillclimb playbooks. You start it.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/boost /astack-mode <hard bug>. Reproduce it, isolate the root cause, fix it, and prove it with repeated clean runs.",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "ex-build-goal",
+            "command": "/goal",
+            "label": "Until done",
+            "description": "AStack drafts the predicate. Hand it an approved plan and start the run.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/goal /astack-mode <task>. Done when <checkable predicate>.",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "ex-build-teamwork",
+            "command": "/teamwork",
+            "label": "Multi-day",
+            "description": "Starts with a scoping interview, then runs across milestones. Pairs with orchestrate.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/teamwork /astack-mode <repo-scale migration> with a scoping interview and milestone audit gates.",
+            "hasPlaceholder": true
+          }
+        ]
+      },
+      {
+        "id": "review",
+        "title": "Pre-PR Check",
+        "primary": [
+          {
+            "id": "review-pri-pre-pr",
+            "command": "/pre-pr",
+            "label": "/pre-pr",
+            "description": "Compile pr-review.md and run an isolated verifier pass before opening a PR.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/pre-pr",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-pri-run-workflow",
+            "command": "/run-workflow",
+            "label": "/run-workflow",
+            "description": "Run parallel() and pipeline() Python workflows across many files or staged phases.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/run-workflow ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-pri-blast-radius",
+            "command": "/blast-radius",
+            "label": "/blast-radius",
+            "description": "Prove downstream caller, wire, and database safety by running real code.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/blast-radius",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-pri-security-audit",
+            "command": "/security-audit",
+            "label": "/security-audit",
+            "description": "Run opt-in trust-boundary guidance or 6-phase vulnerability audits.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/security-audit",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-pri-audit-architecture",
+            "command": "/audit-architecture",
+            "label": "/audit-architecture",
+            "description": "Scan module boundaries, banned patterns, and shallow modules.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/audit-architecture",
+            "hasPlaceholder": false
+          }
+        ],
+        "autoSubCommands": [],
+        "moreCommands": [
+          {
+            "id": "review-more-review-pr",
+            "command": "/review-pr",
+            "label": "/review-pr",
+            "description": "Auto-route colleague PR reviews (1 PR, any-size queue, or PR stack) from observed git and GitHub facts.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/review-pr",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-more-interrogate",
+            "command": "/interrogate",
+            "label": "/interrogate",
+            "description": "Run multi-model adversarial review on a contested design or diff.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/interrogate ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-more-teach",
+            "command": "/teach",
+            "label": "/teach",
+            "description": "Explain a subsystem or PR step by step with diagrams and rationale.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/teach ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-more-fanout",
+            "command": "/fanout",
+            "label": "/fanout",
+            "description": "Run parallel subagent slices or review arms and consolidate findings.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/fanout ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "review-more-swarm",
+            "command": "/swarm",
+            "label": "/swarm",
+            "description": "Spawn named workers with isolated workspaces and a @verifier on a shared board.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/swarm ",
+            "hasPlaceholder": false
+          }
+        ],
+        "examples": [
+          {
+            "id": "ex-review-pre-pr",
+            "command": "/pre-pr",
+            "label": "Pre-PR proof gate",
+            "description": "Compiles the proof dossier and runs a fresh-context verifier before opening a PR.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/pre-pr Compile pr-review.md with blast-radius tier and receipts, then run isolated pr-verifier against REVIEW.md.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-review-rw",
+            "command": "/run-workflow",
+            "label": "Many files",
+            "description": "AStack runs it when many files or packages share the same staged pass.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/run-workflow Review the changed files on this branch in parallel, one reviewer per file, then run pr-verifier once on HEAD and log a one-line verdict per file.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-review-blast-radius",
+            "command": "/blast-radius",
+            "label": "Downstream safety",
+            "description": "Verifies caller contracts beyond the diff before shipping.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/blast-radius Prove downstream callers, wire formats, and persisted state stay safe by running real code.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-review-security-audit",
+            "command": "/security-audit",
+            "label": "Security check",
+            "description": "Runs PR-diff boundary guidance or a 6-phase coverage-led vulnerability audit.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/security-audit Audit trust boundaries, input validation, and auth paths touched by this diff.",
+            "hasPlaceholder": false
+          }
+        ]
+      },
+      {
+        "id": "ship",
+        "title": "Ship",
+        "primary": [
+          {
+            "id": "ship-pri-astack-mode-open-the-pr",
+            "command": "/astack-mode open the pr",
+            "label": "/astack-mode open the pr",
+            "description": "Prepare clean commits, compile the PR proof block, and open the PR.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode open the pr",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-pri-astack-mode-babysit",
+            "command": "/astack-mode babysit",
+            "label": "/astack-mode babysit",
+            "description": "Watch CI, triage review threads skeptically, and drive the PR to merge-ready.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode babysit",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-pri-schedule",
+            "command": "/schedule",
+            "label": "/schedule",
+            "description": "Schedule a one-shot timer or recurring cron check inside the active conversation.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/schedule ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-pri-astack-mode-land-the-stack",
+            "command": "/astack-mode land the stack",
+            "label": "/astack-mode land the stack",
+            "description": "Verify each PR via an independent verifier and merge bottom-up.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode land the stack",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-pri-automation",
+            "command": "/automation",
+            "label": "/automation",
+            "description": "Create a persistent App sidecar automation (sidecar.json with CRON_TZ), dormant until enabled.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/automation ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-pri-correct",
+            "command": "/correct",
+            "label": "/correct",
+            "description": "Encode recurring mistakes into types, lints, tests, or rules.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/correct ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-pri-learn",
+            "command": "/learn",
+            "label": "/learn",
+            "description": "Distill session corrections into durable rules or skills via learning_proposal.md.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "contract",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/learn ",
+            "hasPlaceholder": false
+          }
+        ],
+        "autoSubCommands": [
+          {
+            "id": "ship-auto-technical-writing",
+            "command": "/technical-writing",
+            "label": "/technical-writing",
+            "description": "Enforce clear active voice and Google/STE rules on docs and PR bodies.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/technical-writing ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-auto-unslop",
+            "command": "/unslop",
+            "label": "/unslop",
+            "description": "Remove AI writing tells, forced triplets, and filler from prose.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/unslop ",
+            "hasPlaceholder": false
+          }
+        ],
+        "moreCommands": [
+          {
+            "id": "ship-more-astack-mode-release-and-postmortem",
+            "command": "/astack-mode release-and-postmortem",
+            "label": "/astack-mode release-and-postmortem",
+            "description": "Write release notes, run post-deploy smoke checks, and close incidents.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode release-and-postmortem",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-more-reflect",
+            "command": "/reflect",
+            "label": "/reflect",
+            "description": "Mine session transcripts to propose targeted skill improvements.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/reflect",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-more-automate-me",
+            "command": "/automate-me",
+            "label": "/automate-me",
+            "description": "Distill recurring session habits into a personal workflow skill.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/automate-me ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-more-make-bot-ui",
+            "command": "/make-bot-ui",
+            "label": "/make-bot-ui",
+            "description": "Build a local or Tailscale button UI that wakes an automation webhook safely.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "compose",
+            "defaultPrompt": "/make-bot-ui ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ship-more-astack-mode-prune-worktrees",
+            "command": "/astack-mode prune worktrees",
+            "label": "/astack-mode prune worktrees",
+            "description": "Audit stale git worktrees and clones safely before removing them.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode prune worktrees",
+            "hasPlaceholder": false
+          }
+        ],
+        "examples": [
+          {
+            "id": "ex-ship-open-pr",
+            "command": "/astack-mode open the pr",
+            "label": "Clean & open PR",
+            "description": "Cleans the branch, attaches verified receipts, and opens the PR.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode Run /deslop and /no-comments over this diff, rebase clean commits, and open the PR with proof.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-ship-schedule",
+            "command": "/schedule",
+            "label": "Watch CI & threads",
+            "description": "/astack-mode babysit re-arms this timer during Ship until the PR is merge-ready.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "run",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/schedule every 10 minutes check watch-pr.mjs --pr <n> --status-only and wake me when CI finishes or new review comments arrive.",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "ex-ship-land-stack",
+            "command": "/astack-mode land the stack",
+            "label": "Land stack",
+            "description": "Requires an independent @verifier check per PR and lands contiguous green runs.",
+            "kind": "playbook",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-mode land the stack. Verify each PR via an independent verifier and merge bottom-up.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-ship-automation",
+            "command": "/automation",
+            "label": "Recurring check",
+            "description": "App only. AStack creates it dormant; you turn it on in the Automations tab.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/automation every weekday at 9am run /maintain-verification-skill on this repository and post a summary of clean, changed, or blocked features.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-ship-encode-lessons",
+            "command": "/correct",
+            "label": "Encode lessons",
+            "description": "Turns session corrections into structural checks and workspace rules.",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/correct Turn the repeat mistake from this session into a type check, lint, or test, then run /learn to propose a durable rule.",
+            "hasPlaceholder": false
+          }
+        ]
+      },
+      {
+        "id": "anytime",
+        "title": "Anytime",
+        "primary": [
+          {
+            "id": "anytime-pri-btw",
+            "command": "/btw",
+            "label": "/btw",
+            "description": "Ask a read-only contextual side question without pausing active agents or cluttering history.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/btw <quick side question while the agent keeps working>",
+            "hasPlaceholder": true
+          },
+          {
+            "id": "anytime-pri-astack-help",
+            "command": "/astack-help",
+            "label": "/astack-help",
+            "description": "Pick the right skill, playbook, or multi-agent tier without running edits.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-help",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "anytime-pri-compact",
+            "command": "/compact",
+            "label": "/compact",
+            "description": "Compact long conversation history to free context window capacity without losing active task state.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/compact",
+            "hasPlaceholder": false
+          }
+        ],
+        "autoSubCommands": [],
+        "moreCommands": [
+          {
+            "id": "anytime-more-agy-customizations",
+            "command": "/agy-customizations",
+            "label": "/agy-customizations",
+            "description": "Load Antigravity schemas, discovery precedence, and formats before authoring customizations.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/agy-customizations ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "anytime-more-antigravity-guide",
+            "command": "/antigravity-guide",
+            "label": "/antigravity-guide",
+            "description": "Answer questions about Antigravity App, CLI, IDE, Remote Agents, and SDK from official docs.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/antigravity-guide ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "anytime-more-generative-ui",
+            "command": "/generative_ui",
+            "label": "/generative_ui",
+            "description": "Build interactive HTML widgets in the App or fall back to Mermaid in the CLI.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/generative_ui ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "anytime-more-mcp-app-development",
+            "command": "/mcp-app-development",
+            "label": "/mcp-app-development",
+            "description": "Build and package single-file ui:// MCP Apps for inline chat cards and side panes.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/mcp-app-development ",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "anytime-more-plugin",
+            "command": "/plugin",
+            "label": "/plugin",
+            "description": "Open the Plugins Manager or manage, validate, and package Antigravity plugins.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "load",
+            "dispatchMode": "compose",
+            "defaultPrompt": "/plugin ",
+            "hasPlaceholder": false
+          }
+        ],
+        "examples": [
+          {
+            "id": "ex-anytime-btw",
+            "command": "/btw",
+            "label": "Quick question",
+            "description": "Opens a Side Question tab. Nothing is added to the main conversation.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/btw Which file defines the receipt freshness check?",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-anytime-subagents",
+            "command": "Delegate",
+            "label": "Side task",
+            "description": "AStack spawns focused background workers: astack-agent, comment-sicko, pr-verifier, design-critic, and security-auditor (plus built-ins research and browser).",
+            "kind": "skill",
+            "manualOnly": false,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "Delegate to a research subagent: map every caller of resolveTrustDir and report file and line.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-anytime-astack-help",
+            "command": "/astack-help",
+            "label": "Pick a skill",
+            "description": "Inspects workspace readiness and outputs one copy-ready prompt with zero edits.",
+            "kind": "skill",
+            "manualOnly": true,
+            "nativeMode": null,
+            "dispatchMode": "instant",
+            "defaultPrompt": "/astack-help Which AStack skill or native command fits this task? Recommend one copy-ready prompt without editing files.",
+            "hasPlaceholder": false
+          },
+          {
+            "id": "ex-anytime-compact",
+            "command": "/compact",
+            "label": "Checkpoint context",
+            "description": "Compacts long conversation history to free up context without losing active task state.",
+            "kind": "native",
+            "manualOnly": false,
+            "nativeMode": "recommend",
+            "dispatchMode": "instant",
+            "defaultPrompt": "/compact Compact this long conversation to free up context window capacity without losing active task state.",
+            "hasPlaceholder": false
+          }
+        ]
+      }
+    ],
+    "delegateMenu": [
+      {
+        "id": "del-swarm",
+        "command": "/swarm",
+        "label": "/swarm",
+        "description": "Split work across named workers",
+        "kind": "native",
+        "manualOnly": false,
+        "nativeMode": "run",
+        "dispatchMode": "compose",
+        "defaultPrompt": "/swarm <task>. One worker per file or package, plus a @verifier that runs the tests before sign-off.",
+        "hasPlaceholder": true
+      },
+      {
+        "id": "del-goal",
+        "command": "/goal",
+        "label": "/goal",
+        "description": "Keep going until checks pass",
+        "kind": "native",
+        "manualOnly": false,
+        "nativeMode": "recommend",
+        "dispatchMode": "compose",
+        "defaultPrompt": "/goal <task>. Done when <checkable predicate>.",
+        "hasPlaceholder": true
+      },
+      {
+        "id": "del-boost",
+        "command": "/boost",
+        "label": "/boost",
+        "description": "Stuck on a hard bug or a race",
+        "kind": "native",
+        "manualOnly": false,
+        "nativeMode": "recommend",
+        "dispatchMode": "compose",
+        "defaultPrompt": "/boost /astack-mode <hard bug>. Reproduce it, isolate the root cause, fix it, and prove it with repeated clean runs.",
+        "hasPlaceholder": true
+      },
+      {
+        "id": "del-rw",
+        "command": "/run-workflow",
+        "label": "/run-workflow",
+        "description": "Same change across many files",
+        "kind": "native",
+        "manualOnly": false,
+        "nativeMode": "run",
+        "dispatchMode": "compose",
+        "defaultPrompt": "/run-workflow For each package, apply <change> in an isolated branch workspace, run its tests, and log a one-line result per package.",
+        "hasPlaceholder": true
+      },
+      {
+        "id": "del-teamwork",
+        "command": "/teamwork",
+        "label": "/teamwork",
+        "description": "Work that will take days",
+        "kind": "native",
+        "manualOnly": false,
+        "nativeMode": "recommend",
+        "dispatchMode": "compose",
+        "defaultPrompt": "/teamwork <repo-scale migration or multi-day goal>",
+        "hasPlaceholder": true
+      },
+      {
+        "id": "del-schedule",
+        "command": "/schedule",
+        "label": "/schedule",
+        "description": "Check back on something later",
+        "kind": "native",
+        "manualOnly": false,
+        "nativeMode": "run",
+        "dispatchMode": "instant",
+        "defaultPrompt": "/schedule in 30 minutes re-run node --run test and tell me if anything regressed.",
+        "hasPlaceholder": false
+      }
+    ],
+    "colleagueReview": {
+      "primary": {
+        "id": "cr-colleague-primary",
+        "command": "/review-pr",
+        "label": "Smart PR Review",
+        "description": "Inspects PR count, stack links, diff size, shared contracts, and security boundaries to run the right sequence automatically.",
+        "kind": "skill",
+        "manualOnly": false,
+        "nativeMode": null,
+        "dispatchMode": "instant",
+        "defaultPrompt": "/review-pr Review this PR branch skeptically and run any needed checks automatically.",
+        "hasPlaceholder": false
+      },
+      "presets": [
+        {
+          "id": "cr-pre-current",
+          "command": "/review-pr",
+          "label": "Current PR",
+          "description": "Current PR",
+          "kind": "skill",
+          "manualOnly": false,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/review-pr Review this PR branch skeptically and run any needed checks automatically.",
+          "hasPlaceholder": false
+        },
+        {
+          "id": "cr-pre-queue",
+          "command": "/review-pr",
+          "label": "My review queue",
+          "description": "My review queue",
+          "kind": "skill",
+          "manualOnly": false,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/review-pr Triage all open PRs requesting my review and run deep bug checks on any PRs flagged ISSUES.",
+          "hasPlaceholder": false
+        },
+        {
+          "id": "cr-pre-stack",
+          "command": "/review-pr",
+          "label": "PR stack",
+          "description": "PR stack",
+          "kind": "skill",
+          "manualOnly": false,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/review-pr Review stacked PRs #240, #241, and #242 end-to-end.",
+          "hasPlaceholder": false
+        }
+      ],
+      "manualChecks": [
+        {
+          "id": "cr-man-p-teach",
+          "command": "/teach",
+          "label": "Understand first",
+          "description": "Map a large or unfamiliar diff",
+          "kind": "skill",
+          "manualOnly": true,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/teach me what PR #123 changes and whether it preserves prior invariants.",
+          "hasPlaceholder": false
+        },
+        {
+          "id": "cr-man-p-interrogate",
+          "command": "/interrogate",
+          "label": "Hunt real bugs",
+          "description": "Skeptical live reproduction only",
+          "kind": "skill",
+          "manualOnly": false,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/interrogate this branch against origin/main skeptically. Don't change anything. Keep only live-reproduced bugs.",
+          "hasPlaceholder": false
+        },
+        {
+          "id": "cr-man-p-blast-radius",
+          "command": "/blast-radius",
+          "label": "Check downstream impact",
+          "description": "Verify shared helper, API, or schema callers",
+          "kind": "skill",
+          "manualOnly": false,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/blast-radius Prove downstream callers, wire formats, and persisted state stay safe on this branch.",
+          "hasPlaceholder": false
+        },
+        {
+          "id": "cr-man-p-security-audit",
+          "command": "/security-audit",
+          "label": "Security check",
+          "description": "Audit auth, secrets, or untrusted input",
+          "kind": "skill",
+          "manualOnly": false,
+          "nativeMode": null,
+          "dispatchMode": "instant",
+          "defaultPrompt": "/security-audit Review trust boundaries, input validation, and auth paths touched by this PR.",
+          "hasPlaceholder": false
+        }
+      ]
+    }
   }
 }
