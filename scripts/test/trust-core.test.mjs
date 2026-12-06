@@ -905,3 +905,102 @@ test("parseHookPayload marks non-zero command payloads failed and computeFreshne
     "missing_receipts",
   );
 });
+
+test("resolveWorkspaceScope diagnoses all six git_unregistered enrollment reasons and tolerates UTF-8 BOM", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-enroll-diag-"));
+  const emptyRepo = path.join(tmp, "empty-repo");
+  const bareOrigin = path.join(tmp, "origin.git");
+  const cloneRepo = path.join(tmp, "clone");
+  const bomRepo = path.join(tmp, "bom-repo");
+  try {
+    fs.mkdirSync(emptyRepo, { recursive: true });
+    execFileSync("git", ["init", "-b", "develop"], { cwd: emptyRepo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: emptyRepo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: emptyRepo, stdio: "ignore" });
+    fs.writeFileSync(path.join(emptyRepo, "README.md"), "# Dev\n", "utf8");
+    execFileSync("git", ["add", "README.md"], { cwd: emptyRepo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init develop"], { cwd: emptyRepo, stdio: "ignore" });
+    const noBaseScope = resolveWorkspaceScope(emptyRepo);
+    assert.equal(noBaseScope.kind, "git_unregistered");
+    assert.equal(noBaseScope.enrollment?.reason, "no_base_ref");
+    assert.equal(noBaseScope.enrollment?.currentBranch, "develop");
+
+    execFileSync("git", ["init", "--bare", "-b", "main", bareOrigin], { stdio: "ignore" });
+    execFileSync("git", ["clone", bareOrigin, cloneRepo], { stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["checkout", "-b", "main"], { cwd: cloneRepo, stdio: "ignore" });
+    fs.writeFileSync(path.join(cloneRepo, "README.md"), "# Init\n", "utf8");
+    execFileSync("git", ["add", "README.md"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init main"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["push", "-u", "origin", "main"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["remote", "set-head", "origin", "main"], { cwd: cloneRepo, stdio: "ignore" });
+
+    const missingScope = resolveWorkspaceScope(cloneRepo);
+    assert.equal(missingScope.kind, "git_unregistered");
+    assert.equal(missingScope.baseRef, "origin/main");
+    assert.equal(missingScope.enrollment?.reason, "missing_policy");
+    assert.equal(missingScope.enrollment?.workingTreePresent, false);
+
+    execFileSync("git", ["checkout", "-b", "feat/setup"], { cwd: cloneRepo, stdio: "ignore" });
+    fs.mkdirSync(path.join(cloneRepo, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(cloneRepo, ".agents", "risk-policy.json"), '{"schemaVersion":1}\n', "utf8");
+    const uncommittedFeat = resolveWorkspaceScope(cloneRepo);
+    assert.equal(uncommittedFeat.kind, "git_unregistered");
+    assert.equal(uncommittedFeat.enrollment?.reason, "uncommitted_policy");
+    assert.equal(uncommittedFeat.enrollment?.currentBranch, "feat/setup");
+    assert.equal(uncommittedFeat.enrollment?.workingTreePresent, true);
+
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "branch policy"], { cwd: cloneRepo, stdio: "ignore" });
+    const branchOnlyScope = resolveWorkspaceScope(cloneRepo);
+    assert.equal(branchOnlyScope.kind, "git_unregistered");
+    assert.equal(branchOnlyScope.enrollment?.reason, "branch_only_policy");
+    assert.equal(branchOnlyScope.enrollment?.currentBranch, "feat/setup");
+
+    execFileSync("git", ["checkout", "main"], { cwd: cloneRepo, stdio: "ignore" });
+    fs.mkdirSync(path.join(cloneRepo, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(cloneRepo, ".agents", "risk-policy.json"), '{"schemaVersion":1}\n', "utf8");
+    const uncommittedMain = resolveWorkspaceScope(cloneRepo);
+    assert.equal(uncommittedMain.kind, "git_unregistered");
+    assert.equal(uncommittedMain.enrollment?.reason, "uncommitted_policy");
+    assert.equal(uncommittedMain.enrollment?.currentBranch, "main");
+    assert.equal(uncommittedMain.enrollment?.localBaseRef, "main");
+
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "commit policy on main"], { cwd: cloneRepo, stdio: "ignore" });
+    const pendingSync = resolveWorkspaceScope(cloneRepo);
+    assert.equal(pendingSync.kind, "git_unregistered");
+    assert.equal(pendingSync.enrollment?.reason, "pending_remote_sync");
+    assert.equal(pendingSync.enrollment?.localBaseRef, "main");
+    assert.match(pendingSync.enrollment?.hint ?? "", /git push origin main/);
+
+    execFileSync("git", ["push", "origin", "main"], { cwd: cloneRepo, stdio: "ignore" });
+    const enrolledScope = resolveWorkspaceScope(cloneRepo);
+    assert.equal(enrolledScope.kind, "enrolled_repo");
+    assert.equal(enrolledScope.baseRef, "origin/main");
+
+    fs.writeFileSync(path.join(cloneRepo, ".agents", "risk-policy.json"), "{broken json", "utf8");
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "break policy json"], { cwd: cloneRepo, stdio: "ignore" });
+    execFileSync("git", ["push", "origin", "main"], { cwd: cloneRepo, stdio: "ignore" });
+    const invalidBase = resolveWorkspaceScope(cloneRepo);
+    assert.equal(invalidBase.kind, "git_unregistered");
+    assert.equal(invalidBase.enrollment?.reason, "invalid_base_policy");
+    assert.ok(invalidBase.enrollment?.baseError);
+
+    fs.mkdirSync(bomRepo, { recursive: true });
+    execFileSync("git", ["init", "-b", "main"], { cwd: bomRepo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: bomRepo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: bomRepo, stdio: "ignore" });
+    fs.mkdirSync(path.join(bomRepo, ".agents"), { recursive: true });
+    fs.writeFileSync(path.join(bomRepo, ".agents", "risk-policy.json"), '\uFEFF{"schemaVersion":1}\n', "utf8");
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: bomRepo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "bom policy"], { cwd: bomRepo, stdio: "ignore" });
+    const bomScope = resolveWorkspaceScope(bomRepo);
+    assert.equal(bomScope.kind, "enrolled_repo");
+    assert.equal(bomScope.baseRef, "main");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

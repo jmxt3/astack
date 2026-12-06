@@ -133,6 +133,29 @@ export function inspectWorkspace({
   if (fs.existsSync(globalRule)) modelRules.push("~/.gemini/config/rules/astack-models.md");
   if (fs.existsSync(repoRule)) modelRules.push(".agents/rules/astack-models.md");
 
+  let trustEnrollment = {
+    kind: "non_repo",
+    baseRef: null,
+    reason: null,
+    hint: null,
+  };
+  try {
+    const scope = resolveWorkspaceScope(resolvedCwd);
+    trustEnrollment = {
+      kind: scope.kind,
+      baseRef: scope.baseRef ?? null,
+      reason: scope.kind === "git_unregistered" ? (scope.enrollment?.reason ?? "missing_policy") : null,
+      hint: scope.kind === "git_unregistered" ? (scope.enrollment?.hint ?? null) : null,
+    };
+  } catch {
+    trustEnrollment = {
+      kind: "non_repo",
+      baseRef: null,
+      reason: null,
+      hint: null,
+    };
+  }
+
   return {
     workspace,
     cwd: resolvedCwd,
@@ -144,6 +167,7 @@ export function inspectWorkspace({
     policies,
     ...(hooksError ? { hooksError } : {}),
     modelRules,
+    trustEnrollment,
   };
 }
 
@@ -166,6 +190,13 @@ export function formatSetupBanner(status) {
     .filter(([, present]) => present)
     .map(([key]) => key);
   const policiesText = activePolicies.length > 0 ? activePolicies.join(", ") : "defaults (unconfigured)";
+  const te = status.trustEnrollment;
+  const trustText =
+    te?.kind === "enrolled_repo"
+      ? `enrolled (${te.baseRef})`
+      : te?.kind === "git_unregistered"
+        ? `off (${te.reason || "unenrolled"} — ${te.hint || "commit .agents/risk-policy.json on base branch"})`
+        : "inactive (non-git workspace)";
 
   return [
     ASTACK_ASCII_LOGO,
@@ -175,6 +206,7 @@ export function formatSetupBanner(status) {
     `  formal verify : ${formalText}`,
     `  safety hooks  : ${hooksText}`,
     `  repo policies : ${policiesText}`,
+    `  trust / auto  : ${trustText}`,
     `  model routing : ${modelText}`,
   ].join("\n");
 }
@@ -445,11 +477,11 @@ export function runWorkspaceDoctor({
     } else {
       checks.push({
         id: "trust-ledger",
-        status: "info",
+        status: scope.kind === "git_unregistered" && scope.enrollment?.reason === "invalid_base_policy" ? "warn" : "info",
         detail:
           scope.kind === "non_repo"
             ? "Non-git workspace (trust ledger inactive)."
-            : "Unenrolled git repo (commit .agents/risk-policy.json on base branch to enroll).",
+            : scope.enrollment?.hint || "Unenrolled git repo (commit .agents/risk-policy.json on base branch to enroll).",
       });
     }
   } catch {

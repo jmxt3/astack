@@ -561,7 +561,7 @@ function handleGetTrustStatus(args = {}, context = {}) {
     scope.kind === "non_repo"
       ? "Scope: non_repo (AStack trust inactive)"
       : scope.kind === "git_unregistered"
-        ? `Scope: git_unregistered (repoId=${scope.repoId}, Trust OFF)`
+        ? `Scope: git_unregistered (repoId=${scope.repoId}, Trust OFF)${scope.enrollment?.hint ? ` — ${scope.enrollment.hint}` : ""}`
         : `Scope: enrolled_repo (repoId=${scope.repoId}, beast=${trust.beastOn ? "on" : "off"}, promotion=${trust.promotionMode}, chain=${trust.chainValid ? "valid" : "BROKEN"})`;
 
   const text = [
