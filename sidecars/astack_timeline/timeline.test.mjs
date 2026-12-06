@@ -2982,6 +2982,53 @@ test("evaluateTimelineSnapshot invalidates cached workspace scope and policy on 
   }
 });
 
+test("evaluateTimelineSnapshot exposes trust.enrollment reasons across transitions and invalidates cache on custom default branches", () => {
+  const { root, brainDir, workspaceDir } = makeFixture("astack-tl-enroll-");
+  const bareOrigin = path.join(root, "origin.git");
+  const convId = "conv-enroll-diag";
+  try {
+    execFileSync("git", ["init", "--bare", "-b", "develop", bareOrigin], { stdio: "ignore" });
+    execFileSync("git", ["clone", bareOrigin, workspaceDir], { stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "T"], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["checkout", "-b", "develop"], { cwd: workspaceDir, stdio: "ignore" });
+    writeText(path.join(workspaceDir, "README.md"), "# Init develop\n");
+    execFileSync("git", ["add", "."], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["push", "-u", "origin", "develop"], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["remote", "set-head", "origin", "develop"], { cwd: workspaceDir, stdio: "ignore" });
+
+    const sMissing = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    assert.equal(sMissing.trust.scopeKind, "git_unregistered");
+    assert.equal(sMissing.trust.enrollment?.reason, "missing_policy");
+
+    execFileSync("git", ["checkout", "-b", "feat/enroll"], { cwd: workspaceDir, stdio: "ignore" });
+    writeText(path.join(workspaceDir, ".agents", "risk-policy.json"), JSON.stringify({ schemaVersion: 1 }, null, 2));
+    const sUncommitted = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    assert.equal(sUncommitted.trust.enrollment?.reason, "uncommitted_policy");
+
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "branch only"], { cwd: workspaceDir, stdio: "ignore" });
+    const sBranchOnly = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    assert.equal(sBranchOnly.trust.enrollment?.reason, "branch_only_policy");
+
+    execFileSync("git", ["checkout", "develop"], { cwd: workspaceDir, stdio: "ignore" });
+    execFileSync("git", ["merge", "--ff-only", "feat/enroll"], { cwd: workspaceDir, stdio: "ignore" });
+    const sPendingSync = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    assert.equal(sPendingSync.trust.enrollment?.reason, "pending_remote_sync");
+    assert.equal(sPendingSync.trust.enrollment?.localBaseRef, "develop");
+
+    execFileSync("git", ["push", "origin", "develop"], { cwd: workspaceDir, stdio: "ignore" });
+    const sEnrolled = evaluateTimelineSnapshot({ conversationId: convId, brainDir, workspaceDir });
+    assert.equal(sEnrolled.trust.scopeKind, "enrolled_repo");
+    assert.equal(sEnrolled.trust.enrolled, true);
+    assert.equal(sEnrolled.trust.baseRef, "origin/develop");
+    assert.equal(sEnrolled.trust.enrollment, null);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("main-agent active turns light up running blue flame across stages and hold compound open-PR prompts queued until Build & Review finish", () => {
   const { root, brainDir, workspaceDir } = makeFixture("astack-tl-main-turn-");
   try {

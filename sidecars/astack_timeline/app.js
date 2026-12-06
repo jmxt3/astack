@@ -5741,23 +5741,86 @@
 
         beastDrawer.append(r1, r2, r3, foot);
       } else if (snap.trust?.scopeKind === "git_unregistered" && state.beastDrawerOpen) {
+        const enr = snap.trust.enrollment || null;
+        const reason = enr?.reason || "missing_policy";
+        const baseLabel = enr?.baseRef || snap.trust.baseRef || "main";
+        const targetBranch = enr?.localBaseRef || baseLabel;
+        const isOriginBase = Boolean(enr?.baseRef && enr.baseRef.startsWith("origin/"));
         beastDrawer.classList.remove("hidden");
-        beastDrawer.appendChild(
-          el(
-            "p",
-            "setup-drawer-detail",
-            "Auto Mode is enabled per repository. Add .agents/risk-policy.json on your base branch (main) to enroll this repo.",
-          ),
+        beastDrawer.dataset.enrollmentReason = reason;
+        const detail = el(
+          "p",
+          "setup-drawer-detail",
+          enr?.hint ||
+            `Auto Mode is enabled per repository. Add .agents/risk-policy.json on your base branch (${baseLabel}) to enroll this repo.`,
         );
+        beastDrawer.appendChild(detail);
         const chips = el("div", "chips");
-        const setupMeta = lookupCommandMeta(snap, "/setup-astack") || {
-          command: "/setup-astack",
-          copyText: "/setup-astack",
-          state: "next",
+        const addSetupChip = () => {
+          const setupMeta = lookupCommandMeta(snap, "/setup-astack") || {
+            command: "/setup-astack",
+            copyText: "/setup-astack",
+            state: "next",
+          };
+          chips.appendChild(buildCommandChip({ ...setupMeta, command: "/setup-astack", copyText: "/setup-astack", state: "next" }));
         };
-        chips.appendChild(buildCommandChip({ ...setupMeta, command: "/setup-astack", copyText: "/setup-astack", state: "next" }));
+        if (!enr || reason === "missing_policy") {
+          addSetupChip();
+        } else if (reason === "pending_remote_sync") {
+          if (enr.localBaseRef) {
+            chips.appendChild(buildCopyActionPill(`git push origin ${enr.localBaseRef}`, `git push origin ${enr.localBaseRef}`));
+          }
+          chips.appendChild(buildCopyActionPill("git fetch origin", "git fetch origin"));
+        } else if (reason === "uncommitted_policy") {
+          if (enr.workingTreeError) {
+            chips.appendChild(
+              buildCopyActionPill(
+                "Copy fix prompt",
+                `Fix invalid JSON in .agents/risk-policy.json (${enr.workingTreeError}) and commit it to ${targetBranch}.`,
+              ),
+            );
+          } else if (enr.currentBranch && (enr.currentBranch === enr.baseRef || enr.currentBranch === enr.localBaseRef)) {
+            const commitCmd = `git add .agents/risk-policy.json && git commit -m "chore: enroll repo in AStack trust"${isOriginBase ? ` && git push origin ${enr.localBaseRef || enr.currentBranch}` : ""}`;
+            chips.appendChild(buildCopyActionPill("Copy commit command", commitCmd));
+          } else {
+            chips.appendChild(
+              buildCopyActionPill(
+                "Copy enrollment prompt",
+                `Commit .agents/risk-policy.json and merge/push it to ${targetBranch}${isOriginBase ? ` (then sync ${enr.baseRef})` : ""} so Auto Mode enrolls this repo.`,
+              ),
+            );
+            if (isOriginBase) {
+              chips.appendChild(buildCopyActionPill("git fetch origin", "git fetch origin"));
+            }
+          }
+        } else if (reason === "branch_only_policy") {
+          chips.appendChild(
+            buildCopyActionPill(
+              "Copy merge prompt",
+              `Merge .agents/risk-policy.json from ${enr.currentBranch || "this branch"} into ${targetBranch}${isOriginBase ? ` and sync ${enr.baseRef}` : ""} to enroll this repo.`,
+            ),
+          );
+          if (isOriginBase) {
+            chips.appendChild(buildCopyActionPill("git fetch origin", "git fetch origin"));
+          }
+        } else if (reason === "invalid_base_policy") {
+          chips.appendChild(
+            buildCopyActionPill(
+              "Copy fix prompt",
+              `Fix invalid JSON in .agents/risk-policy.json on ${baseLabel} (${enr.baseError || "parse error"}) and commit it so Auto Mode enrolls this repo.`,
+            ),
+          );
+        } else if (reason === "no_base_ref") {
+          chips.appendChild(buildCopyActionPill("git remote set-head origin -a", "git remote set-head origin -a"));
+          if (!enr.workingTreePresent) {
+            addSetupChip();
+          }
+        } else {
+          addSetupChip();
+        }
         beastDrawer.appendChild(chips);
       } else {
+        delete beastDrawer.dataset.enrollmentReason;
         beastDrawer.classList.add("hidden");
       }
     }

@@ -236,12 +236,16 @@ export function resolvePendingHumanReviews(pendingHumanReviews = null) {
   return Number.isInteger(num) && num >= 0 ? num : null;
 }
 
+function stripUtf8Bom(text) {
+  return String(text ?? "").replace(/^\uFEFF/, "");
+}
+
 function readJsonIfExists(filePath) {
   if (!fs.existsSync(filePath)) return { present: false, data: null, error: null };
   try {
     return {
       present: true,
-      data: JSON.parse(fs.readFileSync(filePath, "utf8")),
+      data: JSON.parse(stripUtf8Bom(fs.readFileSync(filePath, "utf8"))),
       error: null,
     };
   } catch (err) {
@@ -334,7 +338,7 @@ export function loadRiskPolicy(workspaceDir, options = {}) {
       return { present: false, path: ".agents/risk-policy.json", policy: structuredClone(DEFAULT_RISK_POLICY), error: null };
     }
     try {
-      const custom = JSON.parse(raw);
+      const custom = JSON.parse(stripUtf8Bom(raw));
       if (!custom || typeof custom !== "object") {
         return { present: true, path: ".agents/risk-policy.json", policy: structuredClone(DEFAULT_RISK_POLICY), error: null };
       }
@@ -524,6 +528,82 @@ function detectEnabledTimelineSidecar({ artifactDir = "", configPath = null } = 
 }
 
 /**
+ * Diagnoses why an unenrolled git repository (`git_unregistered`) is not yet enrolled on `baseRef`.
+ */
+function diagnoseUnenrolledRepo(repoRoot, { baseRef, baseLoaded } = {}) {
+  const currentBranch = tryGit(repoRoot, ["symbolic-ref", "--quiet", "--short", "HEAD"])?.trim() || null;
+  const wtLoaded = loadRiskPolicy(repoRoot);
+  const workingTreePresent = Boolean(wtLoaded.present);
+  const workingTreeError = wtLoaded.error ?? null;
+  const baseError = baseLoaded?.error ?? null;
+
+  let localBaseRef = null;
+  if (baseRef && baseRef.startsWith("origin/")) {
+    const candidate = baseRef.slice("origin/".length);
+    if (candidate && tryGit(repoRoot, ["rev-parse", "--verify", `refs/heads/${candidate}`]) !== null) {
+      localBaseRef = candidate;
+    }
+  }
+
+  let reason = "missing_policy";
+  let hint = "";
+
+  if (!baseRef) {
+    reason = "no_base_ref";
+    const gitOk = currentBranch !== null || tryGit(repoRoot, ["--version"]) !== null;
+    if (!gitOk) {
+      hint =
+        "Git could not be executed in this workspace (check PATH or git safe.directory) to verify base-branch enrollment.";
+    } else if (currentBranch) {
+      hint = `No default base branch (origin/HEAD, origin/main, main, origin/master, master) found (current branch: ${currentBranch}). Set origin/HEAD via \`git remote set-head origin -a\` or create a main branch with .agents/risk-policy.json to enroll.`;
+    } else {
+      hint =
+        "No base branch commit found yet. Create an initial commit with .agents/risk-policy.json on main to enroll.";
+    }
+  } else if (baseLoaded?.present && baseLoaded?.error) {
+    reason = "invalid_base_policy";
+    hint = `.agents/risk-policy.json on ${baseRef} has invalid JSON (${baseLoaded.error}). Fix the JSON and commit it to ${baseRef} to enroll.`;
+  } else {
+    const localLoaded = localBaseRef ? loadRiskPolicy(repoRoot, { baseRef: localBaseRef }) : null;
+    if (localLoaded?.present && !localLoaded?.error) {
+      reason = "pending_remote_sync";
+      hint = `.agents/risk-policy.json is committed on local ${localBaseRef}, but ${baseRef} does not have it yet. Push (\`git push origin ${localBaseRef}\`) or run \`git fetch origin\` to enroll.`;
+    } else {
+      const headLoaded = loadRiskPolicy(repoRoot, { baseRef: "HEAD" });
+      if (headLoaded.present && !headLoaded.error) {
+        reason = "branch_only_policy";
+        const target = localBaseRef || baseRef;
+        hint = `.agents/risk-policy.json is committed on ${currentBranch || "HEAD"}, not on ${baseRef}. Merge it into ${target}${baseRef.startsWith("origin/") ? " and run `git fetch origin`" : ""} to enroll.`;
+      } else if (workingTreePresent) {
+        reason = "uncommitted_policy";
+        if (workingTreeError) {
+          hint = `.agents/risk-policy.json exists locally but has invalid JSON (${workingTreeError}). Fix it and commit to ${baseRef} to enroll.`;
+        } else if (currentBranch && (currentBranch === baseRef || currentBranch === localBaseRef)) {
+          hint = `.agents/risk-policy.json exists locally (uncommitted) on ${currentBranch}. Commit it${baseRef.startsWith("origin/") ? ` and push to ${baseRef}` : ""} to enroll.`;
+        } else {
+          const target = localBaseRef || baseRef;
+          hint = `.agents/risk-policy.json exists locally (uncommitted)${currentBranch ? ` on ${currentBranch}` : ""}, not on ${baseRef}. Commit and merge/push it to ${target} to enroll.`;
+        }
+      } else {
+        reason = "missing_policy";
+        hint = `Auto Mode is enabled per repository. Run /setup-astack to scaffold .agents/risk-policy.json, then commit it on ${baseRef} to enroll.`;
+      }
+    }
+  }
+
+  return {
+    reason,
+    baseRef: baseRef ?? null,
+    localBaseRef,
+    currentBranch,
+    workingTreePresent,
+    workingTreeError,
+    baseError,
+    hint,
+  };
+}
+
+/**
  * Resolves `WorkspaceScope` with tamper-resistant base-branch enrollment detection unless `checkEnrollment: false`.
  */
 export function resolveEnrolledWorkspaceScope(workspaceDir, options = {}) {
@@ -537,8 +617,24 @@ export function resolveEnrolledWorkspaceScope(workspaceDir, options = {}) {
       options.policyLoader ??
       ((repoRoot, explicitBase) => {
         const baseRef = resolveBaseRef(repoRoot, explicitBase);
-        if (!baseRef) return { present: false, baseRef: null, error: null };
+        if (!baseRef) {
+          return {
+            present: false,
+            baseRef: null,
+            error: null,
+            enrollment: diagnoseUnenrolledRepo(repoRoot, { baseRef: null, baseLoaded: null }),
+          };
+        }
         const loaded = loadRiskPolicy(repoRoot, { baseRef });
+        options.onPolicyLoaded?.(loaded, baseRef);
+        if (!loaded.present || loaded.error) {
+          return {
+            present: loaded.present,
+            baseRef,
+            error: loaded.error ?? null,
+            enrollment: diagnoseUnenrolledRepo(repoRoot, { baseRef, baseLoaded: loaded }),
+          };
+        }
         return { present: loaded.present, baseRef, error: loaded.error ?? null };
       }),
   });

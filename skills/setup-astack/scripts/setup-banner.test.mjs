@@ -433,3 +433,55 @@ test("scaffoldRepoPolicies --preset factory scaffolds .out-of-scope/README.md an
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("inspectWorkspace, formatSetupBanner, and runWorkspaceDoctor surface trustEnrollment across non_repo, uncommitted_policy, invalid_base_policy, and enrolled_repo", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "astack-banner-enroll-"));
+  try {
+    const nonGit = path.join(tmp, "non-git");
+    const repo = path.join(tmp, "repo");
+    const homeDir = path.join(tmp, "home");
+    const pluginRoot = path.join(tmp, "plugin");
+    fs.mkdirSync(nonGit, { recursive: true });
+    fs.mkdirSync(repo, { recursive: true });
+    fs.mkdirSync(homeDir, { recursive: true });
+    writeFile(path.join(pluginRoot, "hooks.json"), JSON.stringify({}));
+
+    const nonGitStatus = inspectWorkspace({ cwd: nonGit, homeDir, pluginRoot });
+    assert.equal(nonGitStatus.trustEnrollment.kind, "non_repo");
+    assert.match(formatSetupBanner(nonGitStatus), /trust \/ auto  : inactive \(non-git workspace\)/);
+
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: repo, stdio: "ignore" });
+    writeFile(path.join(repo, "README.md"), "# Init\n");
+    execFileSync("git", ["add", "README.md"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: repo, stdio: "ignore" });
+
+    writeFile(path.join(repo, ".agents", "skills", "verify-app", "SKILL.md"), "---\nname: verify-app\ndescription: app\n---\n");
+    writeFile(path.join(repo, ".agents", "risk-policy.json"), JSON.stringify({ schemaVersion: 1 }, null, 2));
+    const uncommittedStatus = inspectWorkspace({ cwd: repo, homeDir, pluginRoot });
+    assert.equal(uncommittedStatus.trustEnrollment.kind, "git_unregistered");
+    assert.equal(uncommittedStatus.trustEnrollment.reason, "uncommitted_policy");
+    assert.match(formatSetupBanner(uncommittedStatus), /trust \/ auto  : off \(uncommitted_policy/);
+    const uncommittedDoctor = runWorkspaceDoctor({ cwd: repo, homeDir, pluginRoot });
+    assert.equal(uncommittedDoctor.ok, true);
+    assert.equal(uncommittedDoctor.checks.find((c) => c.id === "trust-ledger")?.status, "info");
+    assert.match(uncommittedDoctor.checks.find((c) => c.id === "trust-ledger")?.detail ?? "", /uncommitted/);
+
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "enroll"], { cwd: repo, stdio: "ignore" });
+    const enrolledStatus = inspectWorkspace({ cwd: repo, homeDir, pluginRoot });
+    assert.equal(enrolledStatus.trustEnrollment.kind, "enrolled_repo");
+    assert.equal(enrolledStatus.trustEnrollment.baseRef, "main");
+    assert.match(formatSetupBanner(enrolledStatus), /trust \/ auto  : enrolled \(main\)/);
+
+    writeFile(path.join(repo, ".agents", "risk-policy.json"), "{broken json");
+    execFileSync("git", ["add", ".agents/risk-policy.json"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "break policy"], { cwd: repo, stdio: "ignore" });
+    const invalidDoctor = runWorkspaceDoctor({ cwd: repo, homeDir, pluginRoot });
+    assert.equal(invalidDoctor.ok, false);
+    assert.equal(invalidDoctor.checks.find((c) => c.id === "trust-ledger")?.status, "warn");
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

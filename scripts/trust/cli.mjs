@@ -43,7 +43,8 @@ function formatStatusReport({ scope, trust }) {
     return "WorkspaceScope: non_repo (AStack Earned Trust inactive outside git repositories)";
   }
   if (scope.kind === "git_unregistered") {
-    return `WorkspaceScope: git_unregistered (repoId=${scope.repoId})\nTrust: Off (commit .agents/risk-policy.json on base branch to enroll)`;
+    const hint = scope.enrollment?.hint || "Commit .agents/risk-policy.json on base branch to enroll.";
+    return `WorkspaceScope: git_unregistered (repoId=${scope.repoId})\nTrust: Off (${hint})`;
   }
   const lines = [
     `WorkspaceScope: enrolled_repo (repoId=${scope.repoId}, base=${scope.baseRef})`,
@@ -123,7 +124,8 @@ export function runTrustCli(argv = []) {
     const msg =
       scope.kind === "non_repo"
         ? "Command requires an enrolled git repository (current directory is non_repo)."
-        : "Repository is git_unregistered. Commit .agents/risk-policy.json on the base branch to enroll.";
+        : scope.enrollment?.hint ||
+          "Repository is git_unregistered. Commit .agents/risk-policy.json on the base branch to enroll.";
     return {
       ok: false,
       exitCode: 2,
