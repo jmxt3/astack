@@ -104,7 +104,6 @@ test("placeholder tokens strictly force compose dispatch mode even on presets", 
     assert.equal(item.dispatchMode, "compose", `Expected compose dispatchMode for ${item.id}`);
   }
 
-  // Known concrete presets without placeholders can send immediately.
   const prePr = payload.stages.flatMap((s) => s.primary).find((i) => i.command === "/pre-pr");
   assert.equal(prePr?.dispatchMode, "instant");
   assert.equal(prePr?.hasPlaceholder, false);
@@ -116,7 +115,6 @@ test("placeholder tokens strictly force compose dispatch mode even on presets", 
   assert.equal(astackMode?.dispatchMode, "compose");
   assert.equal(astackMode?.manualOnly, true);
 
-  // Explicit unit check with isPreset=true + placeholder.
   const fakePreset = classifyCommandDispatch(
     {
       id: "test-placeholder",

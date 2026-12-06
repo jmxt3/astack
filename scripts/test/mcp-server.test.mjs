@@ -814,7 +814,6 @@ test("open_astack_workbench invalidates cache on findings, intent, and settings 
       });
       assert.equal(rAfterSettings.result.structuredContent.cacheHit, false);
 
-      // 4. Touching command-catalog.json mtime must invalidate cached Workbench state
       const catalogPath = path.join(rootDir, "sidecars", "astack_timeline", "command-catalog.json");
       const origStat = fs.statSync(catalogPath);
       try {

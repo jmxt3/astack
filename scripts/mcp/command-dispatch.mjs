@@ -283,7 +283,6 @@ export function buildCommandLauncherPayload({
     };
   });
 
-  // Ensure every invocable command in commandDocs is reachable cleanly in a stage.
   const stageById = new Map(stages.map((s) => [s.id, s]));
   for (const [cmdName, doc] of Object.entries(catalog.commandDocs)) {
     if (doc.invocable === false || !INVOCABLE_KINDS.has(doc.kind) || placedCommands.has(cmdName)) {

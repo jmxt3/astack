@@ -190,7 +190,6 @@ test("instant pill sends once and enforces double-submit lock while Promise is p
     assert.equal(sent.length, 1);
     assert.equal(sent[0].text, "/deslop");
 
-    // Re-queried pill must be disabled while in flight and second click blocked.
     const pillDuringSend = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
     assert.equal(pillDuringSend.disabled, true);
     pillDuringSend.click();
@@ -220,7 +219,6 @@ test("Shift+Click on instant pill and clicking compose placeholder pill load and
       },
     };
 
-    // 1. Shift+Click instant pill /deslop -> compose without sending
     renderCommands(dom.root, payload, actions, { compact: false });
     const deslopPill = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
     deslopPill.click({ shiftKey: true });
@@ -228,7 +226,6 @@ test("Shift+Click on instant pill and clicking compose placeholder pill load and
     const inputAfterShift = dom.root.querySelector(".cmd-input");
     assert.equal(inputAfterShift.value, "/deslop");
 
-    // 2. Compose placeholder preset in Delegate (/swarm) -> selects <task> range
     const swarmRunBtn = dom.root.querySelectorAll("button").find((b) => b.dataset.presetId === "del-swarm");
     assert.ok(swarmRunBtn, "Expected Delegate /swarm button");
     swarmRunBtn.click();
@@ -241,7 +238,6 @@ test("Shift+Click on instant pill and clicking compose placeholder pill load and
     assert.equal(input.selectionStart, startIdx);
     assert.equal(input.selectionEnd, startIdx + "<task>".length);
 
-    // Edit text and press Enter to dispatch
     input.value = "/swarm Split MCP views";
     input.dispatchEvent({ type: "input" });
     input.dispatchEvent({ type: "keydown", key: "Enter", shiftKey: false });
@@ -333,7 +329,6 @@ test("rejected Promise and { isError: true } preserve composer draft and highlig
 test("degrades cleanly to clipboard copy when !hostCaps.message or dispatchMode === copy_only, and search filters stages", async () => {
   const dom = installFakeDom();
   try {
-    // 1. Degraded !hostCaps.message
     const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
     let sendCalls = 0;
     const statuses = [];
@@ -359,7 +354,6 @@ test("degrades cleanly to clipboard copy when !hostCaps.message or dispatchMode 
     assert.deepEqual(dom.copied, ["/deslop"]);
     assert.match(statuses.at(-1) || "", /Copied \/deslop/);
 
-    // 2. Search filter narrows rendered pills
     const search = dom.root.querySelector(".cmd-search");
     search.value = "statechart";
     search.dispatchEvent({ type: "input" });
@@ -367,7 +361,6 @@ test("degrades cleanly to clipboard copy when !hostCaps.message or dispatchMode 
     assert.ok(visibleCmds.includes("/statechart"));
     assert.equal(visibleCmds.includes("/deslop"), false);
 
-    // 3. Explicit copy_only item shows "Copy for /" badge
     const dom2 = installFakeDom();
     try {
       const h2Payload = buildCommandLauncherPayload({

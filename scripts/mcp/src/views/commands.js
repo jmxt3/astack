@@ -170,7 +170,9 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     const head = domEl("div", "cmd-preset-head");
     const info = domEl("div", "cmd-preset-info");
     info.appendChild(domEl("span", "cmd-preset-title", item.label || item.command));
-    info.appendChild(domEl("code", "mono cmd-preset-cmd", item.command));
+    if (item.command && item.label !== item.command) {
+      info.appendChild(domEl("code", "mono cmd-preset-cmd", item.command));
+    }
     head.appendChild(info);
 
     const btns = domEl("div", "cmd-preset-actions");
@@ -320,6 +322,41 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     return box;
   };
 
+  const appendStageCommandGroups = (container, stageId, { primary, autoSubs, moreCmds, forceShowMore, onToggleMore }) => {
+    if (primary.length > 0) {
+      const pills = domEl("div", "cmd-pills");
+      for (const item of primary) pills.appendChild(buildPill(item));
+      container.appendChild(pills);
+    }
+    if (autoSubs.length > 0) {
+      container.appendChild(domEl("div", "cmd-sublabel", "Triggered automatically"));
+      const pills = domEl("div", "cmd-pills");
+      for (const item of autoSubs) pills.appendChild(buildPill(item));
+      container.appendChild(pills);
+    }
+    if (moreCmds.length > 0) {
+      const showingMore = forceShowMore || state.showMoreByStage.has(stageId);
+      const moreBtn = domEl(
+        "button",
+        "btn btn-sm cmd-more-toggle",
+        showingMore ? `Hide extra (${moreCmds.length})` : `More commands (${moreCmds.length})`,
+      );
+      moreBtn.type = "button";
+      moreBtn.setAttribute("aria-expanded", String(showingMore));
+      moreBtn.addEventListener("click", () => {
+        if (state.showMoreByStage.has(stageId)) state.showMoreByStage.delete(stageId);
+        else state.showMoreByStage.add(stageId);
+        onToggleMore();
+      });
+      container.appendChild(moreBtn);
+      if (showingMore) {
+        const pills = domEl("div", "cmd-pills");
+        for (const item of moreCmds) pills.appendChild(buildPill(item));
+        container.appendChild(pills);
+      }
+    }
+  };
+
   const renderSectionsInto = (host) => {
     const q = state.searchQuery.trim().toLowerCase();
     const frag = document.createDocumentFragment();
@@ -380,38 +417,13 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       det.appendChild(sum);
 
       const body = domEl("div", "cmd-stage-body");
-      if (primary.length > 0) {
-        const pills = domEl("div", "cmd-pills");
-        for (const item of primary) pills.appendChild(buildPill(item));
-        body.appendChild(pills);
-      }
-      if (autoSubs.length > 0) {
-        body.appendChild(domEl("div", "cmd-sublabel", "Triggered automatically"));
-        const pills = domEl("div", "cmd-pills");
-        for (const item of autoSubs) pills.appendChild(buildPill(item));
-        body.appendChild(pills);
-      }
-      if (moreCmds.length > 0) {
-        const showingMore = q || state.showMoreByStage.has(stage.id);
-        const moreBtn = domEl(
-          "button",
-          "btn btn-sm cmd-more-toggle",
-          showingMore ? `Hide extra (${moreCmds.length})` : `More commands (${moreCmds.length})`,
-        );
-        moreBtn.type = "button";
-        moreBtn.setAttribute("aria-expanded", String(showingMore));
-        moreBtn.addEventListener("click", () => {
-          if (state.showMoreByStage.has(stage.id)) state.showMoreByStage.delete(stage.id);
-          else state.showMoreByStage.add(stage.id);
-          renderSectionsInto(host);
-        });
-        body.appendChild(moreBtn);
-        if (showingMore) {
-          const pills = domEl("div", "cmd-pills");
-          for (const item of moreCmds) pills.appendChild(buildPill(item));
-          body.appendChild(pills);
-        }
-      }
+      appendStageCommandGroups(body, stage.id, {
+        primary,
+        autoSubs,
+        moreCmds,
+        forceShowMore: Boolean(q),
+        onToggleMore: () => renderSectionsInto(host),
+      });
       if (examples.length > 0) {
         body.appendChild(domEl("div", "cmd-sublabel", "Ready prompts"));
         const grid = domEl("div", "cmd-preset-list");
@@ -462,39 +474,13 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       if (!stage) {
         wrap.appendChild(domEl("p", "empty", "Command catalog unavailable."));
       } else {
-        if ((stage.primary ?? []).length > 0) {
-          const pills = domEl("div", "cmd-pills");
-          for (const item of stage.primary) pills.appendChild(buildPill(item));
-          wrap.appendChild(pills);
-        }
-        if ((stage.autoSubCommands ?? []).length > 0) {
-          wrap.appendChild(domEl("div", "cmd-sublabel", "Triggered automatically"));
-          const pills = domEl("div", "cmd-pills");
-          for (const item of stage.autoSubCommands) pills.appendChild(buildPill(item));
-          wrap.appendChild(pills);
-        }
-        const moreCmds = stage.moreCommands ?? [];
-        if (moreCmds.length > 0) {
-          const showingMore = state.showMoreByStage.has(stage.id);
-          const moreBtn = domEl(
-            "button",
-            "btn btn-sm cmd-more-toggle",
-            showingMore ? `Hide extra (${moreCmds.length})` : `More commands (${moreCmds.length})`,
-          );
-          moreBtn.type = "button";
-          moreBtn.setAttribute("aria-expanded", String(showingMore));
-          moreBtn.addEventListener("click", () => {
-            if (state.showMoreByStage.has(stage.id)) state.showMoreByStage.delete(stage.id);
-            else state.showMoreByStage.add(stage.id);
-            draw();
-          });
-          wrap.appendChild(moreBtn);
-          if (showingMore) {
-            const pills = domEl("div", "cmd-pills");
-            for (const item of moreCmds) pills.appendChild(buildPill(item));
-            wrap.appendChild(pills);
-          }
-        }
+        appendStageCommandGroups(wrap, stage.id, {
+          primary: stage.primary ?? [],
+          autoSubs: stage.autoSubCommands ?? [],
+          moreCmds: stage.moreCommands ?? [],
+          forceShowMore: false,
+          onToggleMore: draw,
+        });
       }
 
       if (state.composerOpen || state.draftText || state.lastError) {
