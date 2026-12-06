@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+  buildCommandLauncherPayload,
+  classifyCommandDispatch,
+  COMMAND_CATALOG_PATHS,
+  DEFAULT_H2_POLICY,
+  mapWorkbenchStageToCatalogId,
+} from "../mcp/command-dispatch.mjs";
+import { loadCommandCatalog } from "../../sidecars/astack_timeline/command-catalog.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+
+function collectAllPayloadItems(payload) {
+  const items = [];
+  for (const stage of payload.stages) {
+    items.push(...stage.primary, ...stage.autoSubCommands, ...stage.moreCommands, ...stage.examples);
+  }
+  items.push(...payload.delegateMenu);
+  if (payload.colleagueReview?.primary) items.push(payload.colleagueReview.primary);
+  items.push(...(payload.colleagueReview?.presets ?? []), ...(payload.colleagueReview?.manualChecks ?? []));
+  return items;
+}
+
+test("COMMAND_CATALOG_PATHS exist on disk", () => {
+  assert.equal(COMMAND_CATALOG_PATHS.length, 3);
+  for (const p of COMMAND_CATALOG_PATHS) {
+    assert.equal(fs.existsSync(p), true, `Missing catalog path: ${p}`);
+  }
+});
+
+test("mapWorkbenchStageToCatalogId maps all 6 Workbench stage labels and defaults cleanly", () => {
+  assert.equal(mapWorkbenchStageToCatalogId("1. Understand & Align"), "plan");
+  assert.equal(mapWorkbenchStageToCatalogId("2. Implementation Plan"), "plan");
+  assert.equal(mapWorkbenchStageToCatalogId("3. Build & Guard"), "build");
+  assert.equal(mapWorkbenchStageToCatalogId("4. Clean & Harden"), "build");
+  assert.equal(mapWorkbenchStageToCatalogId("5. Live Proof & AI Review"), "review");
+  assert.equal(mapWorkbenchStageToCatalogId("6. Visual PR Review & Merge"), "ship");
+  assert.equal(mapWorkbenchStageToCatalogId("setup"), "setup");
+  assert.equal(mapWorkbenchStageToCatalogId("anytime"), "anytime");
+  assert.equal(mapWorkbenchStageToCatalogId(null), "build");
+  assert.equal(mapWorkbenchStageToCatalogId("unknown-stage"), "build");
+});
+
+test("buildCommandLauncherPayload classifies every invocable catalog entry and excludes non-invocable items", () => {
+  const catalog = loadCommandCatalog();
+  const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+
+  assert.equal(payload.schemaVersion, 1);
+  assert.equal(payload.activeStageId, "build");
+  assert.equal(payload.stages.length, 6);
+  assert.deepEqual(payload.h2Policy, DEFAULT_H2_POLICY);
+
+  const stageCommands = new Set();
+  for (const st of payload.stages) {
+    for (const item of [...st.primary, ...st.autoSubCommands, ...st.moreCommands]) {
+      stageCommands.add(item.command);
+    }
+  }
+
+  const invocableEntries = Object.entries(catalog.commandDocs).filter(([, d]) => d.invocable !== false);
+  const nonInvocableEntries = Object.entries(catalog.commandDocs).filter(([, d]) => d.invocable === false);
+
+  assert.equal(invocableEntries.length, 69);
+  for (const [cmd] of invocableEntries) {
+    assert.equal(stageCommands.has(cmd), true, `Missing invocable catalog command in stages: ${cmd}`);
+  }
+
+  const allItems = collectAllPayloadItems(payload);
+  for (const item of allItems) {
+    assert.ok(["instant", "compose", "copy_only"].includes(item.dispatchMode), `Invalid dispatchMode for ${item.id}`);
+    assert.ok(["skill", "native", "playbook"].includes(item.kind), `Invalid kind for ${item.id}`);
+  }
+
+  const allCommandNames = new Set(allItems.map((i) => i.command));
+  for (const [internalCmd] of nonInvocableEntries) {
+    assert.equal(allCommandNames.has(internalCmd), false, `Non-invocable entry leaked: ${internalCmd}`);
+  }
+  assert.equal(allCommandNames.has("pr-dossier.mjs"), false);
+  assert.equal(allCommandNames.has("pr-verifier"), false);
+  assert.equal(allCommandNames.has("subagents"), false);
+});
+
+test("placeholder tokens strictly force compose dispatch mode even on presets", () => {
+  const payload = buildCommandLauncherPayload();
+  const allItems = collectAllPayloadItems(payload);
+
+  const placeholderItems = allItems.filter((item) => /<[^>\s][^>]*>/.test(item.defaultPrompt));
+  assert.ok(placeholderItems.length >= 6, "Expected multiple placeholder presets in catalog");
+  for (const item of placeholderItems) {
+    assert.equal(item.hasPlaceholder, true, `Expected hasPlaceholder=true for ${item.id}`);
+    assert.equal(item.dispatchMode, "compose", `Expected compose dispatchMode for ${item.id}`);
+  }
+
+  // Known concrete presets without placeholders can send immediately.
+  const prePr = payload.stages.flatMap((s) => s.primary).find((i) => i.command === "/pre-pr");
+  assert.equal(prePr?.dispatchMode, "instant");
+  assert.equal(prePr?.hasPlaceholder, false);
+
+  const deslop = payload.stages.flatMap((s) => s.autoSubCommands).find((i) => i.command === "/deslop");
+  assert.equal(deslop?.dispatchMode, "instant");
+
+  const astackMode = payload.stages.flatMap((s) => s.primary).find((i) => i.command === "/astack-mode");
+  assert.equal(astackMode?.dispatchMode, "compose");
+  assert.equal(astackMode?.manualOnly, true);
+
+  // Explicit unit check with isPreset=true + placeholder.
+  const fakePreset = classifyCommandDispatch(
+    {
+      id: "test-placeholder",
+      command: "/astack-mode",
+      kind: "skill",
+      invocable: true,
+      defaultPrompt: "/astack-mode Implement <task> cleanly",
+      isPreset: true,
+    },
+    {
+      manualOnlySet: new Set(["astack-mode"]),
+      nativeModes: new Map(),
+      h2Policy: DEFAULT_H2_POLICY,
+    },
+  );
+  assert.equal(fakePreset.hasPlaceholder, true);
+  assert.equal(fakePreset.dispatchMode, "compose");
+});
+
+test("h2Policy overrides downgrade targeted command classes to copy_only cleanly", () => {
+  const baseline = buildCommandLauncherPayload();
+  const manualOnlyDowngraded = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "copy_only", nativeHarness: "send" },
+  });
+
+  const baseItems = collectAllPayloadItems(baseline);
+  const manualItems = collectAllPayloadItems(manualOnlyDowngraded);
+
+  for (let i = 0; i < baseItems.length; i += 1) {
+    const item = manualItems[i];
+    if (item.kind !== "native" && item.manualOnly) {
+      assert.equal(item.dispatchMode, "copy_only", `Expected manualOnly item ${item.command} to be copy_only`);
+    } else if (item.kind !== "native" && !item.manualOnly) {
+      assert.equal(item.dispatchMode, baseItems[i].dispatchMode, `Auto skill ${item.command} changed unexpectedly`);
+    }
+  }
+
+  const nativeDowngraded = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "copy_only" },
+  });
+  for (const item of collectAllPayloadItems(nativeDowngraded)) {
+    if (item.kind === "native") {
+      assert.equal(item.dispatchMode, "copy_only", `Expected native item ${item.command} to be copy_only`);
+    }
+  }
+});
+
+test("serialized buildCommandLauncherPayload stays strictly below 64 KB", () => {
+  const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+  const bytes = Buffer.byteLength(JSON.stringify(payload), "utf8");
+  assert.ok(bytes > 2000 && bytes < 64 * 1024, `Expected payload size < 64 KB, got ${bytes} bytes`);
+  assert.ok(fs.existsSync(path.join(REPO_ROOT, "scripts", "mcp", "command-dispatch.mjs")));
+});

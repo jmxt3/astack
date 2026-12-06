@@ -1,0 +1,353 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadCommandCatalog } from "../../sidecars/astack_timeline/command-catalog.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..", "..");
+
+const DEFAULT_COMMAND_CATALOG_PATH = path.join(REPO_ROOT, "sidecars", "astack_timeline", "command-catalog.json");
+const DEFAULT_SCRIPT_CATALOG_PATH = path.join(REPO_ROOT, "scripts", "catalog.json");
+const DEFAULT_NATIVE_COMMANDS_PATH = path.join(REPO_ROOT, "skills", "astack-mode", "references", "native-commands.json");
+
+export const COMMAND_CATALOG_PATHS = Object.freeze([
+  DEFAULT_COMMAND_CATALOG_PATH,
+  DEFAULT_SCRIPT_CATALOG_PATH,
+  DEFAULT_NATIVE_COMMANDS_PATH,
+]);
+
+export const DEFAULT_H2_POLICY = Object.freeze({
+  autoSkills: "send",
+  manualOnlySkills: "send",
+  nativeHarness: "send",
+});
+
+const PLACEHOLDER_RE = /<[^>\s][^>]*>/;
+const INVOCABLE_KINDS = new Set(["skill", "native", "playbook"]);
+const STAGE_IDS = ["setup", "plan", "build", "review", "ship", "anytime"];
+
+const INSTANT_COMMANDS = new Set([
+  "/setup-astack",
+  "/maintain-verification-skill",
+  "/maintain-formal-verification-skill",
+  "/astack-help",
+  "/recall",
+  "/deslop",
+  "/no-comments",
+  "/control-ui",
+  "/control-cli",
+  "/design-audit",
+  "/benchmark-checklist",
+  "/show-me-your-work",
+  "/pre-pr",
+  "/review-pr",
+  "/security-audit",
+  "/blast-radius",
+  "/audit-architecture",
+  "/reflect",
+  "/compact",
+  "/astack-mode open the pr",
+  "/astack-mode babysit",
+  "/astack-mode land the stack",
+  "/astack-mode release-and-postmortem",
+  "/astack-mode prune worktrees",
+]);
+
+const EXTRA_STAGE_FALLBACK = {
+  "/review-pr": "review",
+  "/beast-mode": "setup",
+  "/agy-customizations": "anytime",
+  "/antigravity-guide": "anytime",
+  "/generative_ui": "anytime",
+  "/mcp-app-development": "anytime",
+  "/plugin": "anytime",
+};
+
+/**
+ * Maps a 6-stage AStack Workbench stage label or short id to a canonical catalog stage id.
+ */
+export function mapWorkbenchStageToCatalogId(stage) {
+  const s = String(stage ?? "").trim().toLowerCase();
+  if (!s) return "build";
+  if (s === "setup" || s.includes("setup")) return "setup";
+  if (s === "anytime") return "anytime";
+  if (s === "ship" || s.startsWith("6.") || s.includes("visual pr") || s.includes("merge")) return "ship";
+  if (s === "review" || s.startsWith("5.") || s.includes("live proof") || s.includes("ai review") || s.includes("pre-pr")) {
+    return "review";
+  }
+  if (s === "plan" || s.startsWith("1.") || s.startsWith("2.") || s.includes("understand") || s.includes("plan") || s.includes("investigate")) {
+    return "plan";
+  }
+  if (s === "build" || s.startsWith("3.") || s.startsWith("4.") || s.includes("build") || s.includes("clean") || s.includes("prove")) {
+    return "build";
+  }
+  return "build";
+}
+
+function loadPolicyContext({ scriptCatalogPath, nativeCommandsPath, h2Policy }) {
+  const manualOnlySet = new Set();
+  if (fs.existsSync(scriptCatalogPath)) {
+    const raw = JSON.parse(fs.readFileSync(scriptCatalogPath, "utf8"));
+    for (const name of raw?.manualOnlySkills ?? []) {
+      manualOnlySet.add(String(name));
+    }
+  }
+  const nativeModes = new Map();
+  const nativeExamples = new Map();
+  if (fs.existsSync(nativeCommandsPath)) {
+    const raw = JSON.parse(fs.readFileSync(nativeCommandsPath, "utf8"));
+    for (const cmd of raw?.commands ?? []) {
+      if (!cmd?.command) continue;
+      if (cmd.mode) nativeModes.set(cmd.command, cmd.mode);
+      if (cmd.backing?.exampleLine) nativeExamples.set(cmd.command, cmd.backing.exampleLine);
+    }
+  }
+  return {
+    manualOnlySet,
+    nativeModes,
+    nativeExamples,
+    h2Policy: {
+      autoSkills: h2Policy?.autoSkills || DEFAULT_H2_POLICY.autoSkills,
+      manualOnlySkills: h2Policy?.manualOnlySkills || DEFAULT_H2_POLICY.manualOnlySkills,
+      nativeHarness: h2Policy?.nativeHarness || DEFAULT_H2_POLICY.nativeHarness,
+    },
+  };
+}
+
+function slugId(prefix, raw) {
+  return `${prefix}-${String(raw || "cmd").replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase()}`;
+}
+
+/**
+ * Classifies one invocable command or preset into an explicit direct-chat dispatch contract.
+ */
+export function classifyCommandDispatch(entry, context) {
+  if (!entry || entry.invocable === false || !INVOCABLE_KINDS.has(entry.kind)) {
+    return null;
+  }
+  const command = String(entry.command || "").trim();
+  if (!command) return null;
+
+  const rootSkill = command.startsWith("/") ? command.slice(1).split(/\s+/)[0] : command;
+  const manualOnly = (entry.kind === "skill" || entry.kind === "playbook") && Boolean(context?.manualOnlySet?.has(rootSkill));
+  const nativeMode = entry.kind === "native" ? (context?.nativeModes?.get(command) ?? null) : null;
+
+  let defaultPrompt = typeof entry.defaultPrompt === "string" ? entry.defaultPrompt : "";
+  if (!defaultPrompt) {
+    const nativeExample = entry.kind === "native" ? context?.nativeExamples?.get(command) : null;
+    if (nativeExample) {
+      defaultPrompt = nativeExample;
+    } else if (INSTANT_COMMANDS.has(command)) {
+      defaultPrompt = command;
+    } else {
+      defaultPrompt = `${command} `;
+    }
+  }
+
+  const hasPlaceholder = PLACEHOLDER_RE.test(defaultPrompt);
+  const policyRule =
+    entry.kind === "native"
+      ? context?.h2Policy?.nativeHarness || "send"
+      : manualOnly
+        ? context?.h2Policy?.manualOnlySkills || "send"
+        : context?.h2Policy?.autoSkills || "send";
+
+  let dispatchMode;
+  if (policyRule === "copy_only") {
+    dispatchMode = "copy_only";
+  } else if (hasPlaceholder) {
+    dispatchMode = "compose";
+  } else if (entry.isPreset === true) {
+    dispatchMode = "instant";
+  } else {
+    dispatchMode = INSTANT_COMMANDS.has(command) ? "instant" : "compose";
+  }
+
+  const out = {
+    id: entry.id || slugId("cmd", command),
+    command,
+    label: entry.label || command,
+    description: entry.description || "",
+    kind: entry.kind,
+    manualOnly,
+    nativeMode,
+    dispatchMode,
+    defaultPrompt,
+    hasPlaceholder,
+  };
+  if (manualOnly && policyRule === "explicit_read" && entry.docsPath) {
+    out.explicitReadPath = entry.docsPath;
+  }
+  return out;
+}
+
+function classifyPreset(preset, catalog, policyCtx, prefix) {
+  const cmdHint =
+    preset.command ||
+    (Array.isArray(preset.commands) ? preset.commands.find((c) => catalog.commandDocs[c]?.invocable) : null) ||
+    preset.prompt?.trim().split(/\s+/)[0] ||
+    "";
+  const docEntry = catalog.commandDocs[cmdHint] || {};
+  const kind = INVOCABLE_KINDS.has(docEntry.kind) ? docEntry.kind : "skill";
+  return classifyCommandDispatch(
+    {
+      id: `${prefix}-${preset.id || slugId("p", preset.label || cmdHint)}`,
+      command: cmdHint,
+      label: preset.label || preset.title || cmdHint,
+      description: preset.how || preset.summary || preset.condition || docEntry.description || "",
+      kind,
+      invocable: docEntry.invocable !== false,
+      docsPath: docEntry.docsPath || null,
+      defaultPrompt: preset.prompt || "",
+      isPreset: true,
+    },
+    policyCtx,
+  );
+}
+
+/**
+ * Builds the canonical AStack Workbench command launcher payload from the single validated command catalog.
+ */
+export function buildCommandLauncherPayload({
+  stage = null,
+  h2Policy = DEFAULT_H2_POLICY,
+  catalogPath = DEFAULT_COMMAND_CATALOG_PATH,
+  scriptCatalogPath = DEFAULT_SCRIPT_CATALOG_PATH,
+  nativeCommandsPath = DEFAULT_NATIVE_COMMANDS_PATH,
+} = {}) {
+  const catalog = loadCommandCatalog(catalogPath);
+  const policyCtx = loadPolicyContext({ scriptCatalogPath, nativeCommandsPath, h2Policy });
+
+  const classifyByName = (cmdName, prefix) => {
+    const doc = catalog.commandDocs[cmdName];
+    if (!doc) return null;
+    return classifyCommandDispatch(
+      {
+        id: slugId(prefix, cmdName),
+        command: cmdName,
+        label: cmdName,
+        description: doc.description,
+        kind: doc.kind,
+        invocable: doc.invocable,
+        docsPath: doc.docsPath,
+      },
+      policyCtx,
+    );
+  };
+
+  const stageGuideById = new Map((catalog.delegateGuide?.stages ?? []).map((s) => [s.id, s]));
+  const placedCommands = new Set();
+
+  const stages = STAGE_IDS.map((stageId) => {
+    const guide = stageGuideById.get(stageId) || { id: stageId, title: stageId, commands: [], examples: [] };
+    const cat = catalog.stageCatalog?.[stageId] || { autoSubCommands: [], moreCommands: [] };
+    const seenInStage = new Set();
+
+    const addList = (names, bucket, { dedupe = false } = {}) => {
+      const seenHere = new Set();
+      const list = [];
+      for (const name of names ?? []) {
+        if (seenHere.has(name) || (dedupe && seenInStage.has(name))) continue;
+        const item = classifyByName(name, `${stageId}-${bucket}`);
+        if (!item) continue;
+        seenHere.add(name);
+        seenInStage.add(name);
+        placedCommands.add(name);
+        list.push(item);
+      }
+      return list;
+    };
+
+    const primary = addList(guide.commands, "pri");
+    const autoSubCommands = addList(cat.autoSubCommands, "auto");
+    const extraReview =
+      stageId === "review" ? stageGuideById.get("colleague-pr")?.commands ?? [] : [];
+    const moreCommands = addList([...(cat.moreCommands ?? []), ...extraReview], "more", { dedupe: true });
+    const examples = [];
+    for (const ex of guide.examples ?? []) {
+      const item = classifyPreset(ex, catalog, policyCtx, `ex-${stageId}`);
+      if (item) examples.push(item);
+    }
+
+    return {
+      id: stageId,
+      title: guide.title || stageId,
+      primary,
+      autoSubCommands,
+      moreCommands,
+      examples,
+    };
+  });
+
+  // Ensure every invocable command in commandDocs is reachable cleanly in a stage.
+  const stageById = new Map(stages.map((s) => [s.id, s]));
+  for (const [cmdName, doc] of Object.entries(catalog.commandDocs)) {
+    if (doc.invocable === false || !INVOCABLE_KINDS.has(doc.kind) || placedCommands.has(cmdName)) {
+      continue;
+    }
+    const targetStageId = EXTRA_STAGE_FALLBACK[cmdName] || "anytime";
+    const targetStage = stageById.get(targetStageId) || stageById.get("anytime");
+    const item = classifyByName(cmdName, `${targetStage.id}-more`);
+    if (item) {
+      targetStage.moreCommands.push(item);
+      placedCommands.add(cmdName);
+    }
+  }
+
+  const delegateMenu = [];
+  for (const preset of catalog.delegateGuide?.delegateMenu ?? []) {
+    const item = classifyPreset(
+      { id: preset.id, command: preset.command, label: preset.command, summary: preset.summary, prompt: preset.prompt },
+      catalog,
+      policyCtx,
+      "del",
+    );
+    if (item) delegateMenu.push(item);
+  }
+
+  const cr = catalog.colleagueReviewGuide || {};
+  const primaryCr = cr.primary
+    ? classifyPreset(
+        {
+          id: "colleague-primary",
+          command: cr.primary.command || "/review-pr",
+          label: cr.primary.title || "Smart PR Review",
+          summary: cr.primary.subtitle || "",
+          prompt: cr.primary.prompt || "/review-pr",
+        },
+        catalog,
+        policyCtx,
+        "cr",
+      )
+    : null;
+
+  const crPresets = [];
+  for (const p of cr.primary?.presets ?? []) {
+    const item = classifyPreset(
+      { id: p.id, command: cr.primary?.command || "/review-pr", label: p.label, summary: p.label, prompt: p.prompt },
+      catalog,
+      policyCtx,
+      "cr-pre",
+    );
+    if (item) crPresets.push(item);
+  }
+
+  const manualChecks = [];
+  for (const m of cr.manualChecks ?? []) {
+    const item = classifyPreset(m, catalog, policyCtx, "cr-man");
+    if (item) manualChecks.push(item);
+  }
+
+  return {
+    schemaVersion: 1,
+    h2Policy: { ...policyCtx.h2Policy },
+    activeStageId: mapWorkbenchStageToCatalogId(stage),
+    stages,
+    delegateMenu,
+    colleagueReview: {
+      primary: primaryCr,
+      presets: crPresets,
+      manualChecks,
+    },
+  };
+}
