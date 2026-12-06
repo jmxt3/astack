@@ -15,6 +15,21 @@ const TABS = [
 ];
 const VALID_TABS = new Set(TABS.map((t) => t.id));
 
+function isStageActive(pipelineLabel, currentStage) {
+  if (!currentStage) return false;
+  const pl = pipelineLabel.toLowerCase();
+  const cs = String(currentStage).trim().toLowerCase();
+  if (!cs) return false;
+  if (pl === cs) return true;
+  const idxMatch = cs.match(/^([1-6])\b/);
+  if (idxMatch) return pl.startsWith(`${idxMatch[1]}.`);
+  if (cs === "plan" || cs.includes("investigate") || cs.includes("understand")) return pl.startsWith("2.");
+  if (cs === "build") return pl.startsWith("3.");
+  if (cs === "review" || cs === "pre-pr") return pl.startsWith("5.");
+  if (cs === "ship" || cs.includes("merge")) return pl.startsWith("6.");
+  return pl.includes(cs);
+}
+
 const PIPELINE_STAGES = [
   "1. Understand & Align",
   "2. Implementation Plan",
@@ -46,6 +61,13 @@ export function render(root, data = {}, actions = {}) {
     if (typeof actions?.callTool === "function" && actions?.mode !== "static") {
       activeVisibilityHandler = () => {
         if (document.visibilityState === "visible") {
+          const activeEl = document.activeElement;
+          const isEditingInput =
+            activeEl &&
+            typeof targetRoot.contains === "function" &&
+            targetRoot.contains(activeEl) &&
+            ["INPUT", "TEXTAREA", "SELECT"].includes(activeEl.tagName);
+          if (isEditingInput) return;
           actions.callTool("get_workbench_state", {
             cwd: data?.workspaceDir,
             artifactDir: data?.artifactDir,
@@ -112,14 +134,14 @@ export function render(root, data = {}, actions = {}) {
     shell.appendChild(tabsBar);
 
     const panel = domEl("div");
-    const childActions = { ...actions, nested: true, stateKey: targetRoot, setStatus };
+    const childActions = { ...actions, nested: true, stateKey: targetRoot, onRequestRedraw: draw, setStatus };
 
     if (activeTab === "rail") {
       const railCard = domEl("div", "card");
       railCard.appendChild(domEl("h3", "card-title", "6-Stage Pipeline Rail"));
       const activeStage = String(data?.stage || "");
       for (const s of PIPELINE_STAGES) {
-        const isCurrent = activeStage && (s === activeStage || s.toLowerCase().includes(activeStage.toLowerCase()));
+        const isCurrent = isStageActive(s, activeStage);
         const row = domEl("div", "row");
         row.appendChild(domEl("span", isCurrent ? "banner-title" : "muted", s));
         row.appendChild(domEl("span", `pill ${toneClass(isCurrent ? "ok" : "")}`.trim(), isCurrent ? "ACTIVE" : "READY"));

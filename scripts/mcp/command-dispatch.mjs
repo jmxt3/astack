@@ -92,19 +92,17 @@ function loadPolicyContext({ scriptCatalogPath, nativeCommandsPath, h2Policy }) 
       manualOnlySet.add(String(name));
     }
   }
-  const nativeModes = new Map();
   const nativeExamples = new Map();
   if (fs.existsSync(nativeCommandsPath)) {
     const raw = JSON.parse(fs.readFileSync(nativeCommandsPath, "utf8"));
     for (const cmd of raw?.commands ?? []) {
-      if (!cmd?.command) continue;
-      if (cmd.mode) nativeModes.set(cmd.command, cmd.mode);
-      if (cmd.backing?.exampleLine) nativeExamples.set(cmd.command, cmd.backing.exampleLine);
+      if (cmd?.command && cmd.backing?.exampleLine) {
+        nativeExamples.set(cmd.command, cmd.backing.exampleLine);
+      }
     }
   }
   return {
     manualOnlySet,
-    nativeModes,
     nativeExamples,
     h2Policy: {
       autoSkills: h2Policy?.autoSkills || DEFAULT_H2_POLICY.autoSkills,
@@ -130,7 +128,6 @@ export function classifyCommandDispatch(entry, context) {
 
   const rootSkill = command.startsWith("/") ? command.slice(1).split(/\s+/)[0] : command;
   const manualOnly = (entry.kind === "skill" || entry.kind === "playbook") && Boolean(context?.manualOnlySet?.has(rootSkill));
-  const nativeMode = entry.kind === "native" ? (context?.nativeModes?.get(command) ?? null) : null;
 
   let defaultPrompt = typeof entry.defaultPrompt === "string" ? entry.defaultPrompt : "";
   if (!defaultPrompt) {
@@ -163,22 +160,17 @@ export function classifyCommandDispatch(entry, context) {
     dispatchMode = INSTANT_COMMANDS.has(command) ? "instant" : "compose";
   }
 
-  const out = {
+  return {
     id: entry.id || slugId("cmd", command),
     command,
     label: entry.label || command,
     description: entry.description || "",
     kind: entry.kind,
     manualOnly,
-    nativeMode,
     dispatchMode,
     defaultPrompt,
     hasPlaceholder,
   };
-  if (manualOnly && policyRule === "explicit_read" && entry.docsPath) {
-    out.explicitReadPath = entry.docsPath;
-  }
-  return out;
 }
 
 function classifyPreset(preset, catalog, policyCtx, prefix) {

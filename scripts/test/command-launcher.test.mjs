@@ -377,3 +377,72 @@ test("degrades cleanly to clipboard copy when !hostCaps.message or dispatchMode 
     dom.cleanup();
   }
 });
+
+test("onRequestRedraw re-renders live workbench container across concurrent redraws and compact pills ignore hidden newChat", async () => {
+  const dom = installFakeDom();
+  try {
+    const payload = buildCommandLauncherPayload({ stage: "3. Build & Guard" });
+    const sent = [];
+    let resolveSend;
+    const actions = {
+      stateKey: dom.root,
+      hostCaps: { message: {}, updateModelContext: {} },
+      sendMessage: (text, opts) => {
+        sent.push({ text, opts });
+        return new Promise((resolve) => {
+          resolveSend = resolve;
+        });
+      },
+      updateModelContext: async () => ({ isError: true, errorMessage: "rejected" }),
+    };
+
+    let currentCompact = false;
+    const workbenchDraw = () => {
+      const child = globalThis.document.createElement("div");
+      renderCommands(child, payload, { ...actions, nested: true, onRequestRedraw: workbenchDraw }, { compact: currentCompact });
+      dom.root.replaceChildren(child);
+    };
+
+    workbenchDraw();
+    const cb = dom.root.querySelectorAll("input").find((i) => i.type === "checkbox");
+    cb.checked = true;
+    cb.dispatchEvent({ type: "change" });
+
+    currentCompact = true;
+    workbenchDraw();
+    const compactPill = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    compactPill.click();
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].opts, {});
+
+    currentCompact = false;
+    workbenchDraw();
+    assert.equal(dom.root.querySelector(".cmd-send-btn").disabled, true);
+
+    resolveSend({ isError: false });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const pillAfter = dom.root.querySelectorAll(".cmd-pill").find((b) => b.dataset.command === "/deslop");
+    assert.equal(pillAfter.disabled, false);
+
+    const search = dom.root.querySelector(".cmd-search");
+    assert.match(search.getAttribute("placeholder") || search.placeholder || "", /^Filter \d+ commands/);
+
+    const statuses = [];
+    const input = dom.root.querySelector(".cmd-input");
+    input.value = "/pre-pr verify";
+    input.dispatchEvent({ type: "input" });
+    renderCommands(
+      dom.root,
+      payload,
+      { ...actions, nested: false, setStatus: (m) => statuses.push(m), onRequestRedraw: undefined },
+      { compact: false },
+    );
+    dom.root.querySelector(".cmd-attach-btn").click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.match(statuses.at(-1) || "", /Could not attach context: rejected/);
+    assert.equal(dom.root.querySelector(".cmd-input").value, "/pre-pr verify");
+  } finally {
+    dom.cleanup();
+  }
+});

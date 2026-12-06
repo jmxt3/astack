@@ -16,6 +16,8 @@ function getState(key, activeStageId) {
       expandedStages: new Set(activeStageId ? [activeStageId] : ["build"]),
       showMoreByStage: new Set(),
       composerOpen: false,
+      focusComposer: false,
+      redraw: null,
     };
     viewStates.set(key, state);
   }
@@ -50,7 +52,6 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     return item?.dispatchMode === "instant" ? "instant" : "compose";
   };
 
-  let focusComposerTarget = false;
   let sendBtnRef = null;
   let attachBtnRef = null;
   let copyBtnRef = null;
@@ -66,16 +67,16 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     if (clearBtnRef) clearBtnRef.disabled = state.sending || (!hasDraft && !state.lastError);
   };
 
-  const dispatchPrompt = async (rawText, commandLabel) => {
+  const dispatchPrompt = async (rawText, commandLabel, useNewChat) => {
     const trimmed = String(rawText || "").trim();
     if (!trimmed || state.sending || !canSend) return;
 
     state.sending = true;
     state.lastError = null;
-    draw();
+    (state.redraw || draw)();
 
     try {
-      const msgOpts = state.newChat
+      const msgOpts = useNewChat
         ? { meta: { "com.google.antigravity/message": { target: "new" } } }
         : {};
       const res = await actions.sendMessage(trimmed, msgOpts);
@@ -87,9 +88,9 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       state.activeCommand = null;
       state.lastError = null;
       if (compact) state.composerOpen = false;
-      draw();
+      (state.redraw || draw)();
       setStatus(
-        state.newChat
+        useNewChat
           ? `Started new chat with ${commandLabel || "command"}`
           : `Sent ${commandLabel || "command"} to chat`,
       );
@@ -99,7 +100,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       state.activeCommand = commandLabel || state.activeCommand;
       state.composerOpen = true;
       state.lastError = err?.message || "Could not dispatch message";
-      draw();
+      (state.redraw || draw)();
       setStatus(`Could not send to chat (${state.lastError}). Copy fallback ready.`);
     }
   };
@@ -110,8 +111,8 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     state.activeCommand = item?.command || null;
     state.composerOpen = true;
     state.lastError = null;
-    focusComposerTarget = true;
-    draw();
+    state.focusComposer = true;
+    (state.redraw || draw)();
   };
 
   const handleItemActivate = (item, event, forceCompose = false) => {
@@ -126,7 +127,8 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       return;
     }
     if (mode === "instant" && !event?.shiftKey) {
-      void dispatchPrompt(item.defaultPrompt || item.command, item.command);
+      const allowNewChat = !compact || state.composerOpen || Boolean(state.draftText) || Boolean(state.lastError);
+      void dispatchPrompt(item.defaultPrompt || item.command, item.command, allowNewChat ? state.newChat : false);
       return;
     }
     openInComposer(item);
@@ -231,7 +233,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (canSend) {
-          void dispatchPrompt(state.draftText, state.activeCommand || state.draftText.split(/\s+/)[0]);
+          void dispatchPrompt(state.draftText, state.activeCommand || state.draftText.split(/\s+/)[0], state.newChat);
         } else if (state.draftText.trim()) {
           copyText(state.draftText, state.activeCommand || "command", setStatus);
         }
@@ -241,7 +243,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
         state.activeCommand = null;
         state.lastError = null;
         if (compact) state.composerOpen = false;
-        draw();
+        (state.redraw || draw)();
       }
     });
     inputRef = input;
@@ -251,7 +253,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       const sendBtn = domEl("button", "btn primary cmd-send-btn", state.sending ? "Sending..." : "Send");
       sendBtn.type = "button";
       sendBtn.addEventListener("click", () => {
-        void dispatchPrompt(state.draftText, state.activeCommand || state.draftText.split(/\s+/)[0]);
+        void dispatchPrompt(state.draftText, state.activeCommand || state.draftText.split(/\s+/)[0], state.newChat);
       });
       sendBtnRef = sendBtn;
       inputRow.appendChild(sendBtn);
@@ -281,12 +283,21 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       attachBtn.type = "button";
       attachBtn.addEventListener("click", async () => {
         const txt = state.draftText.trim();
-        if (!txt) return;
+        if (!txt || state.sending) return;
+        state.sending = true;
+        (state.redraw || draw)();
+        let statusMsg = "Attached command context to next chat turn.";
         try {
-          await actions.updateModelContext(txt);
-          setStatus("Attached command context to next chat turn.");
+          const res = await actions.updateModelContext(txt);
+          if (res && res.isError === true) {
+            throw new Error(res.errorMessage || "Host rejected context update");
+          }
         } catch (err) {
-          setStatus(`Could not attach context: ${err?.message || "host error"}`);
+          statusMsg = `Could not attach context: ${err?.message || "host error"}`;
+        } finally {
+          state.sending = false;
+          (state.redraw || draw)();
+          setStatus(statusMsg);
         }
       });
       attachBtnRef = attachBtn;
@@ -312,7 +323,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       state.activeCommand = null;
       state.lastError = null;
       if (compact) state.composerOpen = false;
-      draw();
+      (state.redraw || draw)();
     });
     clearBtnRef = clearBtn;
     ctrlRow.appendChild(clearBtn);
@@ -493,7 +504,15 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       const searchInput = domEl("input", "cmd-search");
       searchInput.type = "search";
       searchInput.value = state.searchQuery;
-      searchInput.placeholder = "Filter 69 commands by name or description...";
+      const uniqueCmdCount = new Set(
+        stages.flatMap((s) =>
+          [...(s.primary ?? []), ...(s.autoSubCommands ?? []), ...(s.moreCommands ?? [])].map((i) => i.command),
+        ),
+      ).size;
+      searchInput.placeholder =
+        uniqueCmdCount > 0
+          ? `Filter ${uniqueCmdCount} commands by name or description...`
+          : "Filter commands by name or description...";
       searchInput.setAttribute("aria-label", "Filter commands");
       searchInput.addEventListener("input", (e) => {
         state.searchQuery = e.target.value;
@@ -518,8 +537,8 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       targetRoot.replaceChildren(shell);
     }
 
-    if (focusComposerTarget && inputRef) {
-      focusComposerTarget = false;
+    if (state.focusComposer && inputRef) {
+      state.focusComposer = false;
       if (typeof inputRef.focus === "function") inputRef.focus();
       const match = PLACEHOLDER_RE.exec(inputRef.value || "");
       if (typeof inputRef.setSelectionRange === "function") {
@@ -533,5 +552,6 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     }
   };
 
+  state.redraw = typeof actions?.onRequestRedraw === "function" ? actions.onRequestRedraw : draw;
   draw();
 }
