@@ -197,6 +197,9 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       }
       if (uri === "ui://astack/workbench.html") {
         assert.match(content.text, /<meta name="astack-view" content="workbench">/);
+        assert.match(content.text, /Quick Commands/);
+        assert.match(content.text, /com\.google\.antigravity\/message/);
+        assert.ok(Buffer.byteLength(content.text, "utf8") < 1024 * 1024, "workbench bundle must stay < 1 MiB");
       }
     }
 
@@ -707,7 +710,9 @@ test("open_astack_control_tower handles {} empty and multi-repo stores with cold
 
 test("open_astack_workbench invalidates cache on findings, intent, and settings mtime changes and contains zero setInterval", async () => {
   const workbenchSrc = fs.readFileSync(path.join(rootDir, "scripts", "mcp", "src", "views", "workbench.js"), "utf8");
+  const commandsSrc = fs.readFileSync(path.join(rootDir, "scripts", "mcp", "src", "views", "commands.js"), "utf8");
   assert.doesNotMatch(workbenchSrc, /\bsetInterval\b/, "workbench.js must never poll with setInterval");
+  assert.doesNotMatch(commandsSrc, /\bsetInterval\b/, "commands.js must never poll with setInterval");
 
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-wb-repo-"));
   const artDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-wb-art-"));
@@ -808,6 +813,20 @@ test("open_astack_workbench invalidates cache on findings, intent, and settings 
         arguments: { cwd: repo, artifactDir: artDir },
       });
       assert.equal(rAfterSettings.result.structuredContent.cacheHit, false);
+
+      // 4. Touching command-catalog.json mtime must invalidate cached Workbench state
+      const catalogPath = path.join(rootDir, "sidecars", "astack_timeline", "command-catalog.json");
+      const origStat = fs.statSync(catalogPath);
+      try {
+        fs.utimesSync(catalogPath, origStat.atime, new Date(origStat.mtimeMs + 2000));
+        const rAfterCatalog = await client.request("tools/call", {
+          name: "get_workbench_state",
+          arguments: { cwd: repo, artifactDir: artDir },
+        });
+        assert.equal(rAfterCatalog.result.structuredContent.cacheHit, false);
+      } finally {
+        fs.utimesSync(catalogPath, origStat.atime, origStat.mtime);
+      }
     } finally {
       await client.close();
     }

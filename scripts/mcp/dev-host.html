@@ -63,6 +63,7 @@
         <option value="dark">Dark</option>
       </select>
     </label>
+    <label><input type="checkbox" id="msg-cap-toggle" checked> Message Cap</label>
     <button type="button" id="reload-btn">Replay Fixture</button>
     <span id="status-badge">Ready</span>
   </header>
@@ -80,6 +81,7 @@
     const viewSel = document.getElementById("view-select");
     const widthSel = document.getElementById("width-select");
     const themeSel = document.getElementById("theme-select");
+    const msgCapToggle = document.getElementById("msg-cap-toggle");
     const reloadBtn = document.getElementById("reload-btn");
     const frame = document.getElementById("app-frame");
     const frameBox = document.getElementById("frame-box");
@@ -89,6 +91,7 @@
     let currentView = params.get("view") || "pr-dossier";
     let currentWidth = Number(params.get("width")) || 800;
     let currentTheme = params.get("theme") === "dark" ? "dark" : "light";
+    msgCapToggle.checked = params.get("messageCap") !== "0";
     let activeFixture = {};
     const draftStore = new Map();
 
@@ -160,23 +163,26 @@
       if (!msg || msg.jsonrpc !== "2.0") return;
 
       if (msg.method === "ui/initialize") {
+        const hostCapabilities = {
+          openLinks: {},
+          serverTools: { listChanged: false },
+          serverResources: { listChanged: false },
+          updateModelContext: { text: {}, structuredContent: {} },
+        };
+        if (msgCapToggle.checked) {
+          hostCapabilities.message = { text: {} };
+        }
         sendToFrame({
           jsonrpc: "2.0",
           id: msg.id,
           result: {
             protocolVersion: "2026-01-26",
             hostInfo: { name: "astack-dev-host", version: "0.5.0" },
-            hostCapabilities: {
-              openLinks: {},
-              serverTools: { listChanged: false },
-              serverResources: { listChanged: false },
-              updateModelContext: { text: {}, structuredContent: {} },
-              message: { text: {} },
-            },
+            hostCapabilities,
             hostContext: buildHostContext(),
           },
         });
-        appendLog(`<- ui/initialize (${msg.params?.appInfo?.name || "app"})`);
+        appendLog(`<- ui/initialize (${msg.params?.appInfo?.name || "app"}) messageCap=${msgCapToggle.checked ? "on" : "off"}`);
         return;
       }
 
@@ -262,6 +268,10 @@
       currentTheme = themeSel.value === "dark" ? "dark" : "light";
       applyHostChrome();
       sendToFrame({ jsonrpc: "2.0", method: "ui/notifications/host-context-changed", params: buildHostContext() });
+    });
+    msgCapToggle.addEventListener("change", () => {
+      appendLog(`messageCap=${msgCapToggle.checked ? "on" : "off"}`);
+      loadSelectedView();
     });
     reloadBtn.addEventListener("click", loadSelectedView);
 

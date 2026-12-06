@@ -1,5 +1,6 @@
 import { domEl, renderStatus, toneClass } from "../dom.js";
 import { render as renderArchAudit } from "./arch-audit.js";
+import { render as renderCommands } from "./commands.js";
 import { render as renderDoctor } from "./doctor.js";
 import { render as renderIntent } from "./intent.js";
 import { render as renderPrDossier } from "./pr-dossier.js";
@@ -7,10 +8,12 @@ import { render as renderTrust } from "./trust.js";
 
 const TABS = [
   { id: "rail", label: "Rail & Intent" },
+  { id: "commands", label: "Commands" },
   { id: "findings", label: "PR Findings" },
   { id: "topology", label: "Boundaries Topology" },
   { id: "doctor", label: "Doctor & Trust" },
 ];
+const VALID_TABS = new Set(TABS.map((t) => t.id));
 
 const PIPELINE_STAGES = [
   "1. Understand & Align",
@@ -22,11 +25,16 @@ const PIPELINE_STAGES = [
 ];
 
 let activeTab = "rail";
+let lastRequestedTab = null;
 let activeVisibilityHandler = null;
 
 export function render(root, data = {}, actions = {}) {
   const targetRoot = root || document.getElementById("app");
   if (!targetRoot) return;
+  if (typeof data?.tab === "string" && VALID_TABS.has(data.tab) && data.tab !== lastRequestedTab) {
+    activeTab = data.tab;
+    lastRequestedTab = data.tab;
+  }
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const hostCaps = actions?.hostCaps || {};
 
@@ -104,7 +112,7 @@ export function render(root, data = {}, actions = {}) {
     shell.appendChild(tabsBar);
 
     const panel = domEl("div");
-    const childActions = { ...actions, nested: true, setStatus };
+    const childActions = { ...actions, nested: true, stateKey: targetRoot, setStatus };
 
     if (activeTab === "rail") {
       const railCard = domEl("div", "card");
@@ -119,9 +127,21 @@ export function render(root, data = {}, actions = {}) {
       }
       panel.appendChild(railCard);
 
+      const cmdHost = domEl("div");
+      renderCommands(cmdHost, data?.commands || {}, childActions, {
+        compact: true,
+        onOpenAll: () => {
+          activeTab = "commands";
+          draw();
+        },
+      });
+      panel.appendChild(cmdHost);
+
       const intentHost = domEl("div");
       renderIntent(intentHost, data?.intent || {}, childActions);
       panel.appendChild(intentHost);
+    } else if (activeTab === "commands") {
+      renderCommands(panel, data?.commands || {}, childActions, { compact: false });
     } else if (activeTab === "findings") {
       renderPrDossier(panel, data?.dossier || {}, childActions);
     } else if (activeTab === "topology") {
@@ -137,23 +157,6 @@ export function render(root, data = {}, actions = {}) {
     shell.appendChild(panel);
 
     const actionRow = domEl("div", "actions");
-    if (hostCaps?.message && typeof actions?.sendMessage === "function") {
-      const promptBtn = domEl("button", "btn primary", "Re-verify on HEAD");
-      promptBtn.type = "button";
-      promptBtn.addEventListener("click", () =>
-        actions.sendMessage("/pre-pr Re-run verification dossier for the current HEAD."),
-      );
-      actionRow.appendChild(promptBtn);
-
-      const bgBtn = domEl("button", "btn", "Run Audit in Background Chat");
-      bgBtn.type = "button";
-      bgBtn.addEventListener("click", () =>
-        actions.sendMessage("/audit-architecture Audit architecture boundaries in background chat.", {
-          meta: { "com.google.antigravity/message": { target: "new" } },
-        }),
-      );
-      actionRow.appendChild(bgBtn);
-    }
     if (hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function") {
       const ctxBtn = domEl("button", "btn", "Sync Context to Model");
       ctxBtn.type = "button";
