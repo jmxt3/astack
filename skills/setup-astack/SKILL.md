@@ -44,6 +44,7 @@ GOOGLE ANTIGRAVITY · PLAN · BUILD · PROVE IT WORKS
   formal verify : <detected or none>
   safety hooks  : <detected status>
   repo policies : <detected or defaults>
+  trust / auto  : <detected status>
   model routing : <detected status>
 ```
 
@@ -63,7 +64,7 @@ Then ask concisely with `ask_question` (pass unnumbered options without adding a
 ## 3. Run Selected Follow-Up Steps & Report
 
 - If the user selected `/create-verification-skill`, `/maintain-verification-skill`, or `/create-formal-verification-skill`, invoke that skill immediately (no chat restart required).
-- If the user selected `Scaffold repo trust policies`, run `node "<skill-dir>/scripts/init-repo-policy.mjs" --cwd . --json` and summarize created vs skipped files.
+- If the user selected `Scaffold repo trust policies`, run `node "<skill-dir>/scripts/init-repo-policy.mjs" --cwd . --json` and summarize created vs skipped files. Then inspect `trustEnrollment` via `node "<skill-dir>/scripts/setup-banner.mjs" --cwd . --json` (or `node scripts/trust/cli.mjs status`). If `trustEnrollment.kind !== "enrolled_repo"`, display `trustEnrollment.hint` explicitly and tell the user that Auto Mode (`Trust: On`) unlocks only once `.agents/risk-policy.json` is committed and landed on the base branch (including pushing to `origin/main` or running `git fetch origin` when an `origin` remote exists) — re-running `/setup-astack` alone will not enroll uncommitted or feature-branch changes.
 - If the user selected `Review split lifecycle hooks`, explain that [`hooks.json`](../../hooks.json) enables three passive observe-only hooks (`astack-receipt-ledger`, `astack-session-context`, `astack-pr-intent`) plus `astack-verify-reminder --dirty-only` by default while keeping the remaining six blocking gates `"enabled": false` until opted in via `hooks.json` or `/hooks`. Open plugin details anytime in the Antigravity App via [astack](customization://astack).
 - If the user chose to remove/reset an existing `astack-models.md` (and confirmed the change), remove or update it cleanly as requested.
 - Close with quick next-step commands:

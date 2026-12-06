@@ -14,7 +14,6 @@ import {
   readEvidenceSnapshot,
   readHeadShaFast,
   readMergedReceipts,
-  resolveBaseRef,
   resolveTrustDir,
   resolveWorkspaceScope,
 } from "../../scripts/trust/index.mjs";
@@ -696,6 +695,7 @@ function readWorkspaceGitHubReposFast(workspaceDir) {
   return repos;
 }
 const WORKSPACE_POLICY_CACHE_TTL_MS = 300_000;
+const UNRESOLVED_BASE_CACHE_TTL_MS = 15_000;
 const workspacePolicyCache = new Map();
 const MAX_TRANSCRIPT_CACHE_ENTRIES = 64;
 const transcriptCache = new Map();
@@ -724,19 +724,35 @@ function buildWorkspacePolicyFingerprint(workspaceDir) {
     resolved,
     locs?.gitDir ?? "",
     locs?.commonGitDir ?? "",
-    readFileStatFingerprint(path.join(resolved, ".agents", "risk-policy.json")),
+    readFileStatFingerprint(path.join(locs?.rootDir ?? resolved, ".agents", "risk-policy.json")),
   ];
   if (locs) {
+    const headText = readFileTextFingerprint(path.join(locs.gitDir, "HEAD"));
+    const originHeadText = readFileTextFingerprint(
+      path.join(locs.commonGitDir, "refs", "remotes", "origin", "HEAD"),
+    );
     parts.push(
-      readFileTextFingerprint(path.join(locs.gitDir, "HEAD")),
+      headText,
       readFileStatFingerprint(path.join(locs.commonGitDir, "config")),
       readFileStatFingerprint(path.join(locs.commonGitDir, "packed-refs")),
-      readFileTextFingerprint(path.join(locs.commonGitDir, "refs", "remotes", "origin", "HEAD")),
+      readFileStatFingerprint(path.join(locs.commonGitDir, "reftable", "tables.list")),
+      originHeadText,
       readFileTextFingerprint(path.join(locs.commonGitDir, "refs", "remotes", "origin", "main")),
       readFileTextFingerprint(path.join(locs.commonGitDir, "refs", "heads", "main")),
       readFileTextFingerprint(path.join(locs.commonGitDir, "refs", "remotes", "origin", "master")),
       readFileTextFingerprint(path.join(locs.commonGitDir, "refs", "heads", "master")),
     );
+    const headMatch = headText.match(/^ref:\s*(refs\/.+)$/);
+    if (headMatch) {
+      parts.push(readFileTextFingerprint(path.join(locs.commonGitDir, ...headMatch[1].split("/"))));
+    }
+    const originHeadMatch = originHeadText.match(/^ref:\s*(refs\/remotes\/origin\/(.+))$/);
+    if (originHeadMatch) {
+      parts.push(
+        readFileTextFingerprint(path.join(locs.commonGitDir, ...originHeadMatch[1].split("/"))),
+        readFileTextFingerprint(path.join(locs.commonGitDir, "refs", "heads", ...originHeadMatch[2].split("/"))),
+      );
+    }
   }
   return parts.join("|");
 }
@@ -751,18 +767,19 @@ function resolveWorkspacePolicyCached(workspaceDir) {
   const fp = buildWorkspacePolicyFingerprint(workspaceDir);
   const now = Date.now();
   const cached = workspacePolicyCache.get(fp);
-  if (cached && now - cached.ts < WORKSPACE_POLICY_CACHE_TTL_MS) {
+  const ttl =
+    cached?.workspaceScope?.enrollment?.reason === "no_base_ref"
+      ? UNRESOLVED_BASE_CACHE_TTL_MS
+      : WORKSPACE_POLICY_CACHE_TTL_MS;
+  if (cached && now - cached.ts < ttl) {
     return { workspaceScope: cached.workspaceScope, policyResult: cached.policyResult };
   }
   let capturedBaseRef = null;
   let capturedPolicyResult = null;
   const workspaceScope = resolveWorkspaceScope(workspaceDir, {
-    policyLoader: (repoRoot, explicitBase) => {
-      const baseRef = resolveBaseRef(repoRoot, explicitBase);
+    onPolicyLoaded: (loaded, baseRef) => {
       capturedBaseRef = baseRef;
-      if (!baseRef) return { present: false, baseRef: null, error: null };
-      capturedPolicyResult = loadRiskPolicy(repoRoot, { baseRef });
-      return { present: capturedPolicyResult.present, baseRef, error: capturedPolicyResult.error ?? null };
+      capturedPolicyResult = loaded;
     },
   });
   const policyResult =
@@ -4850,6 +4867,7 @@ export function evaluateTimelineSnapshot({
     repoId: workspaceScope.repoId,
     baseRef: workspaceScope.baseRef ?? null,
     enrolled: workspaceScope.kind === "enrolled_repo",
+    enrollment: workspaceScope.kind === "git_unregistered" ? (workspaceScope.enrollment ?? null) : null,
     activeCategory,
     beastOn: repoTrust?.beastOn ?? false,
     promotionMode: repoTrust?.promotionMode ?? "manual",

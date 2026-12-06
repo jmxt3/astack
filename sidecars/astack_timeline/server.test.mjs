@@ -4374,3 +4374,104 @@ test("GET /api/timeline exposes Visual Captures variants and /api/artifact serve
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Trust: Off drawer adapts copy and action pills by enrollment reason and hides /setup-astack when risk-policy already exists", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-trust-off-drawer-"));
+  const brainDir = path.join(root, "brain");
+  fs.mkdirSync(brainDir, { recursive: true });
+  const srv = await createTimelineServer({ brainDir, port: 0 });
+  const convId = "88888888-1111-4111-8111-111111111111";
+  try {
+    let activeEnrollment = {
+      reason: "missing_policy",
+      baseRef: "origin/main",
+      localBaseRef: "main",
+      currentBranch: "main",
+      workingTreePresent: false,
+      workingTreeError: null,
+      baseError: null,
+      hint: "Auto Mode is enabled per repository. Run /setup-astack to scaffold .agents/risk-policy.json, then commit it on origin/main to enroll.",
+    };
+    let seq = 0;
+    const makeSnap = () => ({
+      conversationId: convId,
+      hasConversation: true,
+      workspace: root,
+      workspaceName: "demo",
+      branch: activeEnrollment.currentBranch,
+      headSha: "1234567",
+      etag: `trust-off-${++seq}`,
+      setup: { status: "ready", summary: "ok", detail: "ok", commands: [{ command: "/setup-astack", state: "done" }] },
+      trust: {
+        scopeKind: "git_unregistered",
+        baseRef: activeEnrollment.baseRef,
+        enrolled: false,
+        beastOn: false,
+        enrollment: activeEnrollment,
+        categories: [],
+      },
+      stages: [],
+      activity: { prs: { items: [], totalCount: 0 } },
+    });
+
+    const appJs = await (await fetch(`${srv.url}app.js`)).text();
+    const harness = createAppJsTestHarness({
+      appJs,
+      conversationId: convId,
+      fetchImpl: async (url) => {
+        if (url === "/api/timeline") {
+          return { ok: true, status: 200, json: async () => makeSnap() };
+        }
+        throw new Error(`Unexpected endpoint: ${url}`);
+      },
+    });
+
+    await harness.advanceBy(100);
+    harness.byId.get("meta-row").findByTestId("timeline-trust-off").click();
+    const drawer = harness.byId.get("beast-drawer");
+    assert.equal(drawer.classList.contains("hidden"), false);
+    assert.equal(drawer.dataset.enrollmentReason, "missing_policy");
+    const collectTexts = (node) => [
+      node._text || "",
+      ...(node.children || []).flatMap(collectTexts),
+    ].filter(Boolean);
+    assert.ok(collectTexts(drawer).includes("/setup-astack"));
+
+    activeEnrollment = {
+      reason: "uncommitted_policy",
+      baseRef: "origin/main",
+      localBaseRef: "main",
+      currentBranch: "feat/setup",
+      workingTreePresent: true,
+      workingTreeError: null,
+      baseError: null,
+      hint: ".agents/risk-policy.json exists locally (uncommitted) on feat/setup, not on origin/main. Commit and merge/push it to main to enroll.",
+    };
+    await harness.advanceBy(2000);
+    assert.equal(drawer.dataset.enrollmentReason, "uncommitted_policy");
+    const uncommittedTexts = collectTexts(drawer);
+    assert.equal(uncommittedTexts.includes("/setup-astack"), false);
+    assert.ok(uncommittedTexts.includes("Copy enrollment prompt"));
+    assert.ok(uncommittedTexts.some((t) => t.includes("exists locally (uncommitted) on feat/setup")));
+
+    activeEnrollment = {
+      reason: "pending_remote_sync",
+      baseRef: "origin/main",
+      localBaseRef: "main",
+      currentBranch: "main",
+      workingTreePresent: true,
+      workingTreeError: null,
+      baseError: null,
+      hint: ".agents/risk-policy.json is committed on local main, but origin/main does not have it yet. Push (`git push origin main`) or run `git fetch origin` to enroll.",
+    };
+    await harness.advanceBy(2000);
+    assert.equal(drawer.dataset.enrollmentReason, "pending_remote_sync");
+    const syncTexts = collectTexts(drawer);
+    assert.equal(syncTexts.includes("/setup-astack"), false);
+    assert.ok(syncTexts.includes("git push origin main"));
+    assert.ok(syncTexts.includes("git fetch origin"));
+  } finally {
+    await srv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

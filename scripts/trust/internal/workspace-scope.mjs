@@ -164,6 +164,7 @@ export function resolveWorkspaceScope(workspaceDir, options = {}) {
     };
   }
   const repoId = deriveRepoId(dirs.commonDir);
+  let loaderResult = null;
   if (options.checkEnrollment === true) {
     if (options.enrolled === true && typeof options.baseRef === "string" && options.baseRef) {
       return {
@@ -176,15 +177,15 @@ export function resolveWorkspaceScope(workspaceDir, options = {}) {
       };
     }
     if (typeof options.policyLoader === "function") {
-      const loaded = options.policyLoader(dirs.repoRoot, options.baseRef);
-      if (loaded?.present && !loaded?.error && typeof loaded?.baseRef === "string" && loaded.baseRef) {
+      loaderResult = options.policyLoader(dirs.repoRoot, options.baseRef);
+      if (loaderResult?.present && !loaderResult?.error && typeof loaderResult?.baseRef === "string" && loaderResult.baseRef) {
         return {
           kind: "enrolled_repo",
           repoRoot: dirs.repoRoot,
           gitDir: dirs.gitDir,
           commonDir: dirs.commonDir,
           repoId,
-          baseRef: loaded.baseRef,
+          baseRef: loaderResult.baseRef,
         };
       }
     }
@@ -195,5 +196,7 @@ export function resolveWorkspaceScope(workspaceDir, options = {}) {
     gitDir: dirs.gitDir,
     commonDir: dirs.commonDir,
     repoId,
+    ...(typeof loaderResult?.baseRef === "string" && loaderResult.baseRef ? { baseRef: loaderResult.baseRef } : {}),
+    ...(loaderResult?.enrollment ? { enrollment: loaderResult.enrollment } : {}),
   };
 }

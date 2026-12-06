@@ -37,6 +37,25 @@ export const DEFAULT_RISK_POLICY: Record<string, unknown>;
 
 export const LEVEL_THRESHOLDS: Readonly<Record<1 | 2 | 3, Record<string, number>>>;
 
+export type EnrollmentReason =
+  | "missing_policy"
+  | "uncommitted_policy"
+  | "branch_only_policy"
+  | "pending_remote_sync"
+  | "invalid_base_policy"
+  | "no_base_ref";
+
+export interface EnrollmentDiagnostics {
+  readonly reason: EnrollmentReason;
+  readonly baseRef: string | null;
+  readonly localBaseRef: string | null;
+  readonly currentBranch: string | null;
+  readonly workingTreePresent: boolean;
+  readonly workingTreeError: string | null;
+  readonly baseError: string | null;
+  readonly hint: string;
+}
+
 export type WorkspaceScope =
   | {
       readonly kind: "non_repo";
@@ -51,6 +70,8 @@ export type WorkspaceScope =
       readonly gitDir: string;
       readonly commonDir: string;
       readonly repoId: string;
+      readonly baseRef?: string | null;
+      readonly enrollment?: EnrollmentDiagnostics | null;
     }
   | {
       readonly kind: "enrolled_repo";
