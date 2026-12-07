@@ -89,7 +89,6 @@ Trivial fixes skip the plan gate. Use AStack for nontrivial features, root-cause
 | [Google Antigravity](https://antigravity.google) | App, CLI, or IDE | Everything |
 | [Node.js](https://nodejs.org) | `>= 22.6` (`22.18+` or `23.6+` for unflagged TypeScript stripping) | Hooks, trust core, MCP server, helper scripts |
 | [GitHub CLI](https://cli.github.com) (`gh`) | Optional | PR status, babysitting, and colleague PR review |
-| Java | Optional | Live TLA+ model checking with `/statechart` |
 
 ### Antigravity App
 
