@@ -13,7 +13,7 @@ import {
   resolveWorkspaceScope,
   verifyProofBundleDigest,
 } from "../trust/index.mjs";
-import { dispatchToolCall } from "../mcp/tools.mjs";
+import { TOOL_DEFINITIONS, dispatchToolCall } from "../mcp/tools.mjs";
 import { verifySnapshotIntegrity } from "../mcp/src/views/proof-viewer.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -111,7 +111,9 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       protocolVersion: "2025-03-26",
       capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
     });
+    const manifestVersion = JSON.parse(fs.readFileSync(path.join(rootDir, "plugin.json"), "utf8")).version;
     assert.equal(init.result.serverInfo.name, "astack-trust");
+    assert.equal(init.result.serverInfo.version, manifestVersion);
     assert.ok(init.result.capabilities.tools);
     assert.ok(init.result.capabilities.resources);
     client.notify("notifications/initialized");
@@ -983,5 +985,66 @@ test("MCP server enforces inputSchema additionalProperties, ignores args.dataDir
     fs.rmSync(forgedDataDir, { recursive: true, force: true });
     fs.rmSync(artDirA, { recursive: true, force: true });
     fs.rmSync(artDirB, { recursive: true, force: true });
+  }
+});
+
+test("open_astack_workbench omits aux_pane entrypoint so Overview -> Plugins shows only AStack", () => {
+  const wbTool = TOOL_DEFINITIONS.find((t) => t.name === "open_astack_workbench");
+  assert.ok(wbTool, "open_astack_workbench must remain registered in TOOL_DEFINITIONS");
+  assert.equal(wbTool._meta?.ui?.resourceUri, "ui://astack/workbench.html");
+  assert.equal(wbTool._meta?.["com.google.antigravity/ui"], undefined);
+});
+
+test("declare_intent resolves ANTIGRAVITY_CONVERSATION_ID via resolveToolConversationId and rejects traversal IDs", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-intent-repo-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-intent-conv-"));
+  const artDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-intent-art-"));
+  execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: repo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "t"], { cwd: repo, stdio: "ignore" });
+  fs.writeFileSync(path.join(repo, "README.md"), "# Test\n", "utf8");
+  execFileSync("git", ["add", "README.md"], { cwd: repo, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: repo, stdio: "ignore" });
+  try {
+    const client = startMcpClient({ ANTIGRAVITY_CONVERSATION_ID: "env-conv-123" }, dataDir);
+    try {
+      await client.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+        clientInfo: { name: "test-ui", version: "1.0.0" },
+      });
+      client.notify("notifications/initialized");
+      const okRes = await client.request("tools/call", {
+        name: "declare_intent",
+        arguments: {
+          cwd: repo,
+          artifactDir: artDir,
+          goal: "Test env conversationId fallback",
+          affectedGlobs: ["README.md"],
+          rollbackPlan: "git revert HEAD",
+        },
+      });
+      assert.notEqual(okRes.result.isError, true);
+      assert.equal(path.basename(okRes.result.structuredContent.targetPath), "intent.env-conv-123.json");
+
+      const badRes = await client.request("tools/call", {
+        name: "declare_intent",
+        arguments: {
+          cwd: repo,
+          artifactDir: artDir,
+          conversationId: "../escape",
+          goal: "Reject traversal",
+          affectedGlobs: ["README.md"],
+          rollbackPlan: "git revert HEAD",
+        },
+      });
+      assert.equal(badRes.result.isError, true);
+    } finally {
+      await client.close();
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(artDir, { recursive: true, force: true });
   }
 });

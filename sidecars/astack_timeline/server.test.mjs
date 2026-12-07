@@ -4475,3 +4475,124 @@ test("Trust: Off drawer adapts copy and action pills by enrollment reason and hi
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("Timeline sidecar embeds AStack Workbench cleanly inside AStack while keeping sidecar.json single-view observe-only", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tl-workbench-"));
+  const brainDir = path.join(root, "brain");
+  const gitRepo = path.join(root, "git-repo");
+  const convId = "77777777-8888-9999-aaaa-bbbbbbbbbbbb";
+
+  fs.mkdirSync(gitRepo, { recursive: true });
+  fs.mkdirSync(path.join(brainDir, convId), { recursive: true });
+  execFileSync("git", ["init", "-b", "main"], { cwd: gitRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.email", "t@e.com"], { cwd: gitRepo, stdio: "ignore" });
+  execFileSync("git", ["config", "user.name", "T"], { cwd: gitRepo, stdio: "ignore" });
+  writeText(path.join(gitRepo, "index.js"), "export const ok = true;\n");
+  execFileSync("git", ["add", "."], { cwd: gitRepo, stdio: "ignore" });
+  execFileSync("git", ["commit", "-m", "init"], { cwd: gitRepo, stdio: "ignore" });
+
+  const srv = await createTimelineServer({
+    brainDir,
+    workspaceDir: gitRepo,
+    token: "wb-tok",
+    port: 0,
+  });
+  const emptySrv = await createTimelineServer({
+    brainDir,
+    workspaceDir: "",
+    workspaceFetcher: () => "",
+    token: "wb-empty-tok",
+    port: 0,
+  });
+
+  try {
+    const sidecarManifest = JSON.parse(fs.readFileSync(path.join(__dirname, "sidecar.json"), "utf8"));
+    assert.equal(sidecarManifest.agent_permissions?.allows_user_interactions, false);
+    assert.equal(sidecarManifest.ui_config?.views?.length, 1);
+    assert.equal(sidecarManifest.ui_config?.views?.[0]?.title, "AStack");
+
+    const htmlRes = await fetch(`${srv.url}`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /id="workbench-view"/);
+    assert.match(html, /<script src="\/workbench-embed\.js"><\/script>/);
+
+    const embedRes = await fetch(`${srv.url}workbench-embed.js`);
+    assert.equal(embedRes.status, 200);
+    const embedCode = await embedRes.text();
+    assert.match(embedCode, /AStackWorkbench/);
+    assert.match(embedCode, /:host/);
+    assert.match(embedCode, /:host-context\(:root\[data-theme="dark"\]\)/);
+
+    const cssText = await (await fetch(`${srv.url}styles.css`)).text();
+    const pausedBlock = cssText.match(/\.panel-view\.is-paused\s+\.beast-bloom[\s\S]*?\n\}/);
+    assert.ok(pausedBlock && /animation-play-state:\s*paused\s*!important/.test(pausedBlock[0]));
+    assert.doesNotMatch(pausedBlock[0], /\.workbench-shadow-host/);
+    assert.match(cssText, /\.workbench-shadow-host\s*\{\s*display:\s*block;/);
+
+    const sidecarAppJs = await (await fetch(`${srv.url}app.js`)).text();
+    assert.match(sidecarAppJs, /open-workbench-view/);
+    assert.match(sidecarAppJs, /AStackWorkbench\?\.render|AStackWorkbench\.render/);
+    assert.match(sidecarAppJs, /ensureWorkbenchHost/);
+    assert.match(sidecarAppJs, /state\.workbench\.data\s*=\s*null/);
+    assert.match(sidecarAppJs, /readOnly:\s*true/);
+    assert.match(sidecarAppJs, /openWorkspaceFile\(uri,\s*label\s*\?/);
+
+    const doctorSrc = fs.readFileSync(path.resolve(__dirname, "../../scripts/mcp/src/views/doctor.js"), "utf8");
+    assert.match(doctorSrc, /actions\?\.mode\s*!==\s*"sidecar"/);
+    assert.match(doctorSrc, /res\?\.isError/);
+
+    const unauth = await fetch(`${srv.url}api/workbench?conversationId=${convId}`);
+    assert.equal(unauth.status, 401);
+
+    const wbRes = await fetch(`${srv.url}api/workbench?conversationId=${convId}`, {
+      headers: { "x-sidecar-token": "wb-tok" },
+    });
+    assert.equal(wbRes.status, 200);
+    const wbBody = await wbRes.json();
+    assert.equal(wbBody.ok, true);
+    assert.ok(wbBody.dossier);
+    assert.ok(wbBody.audit);
+    assert.ok(wbBody.doctor);
+    assert.ok(wbBody.trustStatus);
+    assert.ok(wbBody.commands);
+
+    const emptyRes = await fetch(`${emptySrv.url}api/workbench?conversationId=${convId}`, {
+      headers: { "x-sidecar-token": "wb-empty-tok" },
+    });
+    assert.equal(emptyRes.status, 200);
+    const emptyBody = await emptyRes.json();
+    assert.equal(emptyBody.ok, false);
+    assert.equal(emptyBody.reason, "no_workspace");
+
+    const routes = [];
+    class MockResponse {
+      constructor(body, opts = {}) {
+        this.body = body;
+        this.status = opts.status || 200;
+        this.contentType = opts.contentType || "text/plain";
+      }
+    }
+    class MockSidecarApp {
+      constructor() { this.config = { conversationId: convId }; }
+      page() {}
+      api(routePath, handler, method) { routes.push({ routePath, handler, method }); }
+      async run() {}
+    }
+    await startTimelineSidecar({
+      brainDir,
+      workspaceDir: gitRepo,
+      sdk: { SidecarApp: MockSidecarApp, Response: MockResponse },
+    });
+    const wbRoute = routes.find((r) => r.routePath === "/api/workbench");
+    assert.equal(wbRoute?.method, "POST");
+    const sdkWb = JSON.parse((await wbRoute.handler({ tab: "commands" })).body);
+    assert.equal(sdkWb.ok, true);
+    assert.equal(sdkWb.tab, "commands");
+    assert.ok(sdkWb.commands);
+  } finally {
+    await srv.close();
+    await emptySrv.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

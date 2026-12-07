@@ -9,9 +9,19 @@ import { VIEWS } from "./views.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function readPluginVersion() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../plugin.json"), "utf8"));
+    return typeof manifest.version === "string" && manifest.version.trim() ? manifest.version.trim() : "0.5.0";
+  } catch {
+    return "0.5.0";
+  }
+}
+
 const MAX_MCP_BYTES = 1024 * 1024;
 const MAX_STATIC_BYTES = 150 * 1024;
 export const SHARED_APP_HTML = "astack-app.html";
+export const WORKBENCH_EMBED_JS = "workbench-embed.js";
 export const VIEW_META_PLACEHOLDER = "__ASTACK_VIEW__";
 
 const STATIC_EXPORTS = [
@@ -88,6 +98,7 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
   const drift = [];
 
   // 1. Shared MCP App bundle (`astack-app.html`)
+  const pluginVersion = readPluginVersion();
   const mcpResult = await esbuild.build({
     entryPoints: [path.join(srcDir, "shell-mcp.js")],
     bundle: true,
@@ -97,6 +108,9 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     metafile: true,
     platform: "browser",
     target: ["es2022"],
+    define: {
+      __ASTACK_VERSION__: JSON.stringify(pluginVersion),
+    },
   });
   const mcpJs = mcpResult.outputFiles[0].text.replace(/<\/script>/gi, "<\\/script>");
   const mcpHtml = [
@@ -197,6 +211,49 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     }
     built.push({ out: spec.out, bytes: staticBytes, detail: "static, 0 node_modules" });
   }
+
+  // 3. Zero-SDK embedded Workbench IIFE for the native AStack sidecar panel
+  const embedSource = [
+    'import { BASE_THEME_CSS } from "./theme-css.js";',
+    'import { render } from "./views/workbench.js";',
+    "globalThis.AStackWorkbench = { render, BASE_THEME_CSS };",
+    "",
+  ].join("\n");
+  const embedRes = await esbuild.build({
+    stdin: {
+      contents: embedSource,
+      resolveDir: srcDir,
+      loader: "js",
+    },
+    bundle: true,
+    format: "iife",
+    minify: true,
+    write: false,
+    metafile: true,
+    platform: "browser",
+    target: ["es2022"],
+  });
+  const embedInputs = Object.keys(embedRes.metafile?.inputs ?? {});
+  const embedLeaked = embedInputs.filter((inp) => inp.replace(/\\/g, "/").includes("node_modules/"));
+  if (embedLeaked.length > 0) {
+    throw new Error(`Embed bundle ${WORKBENCH_EMBED_JS} leaked node_modules inputs:\n- ${embedLeaked.join("\n- ")}`);
+  }
+  const embedJs = embedRes.outputFiles[0].text.replace(/\r\n/g, "\n");
+  const embedBytes = Buffer.byteLength(embedJs, "utf8");
+  if (embedBytes > MAX_STATIC_BYTES) {
+    throw new Error(`${WORKBENCH_EMBED_JS} size ${embedBytes} exceeds ${MAX_STATIC_BYTES}-byte static budget`);
+  }
+  const embedOutPath = path.join(outDir, WORKBENCH_EMBED_JS);
+  if (check) {
+    if (!fs.existsSync(embedOutPath)) {
+      drift.push(`${WORKBENCH_EMBED_JS} (missing committed embed bundle)`);
+    } else if (fs.readFileSync(embedOutPath, "utf8").replace(/\r\n/g, "\n") !== embedJs) {
+      drift.push(`${WORKBENCH_EMBED_JS} (out of date with sources)`);
+    }
+  } else {
+    fs.writeFileSync(embedOutPath, embedJs, "utf8");
+  }
+  built.push({ out: WORKBENCH_EMBED_JS, bytes: embedBytes, detail: "embed IIFE, 0 node_modules" });
 
   if (drift.length > 0) {
     throw new Error(`UI bundle check failed:\n- ${drift.join("\n- ")}\nRun \`node --run build:mcp-ui\` to rebuild.`);

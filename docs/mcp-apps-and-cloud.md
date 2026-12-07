@@ -34,7 +34,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `open_tla_viewer` | `model` | `ui://astack/tla-viewer.html` | Open a `.tla` formal specification in AStack's interactive TLA+ outline and editor view. |
 | `open_proof_viewer` | `model` | `ui://astack/proof-viewer.html` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot in AStack's dossier viewer. |
 | `open_astack_control_tower` | `model`, `app` | `ui://astack/control-tower.html` | Open the full-page AStack Control Tower (read-only) across enrolled repositories. |
-| `open_astack_workbench` | `model`, `app` | `ui://astack/workbench.html` | Open or update the AStack side-panel Workbench (Rail, PR Findings, Topology, Doctor & Trust). |
+| `open_astack_workbench` | `model`, `app` | `ui://astack/workbench.html` | Open or update the AStack Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust) inline in chat (also embedded inside the main `AStack` sidecar panel so Overview -> Plugins shows only `AStack`). |
 | `get_dossier_detail` | `app` | None | Return full dossier clusters and verifier findings for inline card expansion. |
 | `scaffold_repo_policies` | `app` | None | Idempotently scaffold `.agents/risk-policy.json`, `boundaries.json`, `REVIEW.md`, and `GLOSSARY.md`. |
 | `get_control_tower_state` | `app` | None | Return a read-only snapshot of enrolled repositories, trust matrices, and hash-chain health. |
@@ -53,7 +53,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `doctor` | `ui://astack/doctor.html` | Inline chat card | Displays read-only workspace health diagnostics and policy scaffolding controls. |
 | `trust` | `ui://astack/trust.html` | Inline chat card | Shows the per-category Earned Trust matrix, receipt freshness, and Auto Mode status. |
 | `intent` | `ui://astack/intent.html` | Inline chat card | Displays the active pre-write Intent Card with declared globs, assumptions, edge cases, and rollback plan. |
-| `workbench` | `ui://astack/workbench.html` | Side panel (`aux_pane`) | Combines the 6-stage pipeline rail, PR findings, architecture topology, doctor checks, and trust status. Updates in place on tool calls and tab focus without `setInterval` polling. |
+| `workbench` | `ui://astack/workbench.html` | Inline chat card and embedded inside `AStack` sidecar | Combines the 6-stage pipeline rail, direct commands, PR findings, architecture topology, doctor checks, and trust status. `astack_timeline` remains the sole Overview -> Plugins panel and embeds Workbench internally via Shadow DOM. |
 | `control-tower` | `ui://astack/control-tower.html` | Full-page (`global`) | Read-only multi-repo Earned Trust matrix across enrolled repositories and git worktrees (`commonDir` plus capped `recentRoots`), with `ledger.jsonl` and `settings-audit.jsonl` hash-chain verification. Trust-mutating actions remain gated behind Manual Gate H1 in [the v0.5 roadmap](./ideas/astack-v0.5-roadmap.md). |
 | `tla-viewer` | `ui://astack/tla-viewer.html` | File viewer (`file`) | Split-pane `.tla` formal specification outline and editor with debounced `save_tla_draft` and `load_tla_draft` persistence keyed by filename and source SHA-256 digest. |
 | `proof-viewer` | `ui://astack/proof-viewer.html` | File viewer (`file`) | Verifies SHA-256 integrity of a `.astack-proof` snapshot with Web Crypto before rendering the dossier. |

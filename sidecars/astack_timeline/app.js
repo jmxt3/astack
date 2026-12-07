@@ -28,9 +28,12 @@
             ? "dossier"
             : params.get("view") === "audit" || location.hash === "#audit"
               ? "audit"
-              : "timeline",
+              : params.get("view") === "workbench" || location.hash === "#workbench"
+                ? "workbench"
+                : "timeline",
     dossier: { loading: false, data: null, error: null, severity: "all", axisTab: "all", blockingOnly: false, reqSeq: 0 },
     audit: { loading: false, data: null, error: null, reqSeq: 0 },
+    workbench: { loading: false, data: null, error: null, reqSeq: 0, hostEl: null, mountEl: null, renderedData: null },
     guideExpandedStage: null,
     guideUserToggled: false,
     guideCmdDrawerOpen: false,
@@ -2560,6 +2563,15 @@
     const nav = el("nav", "view-nav-group");
     nav.setAttribute("aria-label", "AStack views");
 
+    const workbenchBtn = el("button", "guide-link-btn");
+    workbenchBtn.type = "button";
+    workbenchBtn.id = "open-workbench-view";
+    workbenchBtn.dataset.testid = "open-workbench-view";
+    workbenchBtn.appendChild(el("span", "", "Workbench"));
+    workbenchBtn.appendChild(svgIcon("chevron", 10));
+    workbenchBtn.addEventListener("click", () => switchView("workbench"));
+    nav.appendChild(workbenchBtn);
+
     const dossierBtn = el("button", "guide-link-btn");
     dossierBtn.type = "button";
     dossierBtn.id = "open-dossier-view";
@@ -4183,6 +4195,39 @@
     return loadPanelEndpoint("audit", "/api/arch-audit", renderAuditView);
   }
 
+  async function loadWorkbenchView(paramsOverride = {}) {
+    const slot = state.workbench;
+    const reqSeq = ++slot.reqSeq;
+    slot.loading = true;
+    slot.error = null;
+    renderWorkbenchView();
+    try {
+      const res = await apiFetch("/api/workbench", {
+        conversationId: getConversationId(false),
+        workspaceUri: state.workspaceUri,
+        ...(paramsOverride.stage ? { stage: paramsOverride.stage } : {}),
+        ...(paramsOverride.tab ? { tab: paramsOverride.tab } : {}),
+      });
+      if (reqSeq !== slot.reqSeq) return null;
+      if (!res.ok) {
+        slot.error = `Request failed (${res.status})`;
+        return null;
+      }
+      const data = await res.json();
+      slot.data = data;
+      return data;
+    } catch (err) {
+      if (reqSeq !== slot.reqSeq) return null;
+      slot.error = err?.message || "Could not load AStack Workbench.";
+      return null;
+    } finally {
+      if (reqSeq === slot.reqSeq) {
+        slot.loading = false;
+        renderWorkbenchView();
+      }
+    }
+  }
+
   function dossierToneClass(tone) {
     if (tone === "err") return "err";
     if (tone === "warn") return "warn";
@@ -4794,6 +4839,138 @@
     container.replaceChildren(header, body);
   }
 
+  function syncWorkbenchTheme() {
+    const hostEl = state.workbench?.hostEl;
+    if (!hostEl) return;
+    hostEl.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  }
+
+  function ensureWorkbenchHost() {
+    const slot = state.workbench;
+    if (slot.hostEl && slot.mountEl) return slot;
+    const host = el("div", "workbench-shadow-host");
+    host.dataset.testid = "workbench-shadow-host";
+    host.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    const shadow = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = [
+      ":host {",
+      "  --color-background-primary: var(--tl-bg);",
+      "  --color-background-secondary: var(--tl-card);",
+      "  --color-background-tertiary: var(--tl-fill);",
+      "  --color-text-primary: var(--tl-fg);",
+      "  --color-text-secondary: var(--tl-fg-muted);",
+      "  --color-text-tertiary: var(--tl-fg-faint);",
+      "  --color-border-primary: var(--tl-border);",
+      "  --color-ring-primary: var(--tl-primary);",
+      "  --color-text-success: var(--tl-success);",
+      "  --color-background-success: color-mix(in srgb, var(--tl-success) 13%, transparent);",
+      "  --color-text-warning: var(--tl-warning);",
+      "  --color-background-warning: color-mix(in srgb, var(--tl-warning) 13%, transparent);",
+      "  --color-text-danger: var(--tl-error);",
+      "  --color-background-danger: color-mix(in srgb, var(--tl-error) 13%, transparent);",
+      "  --font-sans: var(--tl-font);",
+      "  --font-mono: var(--tl-mono);",
+      "}",
+      window.AStackWorkbench?.BASE_THEME_CSS || "",
+      ".shell { padding: 0; }",
+    ].join("\n");
+    const mountEl = document.createElement("div");
+    shadow.append(style, mountEl);
+    slot.hostEl = host;
+    slot.mountEl = mountEl;
+    return slot;
+  }
+
+  function renderWorkbenchView() {
+    const container = document.getElementById("workbench-view");
+    if (!container) return;
+    const slot = state.workbench;
+    const res = slot.data;
+    const okData = res?.ok ? res : null;
+    syncWorkbenchTheme();
+
+    let pillText = slot.loading ? "Loading..." : "Idle";
+    let pillClass = "";
+    let leadText = "6-stage pipeline rail, direct commands, PR findings, boundaries topology, and workspace doctor.";
+
+    if (okData) {
+      const blocking = okData.dossier?.viewModel?.reviewSummary?.blockingCount ?? 0;
+      const auditOk = okData.audit?.ok ?? true;
+      pillText = blocking > 0 || !auditOk ? "Attention" : "Ready";
+      pillClass = blocking > 0 || !auditOk ? "warn" : "done";
+      if (typeof okData.latencyMs === "number") {
+        leadText = `${okData.latencyMs.toFixed(1)} ms (${okData.cacheHit ? "warm" : "cold"})${okData.stage ? ` · ${okData.stage}` : ""}`;
+      }
+    } else if (slot.error || (res && !res.ok)) {
+      pillText = res?.reason === "no_workspace" ? "Unavailable" : "Error";
+      pillClass = res?.reason === "no_workspace" ? "warn" : "err";
+    }
+
+    const header = buildSubViewHeader({
+      backId: "back-from-workbench",
+      refreshId: "refresh-workbench",
+      title: "AStack Workbench",
+      pillText,
+      pillClass,
+      leadText,
+      loading: slot.loading,
+      onRefresh: () => loadWorkbenchView(),
+    });
+
+    let headerSlot = container.querySelector(".workbench-header-slot");
+    let bodySlot = container.querySelector(".workbench-body-slot");
+    if (!headerSlot || !bodySlot) {
+      headerSlot = el("div", "workbench-header-slot");
+      bodySlot = el("div", "dossier-sections workbench-body-slot");
+      container.replaceChildren(headerSlot, bodySlot);
+    }
+    headerSlot.replaceChildren(header);
+
+    if (!res && slot.loading) {
+      slot.renderedData = null;
+      const sec = el("section", "dossier-section");
+      sec.appendChild(el("p", "audit-empty", "Loading AStack Workbench..."));
+      bodySlot.replaceChildren(sec);
+    } else if (slot.error || (res && !res.ok)) {
+      slot.renderedData = null;
+      const sec = el("section", "dossier-section");
+      sec.appendChild(el("p", "audit-empty", slot.error || res?.message || "Could not load AStack Workbench."));
+      if (slot.error) {
+        const acts = el("div", "dossier-actions");
+        const retryBtn = el("button", "subcmd-pill is-sans", "Retry");
+        retryBtn.type = "button";
+        retryBtn.addEventListener("click", () => loadWorkbenchView());
+        acts.appendChild(retryBtn);
+        sec.appendChild(acts);
+      }
+      bodySlot.replaceChildren(sec);
+    } else if (okData && typeof window.AStackWorkbench?.render === "function") {
+      const { hostEl, mountEl } = ensureWorkbenchHost();
+      if (hostEl.parentNode !== bodySlot) {
+        bodySlot.replaceChildren(hostEl);
+      }
+      if (slot.renderedData !== okData) {
+        window.AStackWorkbench.render(mountEl, okData, {
+          mode: "sidecar",
+          readOnly: true,
+          embedHeader: false,
+          hostCaps: { message: false, updateModelContext: false },
+          openFile: (uri, label, line) => openWorkspaceFile(uri, label ? (line ? `${label}:${line}` : label) : uri),
+          setStatus: (msg) => {
+            if (msg) showToast(msg);
+          },
+        });
+        slot.renderedData = okData;
+      }
+    } else {
+      slot.renderedData = null;
+      const sec = el("section", "dossier-section");
+      sec.appendChild(el("p", "audit-empty", "Workbench renderer bundle unavailable."));
+      bodySlot.replaceChildren(sec);
+    }
+  }
+
   function switchView(nextView, restoreFocus = false) {
     const prevView = state.view;
     state.view = nextView;
@@ -4803,6 +4980,7 @@
     const trView = document.getElementById("trust-view");
     const dsView = document.getElementById("dossier-view");
     const auView = document.getElementById("audit-view");
+    const wbView = document.getElementById("workbench-view");
     const dgView = document.getElementById("delegate-view");
     const artView = document.getElementById("artifact-view");
     if (!tlView || !dgView || !artView) return;
@@ -4812,6 +4990,7 @@
       ...(trView ? [{ key: "trust", el: trView }] : []),
       ...(dsView ? [{ key: "dossier", el: dsView }] : []),
       ...(auView ? [{ key: "audit", el: auView }] : []),
+      ...(wbView ? [{ key: "workbench", el: wbView }] : []),
       { key: "delegate", el: dgView },
       { key: "artifact", el: artView },
     ];
@@ -4841,6 +5020,10 @@
       renderAuditView();
       loadAuditView();
       document.getElementById("back-from-audit")?.focus();
+    } else if (nextView === "workbench") {
+      renderWorkbenchView();
+      loadWorkbenchView();
+      document.getElementById("back-from-workbench")?.focus();
     } else if (nextView === "delegate") {
       state.guideUserToggled = false;
       state.guideCmdDrawerOpen = false;
@@ -4862,6 +5045,8 @@
           document.getElementById("open-dossier-view")?.focus();
         } else if (prevView === "audit") {
           document.getElementById("open-audit-view")?.focus();
+        } else if (prevView === "workbench") {
+          document.getElementById("open-workbench-view")?.focus();
         } else if (prevView === "delegate") {
           document.getElementById("open-delegate-guide")?.focus();
         }
@@ -6155,9 +6340,14 @@
       state.dossier.error = null;
       state.audit.data = null;
       state.audit.error = null;
+      state.workbench.data = null;
+      state.workbench.error = null;
+      state.workbench.renderedData = null;
+      state.workbench.reqSeq += 1;
       poll({ force: true });
       if (state.view === "dossier") loadDossierView();
       else if (state.view === "audit") loadAuditView();
+      else if (state.view === "workbench") loadWorkbenchView();
     }
   }
 
@@ -6191,7 +6381,10 @@
       rail?.setVisible(Boolean(entry?.isIntersecting) && state.view === "timeline" && state.panelMode === "build" && !document.hidden);
     }).observe(railWrap);
   }
-  new MutationObserver(() => rail?.refreshTheme()).observe(document.documentElement, {
+  new MutationObserver(() => {
+    rail?.refreshTheme();
+    syncWorkbenchTheme();
+  }).observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["data-theme"],
   });
@@ -6264,7 +6457,9 @@
         }
         return;
       }
-      if (state.view === "delegate" || state.view === "artifact" || state.view === "trust" || state.view === "dossier" || state.view === "audit") {
+      if (state.view === "delegate" || state.view === "artifact" || state.view === "trust" || state.view === "dossier" || state.view === "audit" || state.view === "workbench") {
+        const targetEl = ev.composedPath?.()?.[0] || ev.target;
+        if (targetEl && ["INPUT", "TEXTAREA", "SELECT"].includes(targetEl.tagName)) return;
         switchView("timeline", true);
       }
     }
@@ -6277,7 +6472,7 @@
     hideCommandPopover();
   });
 
-  if (state.view === "delegate" || state.view === "dossier" || state.view === "audit" || state.view === "trust") {
+  if (state.view === "delegate" || state.view === "dossier" || state.view === "audit" || state.view === "trust" || state.view === "workbench") {
     switchView(state.view);
   }
 

@@ -360,7 +360,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "open_astack_workbench",
     title: "AStack Workbench",
-    description: "Open or update the AStack side-panel Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust).",
+    description: "Open or update the AStack Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -380,14 +380,6 @@ export const TOOL_DEFINITIONS = [
       ui: {
         resourceUri: "ui://astack/workbench.html",
         visibility: ["model", "app"],
-      },
-      "com.google.antigravity/ui": {
-        entrypoints: [
-          {
-            type: "aux_pane",
-            title: "AStack Workbench",
-          },
-        ],
       },
     },
   },
@@ -597,7 +589,7 @@ function handleGetTrustStatus(args = {}, context = {}) {
   };
 }
 
-function handleRecordProofManifest(args = {}) {
+function handleRecordProofManifest(args = {}, _context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
   const manifest = args.manifest;
   const errors = validateProofManifest(manifest);
@@ -637,7 +629,7 @@ function handleDeclareIntent(args = {}) {
   if (!trustDir) {
     throw new Error("Could not resolve active trust directory");
   }
-  const rawConv = args.conversationId === undefined || args.conversationId === null ? "" : String(args.conversationId).trim();
+  const rawConv = resolveToolConversationId(args) ?? "";
   if (rawConv && (/[\\/\0]/.test(rawConv) || rawConv.includes("..") || rawConv === ".")) {
     throw new Error("Invalid conversationId: path separators and traversal segments are forbidden");
   }
@@ -880,12 +872,14 @@ function collectTrustDirStamps(trustDir) {
 
 const WORKBENCH_TABS = new Set(["rail", "commands", "findings", "topology", "doctor"]);
 
-function handleGetWorkbenchState(args = {}, context = {}) {
+/**
+ * Builds or returns the cached read-only AStack Workbench payload for MCP and embedded sidecar callers.
+ */
+export function getWorkbenchState(args = {}, { dataDir = null, logStderr = false } = {}) {
   const t0 = performance.now();
   const workspaceDir = path.resolve(args.cwd || process.cwd());
   const artifactDir = args.artifactDir || null;
   const conversationId = resolveToolConversationId(args);
-  const dataDir = context.dataDir ?? null;
   const resolvedDataDir = resolvePluginDataDir({ dataDir });
   const stage = typeof args.stage === "string" && args.stage.trim() ? args.stage.trim() : null;
   const tab = typeof args.tab === "string" && WORKBENCH_TABS.has(args.tab.trim()) ? args.tab.trim() : null;
@@ -915,7 +909,7 @@ function handleGetWorkbenchState(args = {}, context = {}) {
       : { evidence: null, viewModel: null };
     const audit = buildAuditPayload({ cwd: workspaceDir, includeUris: true }).payload;
     const doctor = runWorkspaceDoctor({ cwd: workspaceDir });
-    const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId }, context).structuredContent;
+    const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId }, { dataDir }).structuredContent;
     const intent = trustDir ? readIntentCard(trustDir, conversationId || "default") : null;
     const commands = buildCommandLauncherPayload({ stage: null });
     cached = {
@@ -937,28 +931,35 @@ function handleGetWorkbenchState(args = {}, context = {}) {
   }
 
   const latencyMs = Number((performance.now() - t0).toFixed(2));
-  process.stderr.write(
-    `[astack-mcp] get_workbench_state cache=${cacheHit ? "warm" : "cold"} latencyMs=${latencyMs} stage=${stage || "none"}\n`,
-  );
+  if (logStderr) {
+    process.stderr.write(
+      `[astack-mcp] get_workbench_state cache=${cacheHit ? "warm" : "cold"} latencyMs=${latencyMs} stage=${stage || "none"}\n`,
+    );
+  }
 
+  return {
+    ...cached,
+    commands: {
+      ...cached.commands,
+      activeStageId: mapWorkbenchStageToCatalogId(stage),
+    },
+    stage,
+    tab,
+    cacheHit,
+    latencyMs,
+  };
+}
+
+function handleGetWorkbenchState(args = {}, context = {}) {
+  const structuredContent = getWorkbenchState(args, { dataDir: context.dataDir ?? null, logStderr: true });
   return {
     content: [
       {
         type: "text",
-        text: `AStack Workbench (${cacheHit ? "warm" : "cold"} ${latencyMs} ms)${stage ? ` · Stage: ${stage}` : ""}`,
+        text: `AStack Workbench (${structuredContent.cacheHit ? "warm" : "cold"} ${structuredContent.latencyMs} ms)${structuredContent.stage ? ` · Stage: ${structuredContent.stage}` : ""}`,
       },
     ],
-    structuredContent: {
-      ...cached,
-      commands: {
-        ...cached.commands,
-        activeStageId: mapWorkbenchStageToCatalogId(stage),
-      },
-      stage,
-      tab,
-      cacheHit,
-      latencyMs,
-    },
+    structuredContent,
   };
 }
 
@@ -1078,7 +1079,7 @@ export function dispatchToolCall(name, args = {}, context = {}) {
       case "get_trust_status":
         return handleGetTrustStatus(args, context);
       case "record_proof_manifest":
-        return handleRecordProofManifest({ ...args, dataDir: context.dataDir });
+        return handleRecordProofManifest(args, context);
       case "record_review_report":
         return handleRecordReviewReport(args);
       case "declare_intent":

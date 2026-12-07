@@ -705,11 +705,15 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
   const warnings = [];
 
   const manifestPath = path.join(rootDir, "plugin.json");
+  let manifestVersion = "";
+  let manifestDescription = "";
   if (!fs.existsSync(manifestPath)) {
     errors.push({ file: "plugin.json", message: "Missing plugin.json at plugin root" });
   } else {
     try {
       const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+      manifestVersion = typeof manifest.version === "string" ? manifest.version.trim() : "";
+      manifestDescription = typeof manifest.description === "string" ? manifest.description : "";
       if (manifest.name !== "astack") {
         errors.push({ file: "plugin.json", message: `Expected manifest.name === "astack", got ${manifest.name}` });
       }
@@ -1181,6 +1185,57 @@ export function validateAStack(rootDir = DEFAULT_ROOT_DIR, { withAgy = false } =
     { validSkillNames, nativeCommandSet, manualOnlySkillCount, agentCount, enabledPassiveHooks },
     errors,
   );
+
+  if (manifestDescription && skillCount > 0) {
+    const descMatch = manifestDescription.match(/\b(\d+)\s+skills\b/i);
+    if (descMatch) {
+      const descCount = Number.parseInt(descMatch[1], 10);
+      if (descCount !== skillCount) {
+        errors.push({
+          file: "plugin.json",
+          message: `Stale skill count in description (${descCount}); expected ${skillCount}`,
+        });
+      }
+    }
+  }
+
+  if (manifestVersion) {
+    const readmePath = path.join(rootDir, "README.md");
+    if (fs.existsSync(readmePath)) {
+      const readmeText = fs.readFileSync(readmePath, "utf8");
+      const badgeRe = /img\.shields\.io\/badge\/version-([0-9]+\.[0-9]+\.[0-9]+)/g;
+      let bm;
+      while ((bm = badgeRe.exec(readmeText)) !== null) {
+        if (bm[1] !== manifestVersion) {
+          errors.push({
+            file: "README.md",
+            message: `Stale version badge (${bm[1]}); expected ${manifestVersion} from plugin.json`,
+          });
+        }
+      }
+      const altRe = /alt="Version ([0-9]+\.[0-9]+\.[0-9]+)"/g;
+      let am;
+      while ((am = altRe.exec(readmeText)) !== null) {
+        if (am[1] !== manifestVersion) {
+          errors.push({
+            file: "README.md",
+            message: `Stale version alt text (${am[1]}); expected ${manifestVersion} from plugin.json`,
+          });
+        }
+      }
+    }
+    const timelineDocPath = path.join(rootDir, "docs", "agent-timeline.md");
+    if (fs.existsSync(timelineDocPath)) {
+      const timelineText = fs.readFileSync(timelineDocPath, "utf8");
+      const tm = timelineText.match(/`plugin\.json`\s+v([0-9]+\.[0-9]+\.[0-9]+)/);
+      if (tm && tm[1] !== manifestVersion) {
+        errors.push({
+          file: "docs/agent-timeline.md",
+          message: `Stale plugin.json version (${tm[1]}); expected ${manifestVersion}`,
+        });
+      }
+    }
+  }
 
   let agyReport = null;
   if (withAgy) {

@@ -230,12 +230,19 @@ function parseNumstatAndFirstLines(numstatText, diffText) {
 /**
  * Validates a `findings.json` document emitted by `pr-verifier` or incident-replay evals.
  */
-export function validateFindingsDocument(doc) {
+export function validateFindingsDocument(doc, { requireHeadSha = false } = {}) {
   const errors = [];
   if (!doc || typeof doc !== "object" || Array.isArray(doc)) {
     return ["Document must be a JSON object"];
   }
   if (doc.schemaVersion !== 1) errors.push("schemaVersion must equal 1");
+  if (requireHeadSha) {
+    if (typeof doc.headSha !== "string" || !doc.headSha.trim()) {
+      errors.push("headSha must be a non-empty string");
+    }
+  } else if (doc.headSha !== undefined && typeof doc.headSha !== "string") {
+    errors.push("headSha must be a string");
+  }
   if (!VALID_VERDICTS.has(doc.verdict)) {
     errors.push(`verdict must be one of ${[...VALID_VERDICTS].join(", ")}`);
   }
@@ -2314,9 +2321,9 @@ export function buildDossierViewModel({
 }
 
 const REVIEW_REPORT_SPECS = Object.freeze({
-  findings: { fileName: "findings.json", validate: validateFindingsDocument },
+  findings: { fileName: "findings.json", validate: (doc) => validateFindingsDocument(doc, { requireHeadSha: true }) },
   critique: { fileName: "critique.json", validate: validateCritiqueDocument },
-  security: { fileName: "security-findings.json", validate: validateFindingsDocument },
+  security: { fileName: "security-findings.json", validate: (doc) => validateFindingsDocument(doc, { requireHeadSha: true }) },
 });
 
 function assertSafeTrustTarget(targetPath) {

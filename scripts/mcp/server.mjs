@@ -6,6 +6,14 @@ import { fileURLToPath } from "node:url";
 import { TOOL_DEFINITIONS, UI_RESOURCES, dispatchToolCall, isUiOnlyTool, listToolsForContext } from "./tools.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN_VERSION = (() => {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../plugin.json"), "utf8"));
+    return typeof manifest.version === "string" && manifest.version.trim() ? manifest.version.trim() : "0.5.0";
+  } catch {
+    return "0.5.0";
+  }
+})();
 
 const USAGE = `Usage: node scripts/mcp/server.mjs [options]
 
@@ -137,7 +145,7 @@ function handleRequest(msg, context) {
           },
           serverInfo: {
             name: "astack-trust",
-            version: "0.4.0",
+            version: PLUGIN_VERSION,
           },
         },
       });

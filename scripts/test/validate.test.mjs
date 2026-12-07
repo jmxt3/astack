@@ -882,3 +882,61 @@ test("validateAStack enforces opt-in requireAutoInvokeTriggerClause and maxAutoI
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("validateAStack catches stale version references in README/docs and stale skill count in plugin.json description", () => {
+  const tmp = makeTempDir("astack-version-guard-");
+  try {
+    writeFile(
+      path.join(tmp, "plugin.json"),
+      JSON.stringify({
+        name: "astack",
+        version: "0.5.0",
+        description: "Test plugin with 2 skills",
+        author: { name: "João Machete" },
+      }),
+    );
+    writeFile(path.join(tmp, "LICENSE"), "Lauren Tan\nJoão Machete\n");
+    writeFile(
+      path.join(tmp, "skills", "alpha", "SKILL.md"),
+      '---\nname: alpha\ndescription: "Use when testing alpha."\n---\n\n# Alpha\n',
+    );
+    writeFile(
+      path.join(tmp, "README.md"),
+      '<img src="https://img.shields.io/badge/version-0.4.0-38BDF8" alt="Version 0.4.0">\n',
+    );
+    writeFile(
+      path.join(tmp, "docs", "agent-timeline.md"),
+      "AStack is a local Google Antigravity plugin (`plugin.json` v0.4.0).\n",
+    );
+
+    const drifted = validateAStack(tmp, { withAgy: false });
+    assert.equal(drifted.ok, false);
+    const msgs = drifted.errors.map((e) => `${e.file}: ${e.message}`);
+    assert.equal(msgs.some((m) => m.includes("plugin.json:") && m.includes("Stale skill count in description (2); expected 1")), true, msgs.join("\n"));
+    assert.equal(msgs.some((m) => m.includes("README.md:") && m.includes("Stale version badge (0.4.0); expected 0.5.0")), true, msgs.join("\n"));
+    assert.equal(msgs.some((m) => m.includes("README.md:") && m.includes("Stale version alt text (0.4.0); expected 0.5.0")), true, msgs.join("\n"));
+    assert.equal(msgs.some((m) => m.includes("docs/agent-timeline.md:") && m.includes("Stale plugin.json version (0.4.0); expected 0.5.0")), true, msgs.join("\n"));
+
+    writeFile(
+      path.join(tmp, "plugin.json"),
+      JSON.stringify({
+        name: "astack",
+        version: "0.5.0",
+        description: "Test plugin with 1 skills",
+        author: { name: "João Machete" },
+      }),
+    );
+    writeFile(
+      path.join(tmp, "README.md"),
+      '<img src="https://img.shields.io/badge/version-0.5.0-38BDF8" alt="Version 0.5.0">\n',
+    );
+    writeFile(
+      path.join(tmp, "docs", "agent-timeline.md"),
+      "AStack is a local Google Antigravity plugin (`plugin.json` v0.5.0).\n",
+    );
+    const synced = validateAStack(tmp, { withAgy: false });
+    assert.equal(synced.ok, true, JSON.stringify(synced.errors));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
