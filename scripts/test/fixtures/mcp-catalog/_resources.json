@@ -1,0 +1,101 @@
+[
+  {
+    "uri": "ui://astack/pr-dossier.html",
+    "name": "AStack PR Dossier Card",
+    "description": "Interactive Blast-Radius Risk Tier, Guided Reading clusters, and PR verifier findings card.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/arch-audit.html",
+    "name": "AStack Architecture Audit Card",
+    "description": "Interactive boundaries, banned patterns, shallow modules, and gardening audit card.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/tla-viewer.html",
+    "name": "AStack TLA+ Formal Spec Viewer",
+    "description": "Custom TLA+ state, invariant outline, and editor view for .tla specifications.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": false
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/proof-viewer.html",
+    "name": "AStack Portable Proof Viewer",
+    "description": "Verifies SHA-256 integrity and renders portable .astack-proof PR dossier snapshots.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/doctor.html",
+    "name": "AStack Workspace Doctor Card",
+    "description": "Inline workspace diagnostics and optional repo policy scaffolding card.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/trust.html",
+    "name": "AStack Trust & Pipeline Card",
+    "description": "Inline Earned Trust matrix, receipt freshness, and Auto Mode status card.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/intent.html",
+    "name": "AStack Pre-Write Intent Card",
+    "description": "Inline pre-write Intent Card showing declared scope, assumptions, edge cases, and rollback plan.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": true
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/control-tower.html",
+    "name": "AStack Global Control Tower",
+    "description": "Full-page multi-repo Earned Trust dashboard, hash-chain health inspector, and L0-L3 matrix.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": false
+      }
+    }
+  },
+  {
+    "uri": "ui://astack/workbench.html",
+    "name": "AStack Side-Panel Workbench",
+    "description": "Live aux_pane workbench combining the 6-stage pipeline rail, PR findings, boundaries topology, and doctor status.",
+    "mimeType": "text/html;profile=mcp-app",
+    "_meta": {
+      "ui": {
+        "prefersBorder": false
+      }
+    }
+  }
+]

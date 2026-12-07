@@ -1,0 +1,81 @@
+{
+  "name": "declare_intent",
+  "title": "Declare Pre-Write Intent Card",
+  "description": "Record a structured pre-write Intent Card (goal, affected globs, assumptions, edge cases, rollback plan, and predicted risk) in the active trust directory before modifying code.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "goal",
+      "affectedGlobs",
+      "rollbackPlan"
+    ],
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target git repository directory (defaults to current working directory)."
+      },
+      "artifactDir": {
+        "type": "string",
+        "description": "Optional artifact directory containing astack-trust/."
+      },
+      "conversationId": {
+        "type": "string",
+        "description": "Conversation identifier (defaults to 'default')."
+      },
+      "goal": {
+        "type": "string",
+        "description": "Concise statement of the intended change."
+      },
+      "affectedGlobs": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Repo-relative globs bounding allowed edits."
+      },
+      "assumptions": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Key assumptions checked before editing."
+      },
+      "edgeCases": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Boundary conditions and failure paths to test."
+      },
+      "rollbackPlan": {
+        "type": "string",
+        "description": "Concrete undo command or rollback procedure."
+      },
+      "predictedRisk": {
+        "description": "Predicted risk score in [0, 1] or label (low, medium, high, critical)."
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "docs",
+          "tests",
+          "ui",
+          "skills",
+          "tooling",
+          "core",
+          "governance"
+        ]
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/intent.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    }
+  }
+}

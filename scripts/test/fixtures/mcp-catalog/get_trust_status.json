@@ -1,0 +1,36 @@
+{
+  "name": "get_trust_status",
+  "title": "Get Trust & Pipeline Status",
+  "description": "Read merged execution receipts, HEAD SHA, verification freshness, risk policy gates, and deterministic 6-stage AStack pipeline rail.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target repository directory (defaults to current working directory)."
+      },
+      "artifactDir": {
+        "type": "string",
+        "description": "Optional artifact directory containing astack-trust/."
+      },
+      "conversationId": {
+        "type": "string",
+        "description": "Optional conversation identifier for per-chat Auto Mode lookup."
+      },
+      "playbook": {
+        "type": "string",
+        "description": "Playbook label shown in the pipeline rail (defaults to feature)."
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/trust.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    }
+  }
+}

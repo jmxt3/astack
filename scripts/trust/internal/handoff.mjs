@@ -1162,8 +1162,10 @@ function resolveEvidenceOrSessionAssessment({
       }
       base.unattended = true;
     }
-    const reg = detectSessionTestRegression(receipts);
-    if (reg.regressed && !(base.signals ?? []).some((s) => s.id === "test_regression")) {
+    const reg = detectSessionTestRegression(receipts, { headSha });
+    if (!reg.regressed) {
+      base.signals = (base.signals ?? []).filter((s) => s.id !== "test_regression");
+    } else if (!(base.signals ?? []).some((s) => s.id === "test_regression")) {
       base.signals = [
         ...(base.signals ?? []),
         {
@@ -1678,7 +1680,7 @@ export function evaluateStageHandoff(event, options = {}) {
       ((evidence?.reviewRound ?? 0) >= maxRounds && evidence?.verifier?.verdict === "FAIL");
     if (escalated) return { decision: "allow" };
     if (evidence?.assertionDelta?.flagged) return { decision: "allow" };
-    if (detectSessionTestRegression(receipts).regressed) return { decision: "allow" };
+    if (detectSessionTestRegression(receipts, { headSha }).regressed) return { decision: "allow" };
     const latestProve = findLatestFreshProveTestReceipt(receipts, { headSha, priorEvidence: evidence });
     if (latestProve?.status === "FAILED") return { decision: "allow" };
     if (!latestProve && evidence?.proveTest?.attached && (evidence.proveTest.status === "FAILED" || evidence.proveTest.stale)) {

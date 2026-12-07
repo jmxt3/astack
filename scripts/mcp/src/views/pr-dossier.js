@@ -1,58 +1,44 @@
-import { bootMcpApp, domEl, openFileInSidePane, renderErrorCard, renderStatus } from "./theme.js";
-
-let latestData = null;
-let activeAxis = "all";
-let blockingOnly = false;
-let hostCaps = {};
-
-function tierClass(tier) {
-  if (tier >= 3) return "err";
-  if (tier === 2) return "warn";
-  if (tier === 0) return "ok";
-  return "";
-}
-
-function toneClass(tone) {
-  if (tone === "err") return "err";
-  if (tone === "warn") return "warn";
-  if (tone === "ok") return "ok";
-  return "";
-}
+import { copyText, domEl, renderErrorCard, renderStatus, tierClass, toneClass } from "../dom.js";
 
 function pluralFiles(count) {
   return `${count} ${count === 1 ? "file" : "files"}`;
 }
 
-function copyToClipboard(text, label) {
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).then(
-      () => renderStatus(`Copied ${label}: ${text}`),
-      () => renderStatus(`Copy ready (${label}): ${text}`),
-    );
-    return;
-  }
-  renderStatus(`Copy ready (${label}): ${text}`);
-}
-
-function makeFileLink(app, pathText, line, uri, suffix = "") {
+function makeFileLink(actions, pathText, line, uri, suffix = "") {
   const btn = domEl("button", "link-btn", `${pathText}:${line || 1}${suffix}`);
   btn.type = "button";
   btn.addEventListener("click", () => {
-    if (uri) openFileInSidePane(app, uri, renderStatus);
-    else renderStatus(`File path: ${pathText}:${line || 1}`);
+    if (uri && typeof actions?.openFile === "function") {
+      actions.openFile(uri, pathText, line || 1);
+    } else {
+      copyText(`${pathText}:${line || 1}`, "file path", (m) => actions?.setStatus?.(m) ?? renderStatus(m));
+    }
   });
   return btn;
 }
 
-function renderDossier(data, app) {
-  latestData = data;
-  const root = document.getElementById("app");
-  if (!root || !data?.evidence) return;
-  const vm = data.viewModel;
-  if (!vm) {
-    renderErrorCard("AStack PR Dossier", "Dossier view model unavailable. Re-run /pre-pr.");
+const uiState = {
+  activeAxis: "all",
+  blockingOnly: false,
+};
+
+export function render(root, data, actions = {}, { snapshotBadge = null } = {}) {
+  const targetRoot = root || document.getElementById("app");
+  if (!targetRoot) return;
+  if (!data?.evidence) {
+    renderErrorCard("AStack PR Dossier", "Could not compile PR dossier.", targetRoot);
     return;
   }
+  const vm = data.viewModel;
+  if (!vm) {
+    renderErrorCard("AStack PR Dossier", "Dossier view model unavailable. Re-run /pre-pr.", targetRoot);
+    return;
+  }
+
+  const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
+  const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
+  const hostCaps = actions?.hostCaps || {};
+
   const hdrInfo = vm.header;
   const dec = vm.decision;
 
@@ -60,6 +46,9 @@ function renderDossier(data, app) {
   const hdr = domEl("div", "hdr");
   hdr.appendChild(domEl("h2", "title", "AStack PR Dossier"));
   const badges = domEl("div", "badges");
+  if (snapshotBadge) {
+    badges.appendChild(domEl("span", `pill ${toneClass(snapshotBadge.tone)}`.trim(), snapshotBadge.label));
+  }
   badges.appendChild(domEl("span", `pill ${tierClass(hdrInfo.riskTier)}`, `Tier ${hdrInfo.riskTier} (${hdrInfo.riskLabel})`));
   badges.appendChild(domEl("span", `pill ${toneClass(hdrInfo.freshnessTone)}`, `${hdrInfo.freshness} · ${hdrInfo.shortHead}`));
   badges.appendChild(domEl("span", "pill", `Round ${hdrInfo.reviewRound}/${hdrInfo.maxReviewRounds} (${hdrInfo.roundState})`));
@@ -104,7 +93,7 @@ function renderDossier(data, app) {
   rbWrap.appendChild(domEl("code", "rollback-code", vm.intentStrip.rollbackPlan));
   const copyRb = domEl("button", "btn btn-sm", "Copy");
   copyRb.type = "button";
-  copyRb.addEventListener("click", () => copyToClipboard(vm.intentStrip.rollbackPlan, "rollback command"));
+  copyRb.addEventListener("click", () => copyText(vm.intentStrip.rollbackPlan, "rollback command", setStatus));
   rbWrap.appendChild(copyRb);
   intentStrip.append(intentLeft, rbWrap);
   shell.appendChild(intentStrip);
@@ -128,9 +117,9 @@ function renderDossier(data, app) {
   for (const axisKey of ["verifier", "critic", "security"]) {
     const ax = rSum.axes?.[axisKey] || {};
     const tCls = ax.attached ? toneClass(ax.tone) : "";
-    const axBtn = domEl("button", `axis-card ${tCls}${activeAxis === axisKey ? " active" : ""}`.trim());
+    const axBtn = domEl("button", `axis-card ${tCls}${uiState.activeAxis === axisKey ? " active" : ""}`.trim());
     axBtn.type = "button";
-    axBtn.setAttribute("aria-pressed", String(activeAxis === axisKey));
+    axBtn.setAttribute("aria-pressed", String(uiState.activeAxis === axisKey));
     const axHead = domEl("div", "axis-head");
     axHead.appendChild(domEl("span", "axis-label", ax.label || axisKey));
     axHead.appendChild(domEl("span", `pill ${tCls}`.trim(), ax.status || "NOT RUN"));
@@ -140,8 +129,8 @@ function renderDossier(data, app) {
       : ax.summary || "Not run yet";
     axBtn.appendChild(domEl("div", "axis-sub", subText));
     axBtn.addEventListener("click", () => {
-      activeAxis = activeAxis === axisKey ? "all" : axisKey;
-      renderDossier(latestData, app);
+      uiState.activeAxis = uiState.activeAxis === axisKey ? "all" : axisKey;
+      rerender();
     });
     axisGrid.appendChild(axBtn);
   }
@@ -178,24 +167,24 @@ function renderDossier(data, app) {
     ["critic", "Critique"],
     ["security", "Security"],
   ]) {
-    const tab = domEl("button", `tab ${activeAxis === tabKey ? "active" : ""}`, `${tabLabel} (${axisCounts[tabKey]})`);
+    const tab = domEl("button", `tab ${uiState.activeAxis === tabKey ? "active" : ""}`, `${tabLabel} (${axisCounts[tabKey]})`);
     tab.type = "button";
     tab.addEventListener("click", () => {
-      activeAxis = tabKey;
-      renderDossier(latestData, app);
+      uiState.activeAxis = tabKey;
+      rerender();
     });
     tabs.appendChild(tab);
   }
-  const blkTab = domEl("button", `tab ${blockingOnly ? "active" : ""}`, `Blocking only (${rSum.blockingCount})`);
+  const blkTab = domEl("button", `tab ${uiState.blockingOnly ? "active" : ""}`, `Blocking only (${rSum.blockingCount})`);
   blkTab.type = "button";
   blkTab.addEventListener("click", () => {
-    blockingOnly = !blockingOnly;
-    renderDossier(latestData, app);
+    uiState.blockingOnly = !uiState.blockingOnly;
+    rerender();
   });
   wbBar.append(tabs, blkTab);
   wbCard.appendChild(wbBar);
 
-  if (crit.attached && (activeAxis === "all" || activeAxis === "critic")) {
+  if (crit.attached && (uiState.activeAxis === "all" || uiState.activeAxis === "critic")) {
     const critBox = domEl("div", "critic-summary");
     const critMeta = domEl("div", "pill-strip");
     critMeta.appendChild(domEl("span", `pill ${toneClass(crit.tone)}`.trim(), `Position: ${crit.position || "concerns"}`));
@@ -228,8 +217,8 @@ function renderDossier(data, app) {
   }
 
   const visibleItems = itemsList.filter((item) => {
-    if (activeAxis !== "all" && item.axis !== activeAxis) return false;
-    if (blockingOnly && !item.blocking) return false;
+    if (uiState.activeAxis !== "all" && item.axis !== uiState.activeAxis) return false;
+    if (uiState.blockingOnly && !item.blocking) return false;
     return true;
   });
   if (rSum.attachedAxesCount === 0) {
@@ -249,7 +238,7 @@ function renderDossier(data, app) {
       card.appendChild(fHead);
       card.appendChild(domEl("div", "item-title", item.title));
       if (item.detail) card.appendChild(domEl("div", "muted", item.detail));
-      if (item.uri || item.file) card.appendChild(makeFileLink(app, item.file, item.line || 1, item.uri));
+      if (item.uri || item.file) card.appendChild(makeFileLink(actions, item.file, item.line || 1, item.uri));
       if (item.evidence || item.suggestedFix) {
         const det = domEl("details", "item-details");
         det.appendChild(domEl("summary", "", "Evidence & fix"));
@@ -274,7 +263,7 @@ function renderDossier(data, app) {
     wbCard.appendChild(compStrip);
   }
 
-  if (Array.isArray(ver.dropped) && ver.dropped.length > 0 && (activeAxis === "all" || activeAxis === "verifier")) {
+  if (Array.isArray(ver.dropped) && ver.dropped.length > 0 && (uiState.activeAxis === "all" || uiState.activeAxis === "verifier")) {
     const det = domEl("details", "dropped-details");
     const sum = domEl("summary");
     sum.appendChild(
@@ -340,7 +329,7 @@ function renderDossier(data, app) {
     flagBox.appendChild(document.createTextNode(`Weakening ratio ${ratioPct}% exceeds ${capPct}% cap in `));
     delta.flaggedFiles.forEach((f, idx) => {
       if (idx > 0) flagBox.appendChild(document.createTextNode(", "));
-      flagBox.appendChild(makeFileLink(app, f.path, f.line, f.uri));
+      flagBox.appendChild(makeFileLink(actions, f.path, f.line, f.uri));
     });
     sigCard.appendChild(flagBox);
   }
@@ -355,7 +344,7 @@ function renderDossier(data, app) {
     if (sig.evidence) info.appendChild(domEl("div", "muted", sig.evidence));
     row.appendChild(info);
     if (sig.file) {
-      row.appendChild(makeFileLink(app, sig.file, sig.line || 1, sig.uri));
+      row.appendChild(makeFileLink(actions, sig.file, sig.line || 1, sig.uri));
     }
     sigCard.appendChild(row);
   }
@@ -404,7 +393,7 @@ function renderDossier(data, app) {
         for (const s of f.signals || []) {
           left.appendChild(domEl("span", `pill ${toneClass(dec.tone === "err" ? "err" : "warn")}`, s));
         }
-        left.appendChild(makeFileLink(app, f.path, f.line, f.uri));
+        left.appendChild(makeFileLink(actions, f.path, f.line, f.uri));
         row.appendChild(left);
         row.appendChild(domEl("span", "muted mono", `+${f.additions}/-${f.deletions}`));
         pinBox.appendChild(row);
@@ -428,7 +417,7 @@ function renderDossier(data, app) {
         );
         for (const f of cl.files) {
           const row = domEl("div", "file-row");
-          row.appendChild(makeFileLink(app, f.path, f.line, f.uri));
+          row.appendChild(makeFileLink(actions, f.path, f.line, f.uri));
           row.appendChild(domEl("span", "muted mono", `+${f.additions}/-${f.deletions}`));
           sub.appendChild(row);
         }
@@ -439,92 +428,61 @@ function renderDossier(data, app) {
   }
   shell.appendChild(readCard);
 
-  const actions = domEl("div", "actions");
-  if (vm.actions.canOpenPrReview && vm.actions.prReviewUri) {
+  const actionRow = domEl("div", "actions");
+  if (vm.actions.canOpenPrReview && vm.actions.prReviewUri && typeof actions?.openFile === "function") {
     const openBtn = domEl("button", `btn ${vm.actions.canFixImportant ? "" : "primary"}`, "Open pr-review.md");
     openBtn.type = "button";
-    openBtn.addEventListener("click", () => openFileInSidePane(app, vm.actions.prReviewUri, renderStatus));
-    actions.appendChild(openBtn);
+    openBtn.addEventListener("click", () => actions.openFile(vm.actions.prReviewUri, "pr-review.md"));
+    actionRow.appendChild(openBtn);
   }
-  if (hostCaps?.message && vm.actions.canFixImportant) {
+  if (hostCaps?.message && vm.actions.canFixImportant && typeof actions?.sendMessage === "function") {
     const fixBtn = domEl("button", "btn primary", `Fix ${ver.counts.important} important`);
     fixBtn.type = "button";
     fixBtn.addEventListener("click", async () => {
-      renderStatus("Sending fix request to conversation...");
+      setStatus("Sending fix request to conversation...");
       try {
-        await app.sendMessage({
-          role: "user",
-          content: [{ type: "text", text: "/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD." }],
-        });
-        renderStatus("Sent fix request.");
+        await actions.sendMessage("/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.");
+        setStatus("Sent fix request.");
       } catch (err) {
-        renderStatus(`Could not send message: ${err.message}`);
+        setStatus(`Could not send message: ${err.message}`);
       }
     });
-    actions.appendChild(fixBtn);
+    actionRow.appendChild(fixBtn);
   }
-  if (hostCaps?.message && vm.actions.needsRerun) {
+  if (hostCaps?.message && vm.actions.needsRerun && typeof actions?.sendMessage === "function") {
     const rerunBtn = domEl("button", `btn ${!vm.actions.canFixImportant && !vm.actions.canOpenPrReview ? "primary" : ""}`, "Re-run /pre-pr");
     rerunBtn.type = "button";
     rerunBtn.addEventListener("click", async () => {
-      renderStatus("Sending /pre-pr request to conversation...");
+      setStatus("Sending /pre-pr request to conversation...");
       try {
-        await app.sendMessage({
-          role: "user",
-          content: [{ type: "text", text: "/pre-pr Re-compile PR dossier and verify HEAD." }],
-        });
-        renderStatus("Sent /pre-pr request.");
+        await actions.sendMessage("/pre-pr Re-compile PR dossier and verify HEAD.");
+        setStatus("Sent /pre-pr request.");
       } catch (err) {
-        renderStatus(`Could not send message: ${err.message}`);
+        setStatus(`Could not send message: ${err.message}`);
       }
     });
-    actions.appendChild(rerunBtn);
+    actionRow.appendChild(rerunBtn);
   }
-  if (hostCaps?.updateModelContext) {
+  if (hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function") {
     const ctxBtn = domEl("button", "btn", "Attach summary to chat");
     ctxBtn.type = "button";
     ctxBtn.addEventListener("click", async () => {
       const summary = `PR Dossier: ${dec.badge} (${dec.headline}), Tier ${hdrInfo.riskTier} (${hdrInfo.riskLabel}), freshness=${hdrInfo.freshness}, inherent=${dec.inherentScore.toFixed(2)}, residual=${dec.residualScore.toFixed(2)}, important=${ver.counts.important}, round=${hdrInfo.reviewRound}/${hdrInfo.maxReviewRounds}.`;
       try {
-        await app.updateModelContext({ content: [{ type: "text", text: summary }] });
-        renderStatus("Attached dossier summary to your next message.");
+        await actions.updateModelContext(summary);
+        setStatus("Attached dossier summary to your next message.");
       } catch (err) {
-        renderStatus(`Could not attach context: ${err.message}`);
+        setStatus(`Could not attach context: ${err.message}`);
       }
     });
-    actions.appendChild(ctxBtn);
+    actionRow.appendChild(ctxBtn);
   }
-  if (actions.children.length > 0) shell.appendChild(actions);
+  if (actionRow.children.length > 0) shell.appendChild(actionRow);
 
-  const statusLine = domEl("div", "status-line");
-  statusLine.id = "status-line";
-  shell.appendChild(statusLine);
-  root.replaceChildren(shell);
+  if (!actions?.nested) {
+    const statusLine = domEl("div", "status-line");
+    statusLine.id = "status-line";
+    shell.appendChild(statusLine);
+  }
+  targetRoot.replaceChildren(shell);
 }
-
-const { connect } = bootMcpApp("AStack PR Dossier", {
-  onInput: () => {
-    const root = document.getElementById("app");
-    if (root && !latestData) {
-      root.replaceChildren(domEl("div", "shell", "Compiling PR review dossier..."));
-    }
-  },
-  onResult: (result, app) => {
-    if (result?.isError || !result?.structuredContent) {
-      const msg = result?.content?.find((c) => c?.type === "text")?.text || "Could not compile PR dossier.";
-      renderErrorCard("AStack PR Dossier", msg);
-      return;
-    }
-    renderDossier(result.structuredContent, app);
-  },
-  onHostChange: (_ctx, app) => {
-    hostCaps = app.getHostCapabilities() || {};
-    if (latestData) renderDossier(latestData, app);
-  },
-});
-
-connect().then(({ capabilities }) => {
-  hostCaps = capabilities || {};
-}).catch((err) => {
-  renderStatus(`MCP host connection warning: ${err.message}`);
-});

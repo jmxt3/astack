@@ -1,0 +1,59 @@
+{
+  "name": "get_dossier_detail",
+  "title": "Get Full PR Dossier Detail",
+  "description": "App-only helper returning full dossier clusters and verifier findings for inline card expansion.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string"
+      },
+      "baseRef": {
+        "type": "string"
+      },
+      "headRef": {
+        "type": "string"
+      },
+      "artifactDir": {
+        "type": "string"
+      },
+      "findingsPath": {
+        "type": "string"
+      },
+      "critiquePath": {
+        "type": "string"
+      },
+      "securityFindingsPath": {
+        "type": "string"
+      },
+      "unattended": {
+        "type": "boolean"
+      },
+      "pendingHumanReviews": {
+        "type": "integer",
+        "minimum": 0
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "antigravity",
+          "github"
+        ]
+      },
+      "screenshots": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

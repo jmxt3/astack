@@ -1887,7 +1887,7 @@ export function resolveRelativeImportPath(fromRelPath, specifier) {
   return path.posix.normalize(path.posix.join(fromDir, specifier));
 }
 
-function fileMatchesZone(relPath, zoneSpec) {
+export function fileMatchesZone(relPath, zoneSpec) {
   if (!zoneSpec || !Array.isArray(zoneSpec.include)) return false;
   if (!matchesAnyGlob(relPath, zoneSpec.include)) return false;
   if (Array.isArray(zoneSpec.exclude) && matchesAnyGlob(relPath, zoneSpec.exclude)) {
@@ -1900,7 +1900,7 @@ function stripScriptExt(relPath) {
   return String(relPath ?? "").replace(/\.(?:[cm]?[jt]sx?)$/i, "");
 }
 
-function matchesPublicEntry(resolved, entry) {
+export function matchesPublicEntry(resolved, entry) {
   if (!resolved || !entry) return false;
   if (resolved === entry || matchesAnyGlob(resolved, [entry])) return true;
   const cleanResolved = stripScriptExt(resolved);
@@ -1911,14 +1911,14 @@ function matchesPublicEntry(resolved, entry) {
 /**
  * Collects all `.agents/boundaries.json` importRules and bannedPatterns violations for a file.
  */
-export function evaluateBoundaryViolations({ relPath, content, boundaries }) {
+export function evaluateBoundaryViolations({ relPath, content, boundaries, preExtractedImports = null }) {
   const hits = [];
   if (!boundaries || !relPath) return hits;
   const normalizedPath = String(relPath).replace(/\\/g, "/").replace(/^\.\//, "");
   const zones = boundaries.zones ?? {};
 
-  if (Array.isArray(boundaries.importRules)) {
-    const imports = extractImportSpecifiers(content);
+  if (Array.isArray(boundaries.importRules) && boundaries.importRules.length > 0) {
+    const imports = Array.isArray(preExtractedImports) ? preExtractedImports : extractImportSpecifiers(content);
     for (const rule of boundaries.importRules) {
       if (Array.isArray(rule.allowPaths) && matchesAnyGlob(normalizedPath, rule.allowPaths)) {
         continue;

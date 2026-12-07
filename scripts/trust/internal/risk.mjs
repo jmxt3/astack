@@ -295,23 +295,69 @@ export function bucketFromScore(score, { hardBlocked = false, isInherent = false
   return "high";
 }
 
-function detectTestRegression(receipts = []) {
-  const latestByCommand = new Map();
+function isBroadTestSuiteCommand(summary) {
+  return /(?:^|&&|;|\|\|)\s*(?:node\s+--run\s+test|npm\s+(?:run\s+)?test|pnpm\s+(?:run\s+)?test|yarn\s+test)(?:\s|$|&&|;|\|)/i.test(
+    String(summary ?? "").trim(),
+  );
+}
+
+/**
+ * Detects any test command in session receipts that passed earlier and later failed.
+ * When `headSha` is provided, a failure recorded on an older commit clears only once
+ * that same command passes on `headSha`, a full-suite test command passes on `headSha`,
+ * or an ad-hoc inline `node -e` command is superseded by passing tests on `headSha`.
+ */
+export function detectSessionTestRegression(receipts = [], { headSha = null } = {}) {
   const everPassed = new Set();
+  const latestOk = new Map();
+  const latestLabel = new Map();
+  const latestFailHeadSha = new Map();
+  let hasBroadSuitePassOnHead = false;
+  let hasPassingTestOnHead = false;
+
   for (const r of receipts) {
     if (r?.kind !== "command" || r.category !== "test") continue;
-    const key = String(r.summary ?? "").trim();
-    if (!key) continue;
-    if (r.ok) everPassed.add(key);
-    latestByCommand.set(key, Boolean(r.ok));
-  }
-  const regressed = [];
-  for (const cmd of everPassed) {
-    if (latestByCommand.get(cmd) === false) {
-      regressed.push(cmd);
+    const label = String(r.summary ?? "").trim();
+    if (!label) continue;
+    const key =
+      typeof r.commandHash === "string" && r.commandHash.trim()
+        ? r.commandHash.trim()
+        : label;
+    latestLabel.set(key, label);
+    if (r.ok) {
+      everPassed.add(key);
+      if (headSha && r.headSha === headSha) {
+        hasPassingTestOnHead = true;
+        if (isBroadTestSuiteCommand(label)) {
+          hasBroadSuitePassOnHead = true;
+        }
+      }
+    } else {
+      latestFailHeadSha.set(key, r.headSha ?? null);
     }
+    latestOk.set(key, Boolean(r.ok));
   }
-  return regressed;
+
+  const commands = [];
+  for (const key of everPassed) {
+    if (latestOk.get(key) !== false) continue;
+    const label = latestLabel.get(key) ?? key;
+    const failSha = latestFailHeadSha.get(key) ?? null;
+    const isAdHocInlineEval = /^node\s+(?:-e|--eval)\b/i.test(label);
+    if (
+      headSha &&
+      failSha &&
+      failSha !== headSha &&
+      (hasBroadSuitePassOnHead || (isAdHocInlineEval && hasPassingTestOnHead))
+    ) {
+      continue;
+    }
+    commands.push(label);
+  }
+  return {
+    regressed: commands.length > 0,
+    commands,
+  };
 }
 
 function buildPlainSummary({ inherent, residual, score, category, signals, rollback }) {
@@ -537,7 +583,7 @@ export function assessChange({
     }
   }
 
-  const regressedTests = detectTestRegression(receipts);
+  const { commands: regressedTests } = detectSessionTestRegression(receipts, { headSha });
   if (regressedTests.length > 0) {
     pushSignal("test_regression", 3, `previously passing test now fails: ${regressedTests[0]}`);
   }

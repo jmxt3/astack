@@ -211,22 +211,6 @@ function basenameNoExt(tok) {
     .replace(/\.(?:exe|cmd|bat)$/, "");
 }
 
-function findNodeScriptArg(args) {
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (arg === "-e" || arg === "--eval" || arg === "-p" || arg === "--print") {
-      return null;
-    }
-    if (NODE_VALUE_FLAGS.has(arg)) {
-      i += 1;
-      continue;
-    }
-    if (arg.startsWith("-")) continue;
-    return arg;
-  }
-  return null;
-}
-
 function classifySingleSegment(segment) {
   const rawTokens = tokenizeSimpleWords(segment)
     .map((t) => t.replace(/[;}]+$/g, ""))
@@ -296,17 +280,37 @@ function classifySingleSegment(segment) {
   }
 
   if (SCRIPT_RUNNERS.has(verb)) {
+    let scriptArg = null;
     if (verb === "node") {
-      if (args.includes("--test")) return "test";
-      const runIdx = args.indexOf("--run");
-      if (runIdx !== -1 && args[runIdx + 1]) {
-        const scriptName = args[runIdx + 1].toLowerCase();
+      const nodeFlags = [];
+      for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
+        if (arg === "--" || arg === "-e" || arg === "--eval" || arg === "-p" || arg === "--print") {
+          break;
+        }
+        if (NODE_VALUE_FLAGS.has(arg)) {
+          i += 1;
+          continue;
+        }
+        if (arg.startsWith("-")) {
+          nodeFlags.push(arg);
+          continue;
+        }
+        scriptArg = arg;
+        break;
+      }
+      if (nodeFlags.includes("--test")) return "test";
+      const runIdx = nodeFlags.indexOf("--run");
+      if (runIdx !== -1 && scriptArg) {
+        const scriptName = scriptArg.toLowerCase();
         if (/^test(?::[\w-]+)?$/.test(scriptName)) return "test";
         if (/^(?:lint|typecheck|validate)$/.test(scriptName)) return "lint";
         if (/^build(?::[\w-]+)?$/.test(scriptName)) return "build";
+        scriptArg = null;
       }
+    } else {
+      scriptArg = args.find((a) => !a.startsWith("-"));
     }
-    const scriptArg = verb === "node" ? findNodeScriptArg(args) : args.find((a) => !a.startsWith("-"));
     if (scriptArg) {
       const scriptBase = path.win32.basename(scriptArg.replace(/\//g, "\\"));
       if (TEST_FILE_RE.test(scriptBase)) return "test";
@@ -490,11 +494,16 @@ const RECORDABLE_RECEIPT_KINDS = new Set([
 
 function buildReceiptShape(event) {
   if (event.kind === "tool-command") {
+    const rawCommand = String(event.command ?? "").trim();
+    const commandHash = rawCommand
+      ? crypto.createHash("sha256").update(rawCommand).digest("hex").slice(0, 16)
+      : null;
     return {
       kind: "command",
       category: classifyCommandCategory(event.command),
       treeDirty: null,
       summary: redactSummary(event.command),
+      commandHash,
       paths: [],
     };
   }
@@ -600,6 +609,7 @@ export function recordReceipt(event, options = {}) {
     ok: !event.error,
     modelName: event.modelName ?? null,
     summary: shape.summary,
+    ...(shape.commandHash ? { commandHash: shape.commandHash } : {}),
     paths: shape.paths,
   };
 

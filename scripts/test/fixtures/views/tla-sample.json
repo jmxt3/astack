@@ -1,0 +1,8 @@
+{
+  "file": {
+    "name": "SpecSample.tla",
+    "resourceUri": "dev-host://SpecSample.tla"
+  },
+  "loadedSource": "---- MODULE SpecSample ----\nEXTENDS Naturals\nVARIABLES state, count\n\nInit == state = \"idle\" /\\ count = 0\nStart == state = \"idle\" /\\ state' = \"running\" /\\ UNCHANGED count\nStep == state = \"running\" /\\ count' = count + 1 /\\ UNCHANGED state\nDone == state = \"running\" /\\ count >= 2 /\\ state' = \"done\" /\\ UNCHANGED count\nNext == Start \\/ Step \\/ Done\nTypeInvariant == count \\in Nat\n====\n",
+  "source": "---- MODULE SpecSample ----\nEXTENDS Naturals\nVARIABLES state, count\n\nInit == state = \"idle\" /\\ count = 0\nStart == state = \"idle\" /\\ state' = \"running\" /\\ UNCHANGED count\nStep == state = \"running\" /\\ count' = count + 1 /\\ UNCHANGED state\nDone == state = \"running\" /\\ count >= 2 /\\ state' = \"done\" /\\ UNCHANGED count\nNext == Start \\/ Step \\/ Done\nTypeInvariant == count \\in Nat\n====\n"
+}

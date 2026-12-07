@@ -164,7 +164,7 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 | **Earned trust** | Per-repository, per-category autonomy levels (`L0` to `L3`) computed from a hash-chained outcome ledger and capped by human-set ceilings |
 | **Agents** | [`astack-engineer`](./agents/astack-engineer.md) as a primary agent, plus [`astack-agent`](./agents/astack-agent.md), [`pr-verifier`](./agents/pr-verifier.md), [`design-critic`](./agents/design-critic.md), [`security-auditor`](./agents/security-auditor.md), and [`comment-sicko`](./agents/comment-sicko.md) |
 | **MCP server** | `astack_trust` ([`mcp_config.json`](./mcp_config.json)), a zero-dependency local stdio server |
-| **MCP Apps** | Interactive PR Dossier and Architecture Audit cards rendered in chat, plus a custom viewer for `.tla` specifications |
+| **MCP Apps** | `9` unified views rendered from one shared bundle: inline PR Dossier, Architecture Audit with SVG topology, Doctor, Trust, and Intent cards, side-panel Workbench, full-page read-only Control Tower, split-pane TLA+ viewer, and `.astack-proof` snapshot viewer, plus standalone HTML and `.astack-proof` exports |
 | **Timeline** | Optional [AStack Timeline](./sidecars/astack_timeline/sidecar.json) side panel showing workflow stages and click-to-copy commands |
 
 ### MCP tools
@@ -172,12 +172,18 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 | Tool | Purpose |
 |---|---|
 | `compile_pr_dossier` | Build the PR Dossier with risk tier, review findings, and an interactive card |
-| `audit_architecture` | Check `.agents/boundaries.json` import rules, banned patterns, shallow modules, and stale workarounds |
+| `audit_architecture` | Check `.agents/boundaries.json` import rules, banned patterns, shallow modules, SVG topology, and stale workarounds |
 | `doctor_workspace` | Read-only health check of Node, verification skills, hooks, policies, and worktrees |
 | `get_trust_status` | Report `HEAD` freshness, receipts, the pipeline rail, and per-category trust levels |
 | `declare_intent` | Record a pre-write Intent Card with scope, assumptions, edge cases, and a rollback plan |
 | `record_proof_manifest` | Validate and save a proof manifest bound to `HEAD` |
 | `record_review_report` | Validate and save verifier, critique, or security reports |
+| `open_astack_control_tower` | Open the read-only multi-repo Earned Trust Control Tower dashboard |
+| `open_astack_workbench` | Open or update the side-panel Workbench (`Rail`, `PR Findings`, `Topology`, `Doctor & Trust`) |
+| `open_tla_viewer` | Open a `.tla` formal specification in the split-pane outline and editor viewer |
+| `open_proof_viewer` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot |
+
+`astack_trust` exposes `17` tools total: `9` always-visible core tools plus `8` UI-gated tools behind a fail-closed `io.modelcontextprotocol/ui` check (`2` file-viewer entrypoints shown above and `6` app-only UI helpers). See [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md).
 
 ### Skills by area
 
@@ -285,7 +291,7 @@ Levels are computed by deterministic code from graded outcomes, never by the age
 | Antigravity CLI | Yes | Plain-text tool output | No |
 | Antigravity IDE | Yes | Plain-text tool output | No |
 
-AStack pairs well with `chrome-devtools-plugin`, `playwright`, and `github-mcp-server`.
+AStack pairs well with `chrome-devtools-plugin`, `playwright`, and `github-mcp-server`. For Remote Agents and cloud environments, build an uploadable Cloud Skill Pack with `node --run build:cloud-skill` and share standalone `--format html` or `.astack-proof` artifacts. See [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md).
 
 ## Security and privacy
 
@@ -304,6 +310,8 @@ AStack pairs well with `chrome-devtools-plugin`, `playwright`, and `github-mcp-s
 | [The AStack Guide](./docs/guide/README.md) | A 10-chapter course from setup to overnight runs |
 | [Hands-on Tutorials](./docs/tutorials/README.md) | End-to-end walkthroughs from tickets to PR reviews |
 | [Agent Command Timeline](./docs/agent-timeline.md) | Every skill, playbook, hook, and native command in order |
+| [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md) | Reference for all 9 MCP App views, 17 MCP tools, standalone HTML and `.astack-proof` exports, and cloud kit commands |
+| [ADR 0001: One Renderer, Many Hosts](./docs/adr/0001-one-renderer-many-hosts.md) | Architectural decision behind the shared payload, SDK-free views, and host-shell split |
 | [Architecture and Swarm](./docs/architecture-and-swarm.md) | Enforcement layers, Orchestrator routing, MCP server, hooks, and swarms |
 | [Automation Templates](./docs/automations/beacon/README.md) | Opt-in background loops, including [PR triage](./docs/automations/pr-triage/README.md) and [weekly `/correct`](./docs/automations/weekly-correct/README.md) |
 

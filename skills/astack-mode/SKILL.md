@@ -21,6 +21,8 @@ At the start of any build, feature, bug-fix, or refactor run, display this fligh
 6. [HUMAN GATE] Visual PR Review & Merge (multi-axis PR Dossier + Earned Trust Gate L0-L3 + pr-review.md RequestFeedback:true + ask_question; non-blocking RequestFeedback:false in Beast Mode / /goal / autopilot-* / Tier 0 auto)
 ```
 
+When MCP Apps UI is available, call `open_astack_workbench({ stage })` on rail stage transitions so the open side panel updates in place.
+
 Before reporting done on a PR or branch check, run `/pre-pr` (multi-axis visual dossier + parallel read-only `pr-verifier` with disposable-worktree `prove-test`, `design-critic`, and conditional `security-auditor`, capped at 3 remediation rounds before human escalation). Use `/audit-architecture` for deep-module and `.agents/boundaries.json` scans.
 
 ## Auto-Mode Nuance & Escalation

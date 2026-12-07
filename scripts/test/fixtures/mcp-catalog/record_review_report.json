@@ -1,0 +1,39 @@
+{
+  "name": "record_review_report",
+  "title": "Record Pre-PR Review Report",
+  "description": "Validate and atomically persist findings.json, critique.json, or security-findings.json inside astack-trust/ without emitting raw JSON chat artifact cards.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "kind",
+      "report"
+    ],
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target git repository directory (defaults to current working directory)."
+      },
+      "artifactDir": {
+        "type": "string",
+        "description": "Optional conversation artifact directory containing astack-trust/."
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "findings",
+          "critique",
+          "security"
+        ]
+      },
+      "report": {
+        "type": "object",
+        "description": "Validated Stage 5 evaluator JSON report."
+      },
+      "recordReceipt": {
+        "type": "boolean",
+        "description": "When kind is 'findings', sync a verifier receipt (default true)."
+      }
+    }
+  }
+}

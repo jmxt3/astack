@@ -216,7 +216,27 @@ test("evaluateRoundState, evaluateEvidenceGate, evaluateRoundLimit, and formatPi
     assert.equal(classifyCommandCategory("Select-String -Path x.log -Pattern validate-astack"), "other");
     assert.equal(classifyCommandCategory("git grep arch-audit"), "other");
     assert.equal(classifyCommandCategory("git show origin/main:REVIEW.md"), "other");
+    assert.equal(
+      classifyCommandCategory(
+        "node skills/pre-pr/scripts/prove-test.mjs --base origin/main --record -- node --test scripts/test/intent.test.mjs",
+      ),
+      "verify",
+    );
     assert.equal(classifyCommandCategory('echo "node --test"'), "other");
+
+    const cmdBase = "node -e 'console.log(1)' && ".padEnd(210, "a");
+    const r1 = recordReceipt(
+      { kind: "tool-command", command: `${cmdBase}1`, workspaceDir: tmp, conversationId: "hash-test" },
+      { trustDir: path.join(tmp, "trust-hash"), headSha: "d".repeat(40) },
+    );
+    const r2 = recordReceipt(
+      { kind: "tool-command", command: `${cmdBase}2`, workspaceDir: tmp, conversationId: "hash-test" },
+      { trustDir: path.join(tmp, "trust-hash"), headSha: "d".repeat(40) },
+    );
+    assert.match(r1.commandHash, /^[0-9a-f]{16}$/);
+    assert.match(r2.commandHash, /^[0-9a-f]{16}$/);
+    assert.notEqual(r1.commandHash, r2.commandHash);
+    assert.equal(r1.summary, r2.summary);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

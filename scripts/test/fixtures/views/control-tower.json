@@ -1,0 +1,37 @@
+{
+  "selectedRepoId": "a1b2c3d4e5f60001",
+  "latencyMs": 3.4,
+  "cacheHit": false,
+  "repos": [
+    {
+      "repoId": "a1b2c3d4e5f60001",
+      "name": "astack-core",
+      "commonDir": ".git",
+      "commonDirExists": true,
+      "recentRoots": ["."],
+      "activeRoot": ".",
+      "rootMissing": false,
+      "baseRef": "main",
+      "updatedAt": "2026-12-06T12:00:00Z",
+      "promotionMode": "manual",
+      "outcomeCount": 14,
+      "ledgerChainValid": true,
+      "settingsAuditPresent": false,
+      "settingsAuditChainValid": true,
+      "chainValid": true,
+      "ceilings": { "docs": 3, "tests": 3, "ui": 2, "skills": 2, "tooling": 2, "core": 2, "governance": 2 },
+      "confirmedLevels": { "docs": 3, "tests": 2, "ui": 1, "skills": 1, "tooling": 1, "core": 1, "governance": 0 },
+      "evaluation": {
+        "categories": {
+          "docs": { "level": 3, "ceiling": 3, "maxCeiling": 3, "score": 0.91 },
+          "tests": { "level": 2, "ceiling": 3, "maxCeiling": 3, "score": 0.78 },
+          "ui": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.56 },
+          "skills": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.52 },
+          "tooling": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.49 },
+          "core": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.45 },
+          "governance": { "level": 0, "ceiling": 2, "maxCeiling": 2, "score": 0.0 }
+        }
+      }
+    }
+  ]
+}

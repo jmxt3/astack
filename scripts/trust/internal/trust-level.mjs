@@ -10,6 +10,7 @@ import {
   resolveTrustStoreDir,
   withTrustStoreLock,
   writeConversationModeAtomic,
+  writeRepoMetaAtomic,
   writeTrustSettingsAtomic,
 } from "./outcomes.mjs";
 import { DEFAULT_RISK_POLICY } from "./policy.mjs";
@@ -406,6 +407,8 @@ export function applyTrustSettingsAction({
   policy = DEFAULT_RISK_POLICY,
   action,
   dataDir = null,
+  workspaceDir = null,
+  meta = null,
   now = new Date().toISOString(),
 } = {}) {
   if (!repoId) throw new Error("repoId is required");
@@ -544,6 +547,17 @@ export function applyTrustSettingsAction({
 
       return writeTrustSettingsAtomic(repoId, next, { dataDir, now, alreadyLocked: true });
     });
+  }
+
+  if (workspaceDir || meta) {
+    writeRepoMetaAtomic(
+      repoId,
+      {
+        ...(meta && typeof meta === "object" ? meta : {}),
+        ...(workspaceDir ? { workspaceDir } : {}),
+      },
+      { dataDir, now },
+    );
   }
 
   let modeSaved = null;

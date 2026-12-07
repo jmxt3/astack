@@ -1,0 +1,560 @@
+{
+  "ok": true,
+  "cwd": ".",
+  "boundariesPresent": true,
+  "boundaryViolations": [],
+  "bannedHits": [],
+  "shallowModules": [],
+  "gardeningHits": [],
+  "topology": {
+    "zones": [
+      {
+        "id": "trustPublic",
+        "label": "trustPublic",
+        "fileCount": 1,
+        "files": [
+          {
+            "path": "scripts/trust/index.mjs"
+          }
+        ]
+      },
+      {
+        "id": "trustInternal",
+        "label": "trustInternal",
+        "fileCount": 15,
+        "files": [
+          {
+            "path": "scripts/trust/internal/audit.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/dossier.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/envelope.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/handoff.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/intent.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/ledger.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/mitigation.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/outcomes.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/payloads.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/policy.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/pr-proof.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/prove-test.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/risk.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/trust-level.mjs"
+          },
+          {
+            "path": "scripts/trust/internal/workspace-scope.mjs"
+          }
+        ]
+      },
+      {
+        "id": "consumers",
+        "label": "consumers",
+        "fileCount": 151,
+        "files": [
+          {
+            "path": "scripts/catalog.mjs"
+          },
+          {
+            "path": "scripts/cli/statusline.mjs"
+          },
+          {
+            "path": "scripts/cli/title.mjs"
+          },
+          {
+            "path": "scripts/eval/eval.test.mjs"
+          },
+          {
+            "path": "scripts/eval/incident-replay.mjs"
+          },
+          {
+            "path": "scripts/eval/risk-backtest.mjs"
+          },
+          {
+            "path": "scripts/eval/run-eval.mjs"
+          },
+          {
+            "path": "scripts/hooks/boundary-guard.mjs"
+          },
+          {
+            "path": "scripts/hooks/evidence-gate.mjs"
+          },
+          {
+            "path": "scripts/hooks/irreversible-guard.mjs"
+          },
+          {
+            "path": "scripts/hooks/pr-intent.mjs"
+          },
+          {
+            "path": "scripts/hooks/receipt-ledger.mjs"
+          },
+          {
+            "path": "scripts/hooks/round-limiter.mjs"
+          },
+          {
+            "path": "scripts/hooks/secret-guard.mjs"
+          },
+          {
+            "path": "scripts/hooks/session-context.mjs"
+          },
+          {
+            "path": "scripts/hooks/trust-gate.mjs"
+          },
+          {
+            "path": "scripts/hooks/verify-reminder.mjs"
+          },
+          {
+            "path": "scripts/mcp/build-ui.mjs"
+          },
+          {
+            "path": "scripts/mcp/dev-host.mjs"
+          },
+          {
+            "path": "scripts/mcp/render-static.mjs"
+          },
+          {
+            "path": "scripts/mcp/server.mjs"
+          },
+          {
+            "path": "scripts/mcp/src/dom.js"
+          },
+          {
+            "path": "scripts/mcp/src/shell-mcp.js"
+          },
+          {
+            "path": "scripts/mcp/src/shell-static.js"
+          },
+          {
+            "path": "scripts/mcp/src/theme-css.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/arch-audit.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/doctor.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/intent.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/pr-dossier.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/proof-viewer.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/tla-viewer.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/topology.js"
+          },
+          {
+            "path": "scripts/mcp/src/views/trust.js"
+          },
+          {
+            "path": "scripts/mcp/tools.mjs"
+          },
+          {
+            "path": "scripts/mcp/views.mjs"
+          },
+          {
+            "path": "scripts/test/cli-statusline.test.mjs"
+          },
+          {
+            "path": "scripts/test/hooks.test.mjs"
+          },
+          {
+            "path": "scripts/test/intent.test.mjs"
+          },
+          {
+            "path": "scripts/test/mcp-server.test.mjs"
+          },
+          {
+            "path": "scripts/test/mitigation.test.mjs"
+          },
+          {
+            "path": "scripts/test/outcomes.test.mjs"
+          },
+          {
+            "path": "scripts/test/prove-test.test.mjs"
+          },
+          {
+            "path": "scripts/test/risk.test.mjs"
+          },
+          {
+            "path": "scripts/test/trust-core.test.mjs"
+          },
+          {
+            "path": "scripts/test/trust-level.test.mjs"
+          },
+          {
+            "path": "scripts/test/upstream-watch.test.mjs"
+          },
+          {
+            "path": "scripts/test/validate.test.mjs"
+          },
+          {
+            "path": "scripts/upstream-watch.mjs"
+          },
+          {
+            "path": "scripts/validate-astack.mjs"
+          },
+          {
+            "path": "sidecars/astack_timeline/app.js"
+          },
+          {
+            "path": "sidecars/astack_timeline/command-catalog.mjs"
+          },
+          {
+            "path": "sidecars/astack_timeline/living-rail.js"
+          },
+          {
+            "path": "sidecars/astack_timeline/main.mjs"
+          },
+          {
+            "path": "sidecars/astack_timeline/server.test.mjs"
+          },
+          {
+            "path": "sidecars/astack_timeline/timeline-engine.mjs"
+          },
+          {
+            "path": "sidecars/astack_timeline/timeline.test.mjs"
+          },
+          {
+            "path": "skills/astack-mode/scripts/check-plan.mjs"
+          },
+          {
+            "path": "skills/astack-mode/scripts/check-plan.test.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/test-compat.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/cli-main.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/cli.test.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/cli.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/fakes.test-helper.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/github.test.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/github.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/outcomes.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/policy.test.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/policy.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/render.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/types.compile.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/types.ts"
+          },
+          {
+            "path": "skills/astack-mode/scripts/watch-pr/watch-pr.mjs"
+          },
+          {
+            "path": "skills/astack-mode/scripts/worktree-audit.mjs"
+          },
+          {
+            "path": "skills/astack-mode/scripts/worktree-audit.test.mjs"
+          },
+          {
+            "path": "skills/audit-architecture/scripts/arch-audit.mjs"
+          },
+          {
+            "path": "skills/audit-architecture/scripts/arch-audit.test.mjs"
+          },
+          {
+            "path": "skills/create-formal-verification-skill/references/ts-bounded-verifier-template.ts"
+          },
+          {
+            "path": "skills/create-verification-skill/references/control-cli-template.mjs"
+          },
+          {
+            "path": "skills/fanout/scripts/workflows/fanout-audit.py"
+          },
+          {
+            "path": "skills/investigate/scripts/find-polluter.mjs"
+          },
+          {
+            "path": "skills/investigate/scripts/find-polluter.test.mjs"
+          },
+          {
+            "path": "skills/pre-pr/scripts/pr-dossier.mjs"
+          },
+          {
+            "path": "skills/pre-pr/scripts/pr-dossier.test.mjs"
+          },
+          {
+            "path": "skills/pre-pr/scripts/prove-test.mjs"
+          },
+          {
+            "path": "skills/pre-pr/scripts/workflows/pr-verify-loop.py"
+          },
+          {
+            "path": "skills/reflect/scripts/workflows/reflect-session.py"
+          },
+          {
+            "path": "skills/review-pr/scripts/route-pr-review.mjs"
+          },
+          {
+            "path": "skills/review-pr/scripts/route-pr-review.test.mjs"
+          },
+          {
+            "path": "skills/review-pr/scripts/workflows/pr-queue-triage.py"
+          },
+          {
+            "path": "skills/security-audit/scripts/safe-io.cjs"
+          },
+          {
+            "path": "skills/security-audit/scripts/validate-coverage-ledger.cjs"
+          },
+          {
+            "path": "skills/security-audit/scripts/validate-coverage-ledger.test.cjs"
+          },
+          {
+            "path": "skills/security-audit/scripts/validate-findings.cjs"
+          },
+          {
+            "path": "skills/security-audit/scripts/validate-findings.test.cjs"
+          },
+          {
+            "path": "skills/setup-astack/scripts/init-repo-policy.mjs"
+          },
+          {
+            "path": "skills/setup-astack/scripts/setup-banner.mjs"
+          },
+          {
+            "path": "skills/setup-astack/scripts/setup-banner.test.mjs"
+          },
+          {
+            "path": "skills/show-me-your-work/scripts/log.mjs"
+          },
+          {
+            "path": "skills/show-me-your-work/scripts/log.test.mjs"
+          },
+          {
+            "path": "skills/statechart/scripts/backends/cfg.ts"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": "consumers",
+        "to": "trustPublic",
+        "count": 37,
+        "violated": false,
+        "ruleId": null,
+        "samples": [
+          {
+            "file": "scripts/cli/statusline.mjs",
+            "line": 6,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/eval/incident-replay.mjs",
+            "line": 5,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/eval/risk-backtest.mjs",
+            "line": 7,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/boundary-guard.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/evidence-gate.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/irreversible-guard.mjs",
+            "line": 8,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/pr-intent.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/receipt-ledger.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/round-limiter.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/secret-guard.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/session-context.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/trust-gate.mjs",
+            "line": 2,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/hooks/verify-reminder.mjs",
+            "line": 4,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/mcp/tools.mjs",
+            "line": 3,
+            "target": "scripts/trust/index.mjs"
+          },
+          {
+            "file": "scripts/test/cli-statusline.test.mjs",
+            "line": 8,
+            "target": "scripts/trust/index.mjs"
+          }
+        ]
+      },
+      {
+        "from": "trustPublic",
+        "to": "trustInternal",
+        "count": 15,
+        "violated": false,
+        "ruleId": null,
+        "samples": [
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 1,
+            "target": "scripts/trust/internal/envelope.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 13,
+            "target": "scripts/trust/internal/ledger.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 33,
+            "target": "scripts/trust/internal/policy.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 55,
+            "target": "scripts/trust/internal/workspace-scope.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 60,
+            "target": "scripts/trust/internal/dossier.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 70,
+            "target": "scripts/trust/internal/prove-test.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 77,
+            "target": "scripts/trust/internal/pr-proof.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 83,
+            "target": "scripts/trust/internal/payloads.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 92,
+            "target": "scripts/trust/internal/audit.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 93,
+            "target": "scripts/trust/internal/risk.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 103,
+            "target": "scripts/trust/internal/mitigation.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 108,
+            "target": "scripts/trust/internal/intent.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 115,
+            "target": "scripts/trust/internal/outcomes.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 139,
+            "target": "scripts/trust/internal/trust-level.mjs"
+          },
+          {
+            "file": "scripts/trust/index.mjs",
+            "line": 153,
+            "target": "scripts/trust/internal/handoff.mjs"
+          }
+        ]
+      }
+    ]
+  },
+  "summary": {
+    "filesScanned": 174,
+    "boundaryViolations": 0,
+    "bannedHits": 0,
+    "shallowModules": 0,
+    "gardeningHits": 0
+  },
+  "workspaceDir": "."
+}

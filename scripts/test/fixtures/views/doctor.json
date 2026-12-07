@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "workspace": "astack-demo",
+  "cwd": ".",
+  "staleWorktrees": 0,
+  "checks": [
+    { "id": "node", "status": "pass", "detail": "Node.js v22.14.0 matches >=22.6.0" },
+    { "id": "hooks", "status": "pass", "detail": "12 hook entries active (default split)" },
+    { "id": "trust-ledger", "status": "pass", "detail": "Outcome ledger hash chain valid (5 outcome(s))" },
+    { "id": "cloud-env", "status": "info", "detail": "Optional for Remote Agents (personal Pro/Ultra): run /env-setup in a Remote chat and store API keys in Network Secrets." }
+  ]
+}

@@ -152,3 +152,72 @@ test("MCP declare_intent tool persists Intent Card and rollback receipt in git r
     fs.rmSync(artDir, { recursive: true, force: true });
   }
 });
+
+test("detectSessionTestRegression isolates truncated long commands via commandHash and scopes stale failures by headSha", () => {
+  const sharedPrefix = "node -e 'const longPrefix = 1;' && node --run test:mcp # ".padEnd(200, "x");
+  const collided = detectSessionTestRegression([
+    { kind: "command", category: "test", summary: sharedPrefix, commandHash: "1111111111111111", ok: true },
+    { kind: "command", category: "test", summary: sharedPrefix, commandHash: "2222222222222222", ok: false },
+  ]);
+  assert.equal(collided.regressed, false);
+
+  const sameHash = detectSessionTestRegression([
+    { kind: "command", category: "test", summary: sharedPrefix, commandHash: "1111111111111111", ok: true },
+    { kind: "command", category: "test", summary: sharedPrefix, commandHash: "1111111111111111", ok: false },
+  ]);
+  assert.equal(sameHash.regressed, true);
+  assert.deepEqual(sameHash.commands, [sharedPrefix]);
+
+  const headA = "a".repeat(40);
+  const headB = "b".repeat(40);
+  const stalePendingNewHead = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: "node --run test:mcp", ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:mcp", ok: false, headSha: headA },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(stalePendingNewHead.regressed, true);
+
+  const staleClearedOnNewHead = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: sharedPrefix, ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: sharedPrefix, ok: false, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:mcp", ok: true, headSha: headB },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(staleClearedOnNewHead.regressed, false);
+
+  const regressedOnNewHead = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:mcp", ok: true, headSha: headB },
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: false, headSha: headB },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(regressedOnNewHead.regressed, true);
+  assert.deepEqual(regressedOnNewHead.commands, ["node --run test:trust"]);
+
+  const realSuiteStaysLatchedOnNarrowPass = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: false, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:mcp", ok: true, headSha: headB },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(realSuiteStaysLatchedOnNarrowPass.regressed, true);
+  assert.deepEqual(realSuiteStaysLatchedOnNarrowPass.commands, ["node --run test:trust"]);
+
+  const realSuiteClearedByFullTestRun = detectSessionTestRegression(
+    [
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: true, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test:trust", ok: false, headSha: headA },
+      { kind: "command", category: "test", summary: "node --run test", ok: true, headSha: headB },
+    ],
+    { headSha: headB },
+  );
+  assert.equal(realSuiteClearedByFullTestRun.regressed, false);
+});

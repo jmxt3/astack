@@ -1,0 +1,24 @@
+{
+  "name": "doctor_workspace",
+  "title": "Doctor AStack Workspace",
+  "description": "Run read-only AStack environment and repository health diagnostics (Node version, verify-* skill freshness, hooks.json split defaults, policies, model routing, and git worktrees).",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "cwd": {
+        "type": "string",
+        "description": "Target repository directory (defaults to current working directory)."
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "resourceUri": "ui://astack/doctor.html",
+      "visibility": [
+        "model",
+        "app"
+      ]
+    }
+  }
+}

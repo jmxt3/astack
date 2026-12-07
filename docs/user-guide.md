@@ -246,13 +246,24 @@ AStack routes matching intent to all 18 public Antigravity slash commands ([`nat
 
 When returning from a long `/swarm`, `/teamwork`, or `/goal` run, catch up in seconds using [`/ketchup`](../skills/ketchup/SKILL.md) (which uses `/generative_ui` in the App and markdown in the CLI) or [`/ketchup-video`](../skills/ketchup-video/SKILL.md).
 
-### 2. Follow Progress in the Optional AStack Timeline Panel
+### 2. Inspect Interactive MCP App Views, Portable Proof, and Cloud Kits
+
+The local `astack_trust` MCP server renders `9` interactive views across Antigravity's chat cards, side panel (`aux_pane`), full-page dashboard (`global`), and file viewers (`file`), backed by one shared payload layer:
+
+- **Inline chat cards (`pr-dossier`, `arch-audit`, `doctor`, `trust`, `intent`):** Triggered by `compile_pr_dossier`, `audit_architecture`, `doctor_workspace`, `get_trust_status`, and `declare_intent`. `audit_architecture` renders a single-pass SVG architecture topology alongside boundary and gardening results.
+- **Side-panel Workbench (`open_astack_workbench`):** Opens an `aux_pane` panel combining the 6-stage pipeline rail, PR findings, architecture topology, doctor checks, and trust status that updates in place.
+- **Full-page Control Tower (`open_astack_control_tower`):** Opens a read-only multi-repo Earned Trust dashboard with per-category levels, worktree discovery, and `ledger.jsonl` / `settings-audit.jsonl` hash-chain inspection.
+- **File and proof viewers (`open_tla_viewer`, `open_proof_viewer`):** Open `.tla` formal specs in a split-pane outline and editor or verify SHA-256 integrity on `.astack-proof` snapshots before rendering.
+
+For sharing outside Antigravity or running inside Remote Agents containers, export standalone HTML (`pr-dossier.mjs --format html --out <file.html>`, `arch-audit.mjs --format html --out <file.html>`), create signed `.astack-proof` snapshots (`--export-proof <file.astack-proof>`), and package the Cloud Skill Pack (`node --run build:cloud-skill`). See [MCP Apps, Proof Exports, and Cloud Kit](./mcp-apps-and-cloud.md).
+
+### 3. Follow Progress in the Optional AStack Timeline Panel
 
 AStack bundles a compact read-only Antigravity sidecar UI at [`sidecars/astack_timeline/`](../sidecars/astack_timeline/sidecar.json). In the Antigravity App, open the Overview panel's **Extensions** menu and enable **AStack Timeline**. When enabled, AStack also prints `[AStack Timeline](sidecar://astack/astack_timeline/)` once at the start of an App workflow session so you can open or toggle the panel straight from chat.
 
 The panel tracks the 4 per-conversation authoring stages (`/plan` with optional `/grill-me`, `/astack-mode` with optional `/interrogate`, **Pre-PR Check** via `/pre-pr`, and `/astack-mode open the pr` with optional `/astack-mode babysit`), plus a **Build / Review PR** header switcher that opens a unified **Smart PR Review** (`/review-pr`) workspace for colleague PRs, automatically routing single PRs, any-size queues, and stacks from observed facts while tucking manual overrides (`/teach`, `/interrogate`, `/blast-radius`, `/security-audit`) into a collapsed drawer. One-time repository setup (`/setup-astack`) stays out of the daily numbered rail: unconfigured repos display a top onboarding card once per repository, while configured repos tuck setup details and `/maintain-verification-skill` behind a compact **Setup ready** badge in the header. Clicking any slash command chip copies it cleanly (`Cmd+V` / `Ctrl+V` into chat, with no trailing space so slash-command autocomplete opens immediately on paste), while internal scripts (`watch-pr.mjs`, `pr-dossier.mjs`) and subagents (`pr-verifier`) appear as read-only automatic step indicators rather than copyable commands. Green check marks confirm finished stages, amber indicators highlight waiting human gates or edits that invalidated an existing Pre-PR Check dossier, and expandable rows show cleanup/verification sub-checks plus clickable links to `implementation_plan.md`, `walkthrough.md`, and `pr-review.md`.
 
-### 3. Build the Compounding Repository Flywheel
+### 4. Build the Compounding Repository Flywheel
 
 AStack gets exponentially faster the longer you use it in a repo because each run strengthens the environment for future runs:
 
@@ -262,7 +273,7 @@ AStack gets exponentially faster the longer you use it in a repo because each ru
 4. **Capture durable workflow wins:** After a hard session, run [`/reflect`](../skills/reflect/SKILL.md) (`learning_proposal.md` gate for new skills or rules), or [`/automate-me`](../skills/automate-me/SKILL.md) (powered by `/agy-customizations`) to distill your personal coding preferences out of your transcripts.
 5. **Opt into safety guardrails ([hooks.json](../hooks.json)):** `astack-verify-reminder --dirty-only` ships enabled by default to re-verify post-edit dirty changes automatically at stop time (`ASTACK_REQUIRE_VERIFY=0` suppresses it), and you can flip `"enabled": true` on `astack-irreversible-guard` to require explicit confirmation on destructive commands (`git push --force`, `git reset --hard`, `DROP TABLE`).
 
-### 4. Steer Mid-Chat With One-Line Principle Shortcuts
+### 5. Steer Mid-Chat With One-Line Principle Shortcuts
 
 Instead of writing paragraphs of correction, drop a principle name or slash shortcut:
 
@@ -272,7 +283,7 @@ Instead of writing paragraphs of correction, drop a principle name or slash shor
 - **Diff got bloated with wrappers or speculative flags:** `"Apply principle-laziness-protocol and run /deslop."`
 - **Reply got too dense with jargon:** Type [`/bro`](../skills/bro/SKILL.md) for a crisp, jargon-free restatement.
 
-### 5. High-Leverage Do's vs. Common Pitfalls
+### 6. High-Leverage Do's vs. Common Pitfalls
 
 | Do This (High Leverage) | Avoid This (Common Pitfall) |
 |---|---|
@@ -289,4 +300,5 @@ Instead of writing paragraphs of correction, drop a principle name or slash shor
 
 - [Hands-On Daily Tutorials](./tutorials/README.md)
 - [10-Part Step-by-Step Guide](./guide/README.md)
+- [MCP Apps, Proof Exports, and Cloud Kit](./mcp-apps-and-cloud.md)
 - [Architecture & Swarm Reference](./architecture-and-swarm.md)

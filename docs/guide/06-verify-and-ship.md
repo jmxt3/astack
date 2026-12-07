@@ -50,7 +50,7 @@ The verdict comes back as faster, slower, no measurable difference, or inconclus
 
 ## Create a project verification skill
 
-The UI bullet above hides a real requirement. The agent needs a repeatable way to drive your app. AStack ships two general Control Glass skills out of the box — [`/control-ui`](../../skills/control-ui/SKILL.md) (for browser/Electron/web UIs via Antigravity's `browser` subagent and `chrome-devtools-mcp`) and [`/control-cli`](../../skills/control-cli/SKILL.md) (for CLI/API/TUI/daemon verification). For any recurring project app, generate a bespoke project skill too:
+The UI bullet above hides a real requirement. The agent needs a repeatable way to drive your app. AStack ships two general Control Glass skills out of the box, [`/control-ui`](../../skills/control-ui/SKILL.md) (for browser, Electron, and web UIs via Antigravity's `browser` subagent and `chrome-devtools-mcp`) and [`/control-cli`](../../skills/control-cli/SKILL.md) (for CLI, API, TUI, and daemon verification). For any recurring project app, generate a bespoke project skill too:
 
 ```text
 /create-verification-skill
@@ -124,6 +124,18 @@ A counterexample in model terms convinces you. The PM or designer who owns the b
 ```
 
 [`/statechart`](../../skills/statechart/SKILL.md) draws a Mermaid statechart of what the user sees, generated from a TLA+ model, so the picture and the checked model can't drift apart. The reader's rules ("you never see Synced while you're offline") become invariants. The chart marks each state that breaks a rule, and the report gives the shortest path to it in the reader's words. Before the hand-off, the agent reproduces each bug path in the real code, so a modeling error doesn't reach the reader as a bug.
+
+## Export standalone HTML and `.astack-proof` snapshots
+
+When you want offline proof files to inspect in a browser, attach to a review, or open inside Remote Agents sessions, export standalone HTML or a signed `.astack-proof` snapshot:
+
+```bash
+node skills/pre-pr/scripts/pr-dossier.mjs --format html --out pr-dossier.html
+node skills/pre-pr/scripts/pr-dossier.mjs --export-proof branch.astack-proof
+node skills/audit-architecture/scripts/arch-audit.mjs --format html --out arch-audit.html
+```
+
+Each static HTML file includes serialized dossier or architecture data, interactive filtering with zero external network calls, and a `<noscript>` Markdown fallback. You can reopen any `.astack-proof` bundle with `open_proof_viewer` so AStack checks its SHA-256 digest before rendering. See [MCP Apps, portable proof exports, and cloud kit](../mcp-apps-and-cloud.md).
 
 ## Open the PR
 
