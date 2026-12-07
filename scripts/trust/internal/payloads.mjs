@@ -203,13 +203,32 @@ function looksLikeAbsoluteOrFilePath(str) {
 }
 
 /**
+ * Resolves a Windows or POSIX workspace path cleanly regardless of the host OS.
+ */
+function normalizeWorkspaceRoot(workspaceDir) {
+  const raw = typeof workspaceDir === "string" && workspaceDir.trim() ? workspaceDir.trim() : process.cwd();
+  if (/^[A-Za-z]:[/\\]/.test(raw)) {
+    return path.win32.resolve(raw).replace(/\\/g, "/").replace(/\/+$/, "");
+  }
+  if (/^\/(?!\/)/.test(raw)) {
+    const resolved = path.posix.resolve(raw);
+    return resolved.length > 1 ? resolved.replace(/\/+$/, "") : resolved;
+  }
+  const resolved = path.resolve(raw).replace(/\\/g, "/");
+  return resolved.length > 1 ? resolved.replace(/\/+$/, "") : resolved;
+}
+
+/**
  * Recursively strips machine-local absolute paths and `file://` URIs from an exported payload.
  */
 export function sanitizePortableData(value, workspaceDir) {
-  const rootNorm = path.resolve(workspaceDir || process.cwd()).replace(/\\/g, "/").replace(/\/+$/, "");
+  const rootNorm = normalizeWorkspaceRoot(workspaceDir);
   const rootBackslash = rootNorm.replace(/\//g, "\\");
-  const rootRe = new RegExp(rootNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-  const rootBackslashRe = new RegExp(rootBackslash.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const hasRootPrefix = Boolean(rootNorm && rootNorm !== "/");
+  const rootRe = hasRootPrefix ? new RegExp(rootNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi") : null;
+  const rootBackslashRe = hasRootPrefix
+    ? new RegExp(rootBackslash.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi")
+    : null;
 
   const walk = (node, key = "") => {
     if (node === null || node === undefined) return node;
@@ -217,7 +236,7 @@ export function sanitizePortableData(value, workspaceDir) {
       if ((key === "uri" || /Uri$/i.test(key)) && looksLikeAbsoluteOrFilePath(node)) {
         return null;
       }
-      let out = node.replace(rootRe, ".").replace(rootBackslashRe, ".");
+      let out = hasRootPrefix ? node.replace(rootRe, ".").replace(rootBackslashRe, ".") : node;
       out = out.replace(/file:\/\/\/?[A-Za-z]:\/[^\s"')`]+/gi, (m) => toPosixRelative(m, rootNorm));
       out = out.replace(/file:\/\/\/(?:Users|home|tmp|var|opt|private|Volumes)\/[^\s"')`]+/gi, (m) =>
         toPosixRelative(m, rootNorm),

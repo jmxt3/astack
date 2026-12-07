@@ -1737,5 +1737,20 @@ test("sanitizePortableData strips embedded Windows paths and clears prReviewUri 
   assert.match(sanitized.passedChecks[1].summary, /https:\/\/example\.com\/docs\/path/);
   assert.equal(sanitized.viewModel.actions.prReviewUri, undefined);
   assert.equal(sanitized.viewModel.actions.canOpenPrReview, false);
+
+  const posixSanitized = sanitizePortableData(
+    {
+      passedChecks: [
+        {
+          summary: "Check /Users/alice/repo/src/a.js and /var/secrets/key.pem against https://example.com/docs/path",
+        },
+      ],
+    },
+    "/Users/alice/repo",
+  );
+  assert.doesNotMatch(posixSanitized.passedChecks[0].summary, /\/Users\/alice/i);
+  assert.doesNotMatch(posixSanitized.passedChecks[0].summary, /\/var\/secrets/i);
+  assert.match(posixSanitized.passedChecks[0].summary, /src\/a\.js/);
+  assert.match(posixSanitized.passedChecks[0].summary, /https:\/\/example\.com\/docs\/path/);
 });
 
