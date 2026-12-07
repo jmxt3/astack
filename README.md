@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/jmxt3/astack/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jmxt3/astack/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
-  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.4.0-38BDF8?style=flat-square" alt="Version 0.4.0"></a>
+  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.5.0-38BDF8?style=flat-square" alt="Version 0.5.0"></a>
   <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Google%20Antigravity-plugin-6366F1?style=flat-square" alt="Google Antigravity plugin"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D22.6-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22.6 or later"></a>
   <img src="https://img.shields.io/badge/runtime%20deps-0-22C55E?style=flat-square" alt="Zero runtime dependencies">

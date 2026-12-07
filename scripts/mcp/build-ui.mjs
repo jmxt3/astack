@@ -9,6 +9,15 @@ import { VIEWS } from "./views.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+function readPluginVersion() {
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../../plugin.json"), "utf8"));
+    return typeof manifest.version === "string" && manifest.version.trim() ? manifest.version.trim() : "0.5.0";
+  } catch {
+    return "0.5.0";
+  }
+}
+
 const MAX_MCP_BYTES = 1024 * 1024;
 const MAX_STATIC_BYTES = 150 * 1024;
 export const SHARED_APP_HTML = "astack-app.html";
@@ -89,6 +98,7 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
   const drift = [];
 
   // 1. Shared MCP App bundle (`astack-app.html`)
+  const pluginVersion = readPluginVersion();
   const mcpResult = await esbuild.build({
     entryPoints: [path.join(srcDir, "shell-mcp.js")],
     bundle: true,
@@ -98,6 +108,9 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     metafile: true,
     platform: "browser",
     target: ["es2022"],
+    define: {
+      __ASTACK_VERSION__: JSON.stringify(pluginVersion),
+    },
   });
   const mcpJs = mcpResult.outputFiles[0].text.replace(/<\/script>/gi, "<\\/script>");
   const mcpHtml = [

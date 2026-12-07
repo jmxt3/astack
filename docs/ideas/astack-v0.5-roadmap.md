@@ -22,9 +22,9 @@
 | Core MCP App Renderer (`astack-app.html`) & 9 Views | Built & tested (`check:mcp-ui`, `test:mcp`) | Visual spot-check in Dev Host + live Antigravity App |
 | Workbench & Command Dispatch (`commands.js`) | Built & merged (PR #69 + #70) | Calibrate `DEFAULT_H2_POLICY` via **Gate H2** |
 | Control Tower (`open_astack_control_tower`) | Read-only built & tested | Run **Gate H1** before enabling Task 3.4 mutations |
-| Static HTML & `.astack-proof` Exports | Built & hardened (`SEC-1`..`SEC-3`) | Optional `SEC-R2-001` nit cleanup before cut |
+| Static HTML & `.astack-proof` Exports | Built & hardened (`SEC-1`..`SEC-3` + `SEC-R2-001`) | Complete |
 | Cloud Probe & Cloud Skill Kit (`<= 2 MiB`) | Builder & probe scripts built | Run **Task 4.1** probe in personal Pro/Ultra Remote session |
-| Single-Source `v0.5.0` Release Hygiene | Not started | **Task 5.1** version bump + release checklist |
+| Single-Source `v0.5.0` Release Hygiene | `0.5.0` wired + validator checks passing | Final **Gate H1/H2** sign-off and release tag cut |
 
 ### Visual Verification Checklist
 
@@ -51,16 +51,16 @@
 - [ ] In a personal Google AI Pro or Google AI Ultra Remote Agents session (unavailable on Google Workspace or Enterprise accounts), run `node scripts/cloud/probe-remote.mjs` and open a generated `pr-dossier.mjs --format html` artifact in the Remote Agents viewer, recording findings in [remote-agents-findings.md](./remote-agents-findings.md).
 - [ ] If the probe proves `hooks.json` fires remotely with a safe detection signal, implement **Task 4.4** (suppressing local-only `sidecar://` hints in Remote Agents while keeping `non_repo` silent). Otherwise drop Task 4.4 and rely on the zero-server `astack-cloud-kit` bundle (`npm run build:cloud-skill`).
 
-### 4. Optional Pre-Release Cleanup (Non-Blocking Round 2 Nits)
+### 4. Pre-Release Cleanup (Round 2 Hardening — Completed)
 
-- [ ] `SEC-R2-001` (`scripts/trust/internal/payloads.mjs`): extend `sanitizePortableData` to strip embedded forward-slash Windows drive paths (such as `C:/Users/...`) inside prose or summaries.
-- [ ] Design-critic follow-ups: move `uiState` in `scripts/mcp/src/views/pr-dossier.js` to a per-root `WeakMap`, require non-empty `headSha` in `validateFindingsDocument`, use `resolveToolConversationId(args)` in `handleDeclareIntent`, remove the dead `renderStatus` call before `replaceChildren` in `scripts/mcp/src/views/trust.js`, pass `(args, context)` consistently into `handleRecordProofManifest`, and remove the pass-through `detectSessionTestRegression` re-export in `scripts/trust/internal/intent.mjs`.
+- [x] `SEC-R2-001` (`scripts/trust/internal/payloads.mjs`): extend `sanitizePortableData` to strip embedded forward-slash Windows drive paths (such as `C:/Users/...`) inside prose or summaries.
+- [x] Design-critic follow-ups: move `uiState` in `scripts/mcp/src/views/pr-dossier.js` to a per-root `WeakMap`, enforce `headSha` validation (`requireHeadSha` on `persistReviewReport` and string check on `validateFindingsDocument`), use `resolveToolConversationId(args)` in `handleDeclareIntent`, remove the dead `renderStatus` call before `replaceChildren` in `scripts/mcp/src/views/trust.js`, pass `(args, context)` consistently into `handleRecordProofManifest`, and remove the pass-through `detectSessionTestRegression` re-export in `scripts/trust/internal/intent.mjs`.
 
 ### 5. Single-Source Version `0.5.0` and Release Hygiene (Task 5.1)
 
-- [ ] Bump `plugin.json` from `0.4.0` to `0.5.0` and update `69 skills` in the `plugin.json` description to `70 skills`.
-- [ ] Wire `scripts/mcp/server.mjs` and `scripts/mcp/build-ui.mjs` to read the version from `plugin.json` and extend `scripts/validate-astack.mjs` to assert `README.md` and `docs/agent-timeline.md` match `plugin.json`.
-- [ ] Run the full release checklist before merging PR #69 and tagging `v0.5.0`: `npm ci && node --run test`, `node skills/audit-architecture/scripts/arch-audit.mjs --strict`, `agy plugin validate --strict .`, formal verifiers, dev-host real-browser screenshots plus Lighthouse accessibility >= 90, and Gate H1/H2 sign-off.
+- [x] Bump `plugin.json` from `0.4.0` to `0.5.0` and update `69 skills` in the `plugin.json` description to `70 skills`.
+- [x] Wire `scripts/mcp/server.mjs` and `scripts/mcp/build-ui.mjs` to read the version from `plugin.json` and extend `scripts/validate-astack.mjs` to assert `README.md` and `docs/agent-timeline.md` match `plugin.json`.
+- [ ] Run the full release checklist before final merge and tagging `v0.5.0`: `npm ci && node --run test`, `node skills/audit-architecture/scripts/arch-audit.mjs --strict`, `agy plugin validate --strict .`, formal verifiers, dev-host real-browser screenshots plus Lighthouse accessibility >= 90, and Gate H1/H2 sign-off.
 
 ### 6. Post-`v0.5.0` Sequence (Waves 2 to 4)
 

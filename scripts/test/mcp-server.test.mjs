@@ -111,7 +111,9 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       protocolVersion: "2025-03-26",
       capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
     });
+    const manifestVersion = JSON.parse(fs.readFileSync(path.join(rootDir, "plugin.json"), "utf8")).version;
     assert.equal(init.result.serverInfo.name, "astack-trust");
+    assert.equal(init.result.serverInfo.version, manifestVersion);
     assert.ok(init.result.capabilities.tools);
     assert.ok(init.result.capabilities.resources);
     client.notify("notifications/initialized");

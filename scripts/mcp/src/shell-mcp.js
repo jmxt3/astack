@@ -116,7 +116,8 @@ export async function openFileInSidePane(app, fileUri, setStatus = renderStatus)
 }
 
 export function bootMcpApp(appName, { onInput, onResult, onCancel, onHostChange } = {}) {
-  const app = new App({ name: appName, version: "0.4.0" }, {}, { autoResize: true });
+  const appVersion = typeof __ASTACK_VERSION__ === "string" ? __ASTACK_VERSION__ : "0.5.0";
+  const app = new App({ name: appName, version: appVersion }, {}, { autoResize: true });
 
   app.ontoolinput = (params) => onInput?.(params?.arguments ?? {}, app);
   app.ontoolresult = (result) => onResult?.(result, app);
