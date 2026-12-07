@@ -57,7 +57,7 @@ export function render(root, data = {}, actions = {}) {
   }
   shell.appendChild(scaffoldOut);
 
-  if (typeof actions?.callTool === "function") {
+  if (typeof actions?.callTool === "function" && actions?.mode !== "sidecar" && actions?.readOnly !== true) {
     const actionRow = domEl("div", "actions");
     const scaffoldBtn = domEl("button", "btn primary", "Scaffold Repo Policies");
     scaffoldBtn.type = "button";
@@ -66,6 +66,12 @@ export function render(root, data = {}, actions = {}) {
       setStatus("Scaffolding .agents policies...");
       try {
         const res = await actions.callTool("scaffold_repo_policies", data.cwd ? { cwd: data.cwd } : {});
+        if (res?.isError) {
+          const errText = res.content?.find((c) => c?.type === "text")?.text || "Scaffold failed.";
+          scaffoldBtn.disabled = false;
+          setStatus(errText);
+          return;
+        }
         const sc = res?.structuredContent ?? { created: [], skipped: [] };
         render(targetRoot, { ...data, _scaffoldResult: sc }, actions);
         setStatus(`Policies scaffolded: ${(sc.created || []).length} created, ${(sc.skipped || []).length} skipped.`);

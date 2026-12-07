@@ -21,7 +21,7 @@ import {
   resolveWorkspaceScope,
   runArchitectureAudit,
 } from "../../scripts/trust/index.mjs";
-import { dispatchToolCall } from "../../scripts/mcp/tools.mjs";
+import { getWorkbenchState } from "../../scripts/mcp/tools.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STRICT_ID_RE = /^[0-9a-f-]{8,}$/i;
@@ -905,8 +905,7 @@ function createWorkbenchResponder({
     const cleanStage = typeof stage === "string" && stage.trim() ? stage.trim() : "";
     const cleanTab = typeof tab === "string" && tab.trim() ? tab.trim() : "";
     try {
-      const res = dispatchToolCall(
-        "get_workbench_state",
+      const payload = getWorkbenchState(
         {
           cwd: workspaceDir,
           ...(artifactDir ? { artifactDir } : {}),
@@ -914,17 +913,13 @@ function createWorkbenchResponder({
           ...(cleanStage ? { stage: cleanStage } : {}),
           ...(cleanTab ? { tab: cleanTab } : {}),
         },
-        { dataDir, uiSupported: true },
+        { dataDir, logStderr: false },
       );
-      if (res?.isError) {
-        const msg = res.content?.[0]?.text || "Could not load AStack Workbench.";
-        return { status: 200, body: { ok: false, reason: "error", workspaceDir, message: msg } };
-      }
       return {
         status: 200,
         body: {
           ok: true,
-          ...(res?.structuredContent ?? {}),
+          ...payload,
         },
       };
     } catch (err) {

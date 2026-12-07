@@ -1,5 +1,5 @@
 export const BASE_THEME_CSS = `
-  :root {
+  :root, :host {
     color-scheme: light dark;
     --bg: var(--color-background-primary, #ffffff);
     --bg-2: var(--color-background-secondary, #f5f6f8);
@@ -18,7 +18,7 @@ export const BASE_THEME_CSS = `
     --font: var(--font-sans, system-ui, -apple-system, sans-serif);
     --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   }
-  :root[data-theme="dark"] {
+  :root[data-theme="dark"], :host([data-theme="dark"]), :host-context(:root[data-theme="dark"]) {
     --bg: var(--color-background-primary, #131519);
     --bg-2: var(--color-background-secondary, #1a1d23);
     --bg-3: var(--color-background-tertiary, #232730);
@@ -35,7 +35,7 @@ export const BASE_THEME_CSS = `
     --err-bg: var(--color-background-danger, rgba(248, 113, 113, 0.15));
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 13px; line-height: 1.45; }
+  :host, html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 13px; line-height: 1.45; }
   .shell { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
   .hdr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
   .title { font-size: 14px; font-weight: 600; margin: 0; display: flex; align-items: center; gap: 8px; }

@@ -33,7 +33,7 @@
                 : "timeline",
     dossier: { loading: false, data: null, error: null, severity: "all", axisTab: "all", blockingOnly: false, reqSeq: 0 },
     audit: { loading: false, data: null, error: null, reqSeq: 0 },
-    workbench: { loading: false, data: null, error: null, reqSeq: 0 },
+    workbench: { loading: false, data: null, error: null, reqSeq: 0, hostEl: null, mountEl: null, renderedData: null },
     guideExpandedStage: null,
     guideUserToggled: false,
     guideCmdDrawerOpen: false,
@@ -4839,12 +4839,56 @@
     container.replaceChildren(header, body);
   }
 
+  function syncWorkbenchTheme() {
+    const hostEl = state.workbench?.hostEl;
+    if (!hostEl) return;
+    hostEl.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  }
+
+  function ensureWorkbenchHost() {
+    const slot = state.workbench;
+    if (slot.hostEl && slot.mountEl) return slot;
+    const host = el("div", "workbench-shadow-host");
+    host.dataset.testid = "workbench-shadow-host";
+    host.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    const shadow = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = [
+      ":host {",
+      "  --color-background-primary: var(--tl-bg);",
+      "  --color-background-secondary: var(--tl-card);",
+      "  --color-background-tertiary: var(--tl-fill);",
+      "  --color-text-primary: var(--tl-fg);",
+      "  --color-text-secondary: var(--tl-fg-muted);",
+      "  --color-text-tertiary: var(--tl-fg-faint);",
+      "  --color-border-primary: var(--tl-border);",
+      "  --color-ring-primary: var(--tl-primary);",
+      "  --color-text-success: var(--tl-success);",
+      "  --color-background-success: color-mix(in srgb, var(--tl-success) 13%, transparent);",
+      "  --color-text-warning: var(--tl-warning);",
+      "  --color-background-warning: color-mix(in srgb, var(--tl-warning) 13%, transparent);",
+      "  --color-text-danger: var(--tl-error);",
+      "  --color-background-danger: color-mix(in srgb, var(--tl-error) 13%, transparent);",
+      "  --font-sans: var(--tl-font);",
+      "  --font-mono: var(--tl-mono);",
+      "}",
+      window.AStackWorkbench?.BASE_THEME_CSS || "",
+      ".shell { padding: 0; }",
+    ].join("\n");
+    const mountEl = document.createElement("div");
+    shadow.append(style, mountEl);
+    slot.hostEl = host;
+    slot.mountEl = mountEl;
+    return slot;
+  }
+
   function renderWorkbenchView() {
     const container = document.getElementById("workbench-view");
     if (!container) return;
     const slot = state.workbench;
     const res = slot.data;
     const okData = res?.ok ? res : null;
+    syncWorkbenchTheme();
 
     let pillText = slot.loading ? "Loading..." : "Idle";
     let pillClass = "";
@@ -4874,13 +4918,22 @@
       onRefresh: () => loadWorkbenchView(),
     });
 
-    const body = el("div", "dossier-sections");
+    let headerSlot = container.querySelector(".workbench-header-slot");
+    let bodySlot = container.querySelector(".workbench-body-slot");
+    if (!headerSlot || !bodySlot) {
+      headerSlot = el("div", "workbench-header-slot");
+      bodySlot = el("div", "dossier-sections workbench-body-slot");
+      container.replaceChildren(headerSlot, bodySlot);
+    }
+    headerSlot.replaceChildren(header);
 
     if (!res && slot.loading) {
+      slot.renderedData = null;
       const sec = el("section", "dossier-section");
       sec.appendChild(el("p", "audit-empty", "Loading AStack Workbench..."));
-      body.appendChild(sec);
+      bodySlot.replaceChildren(sec);
     } else if (slot.error || (res && !res.ok)) {
+      slot.renderedData = null;
       const sec = el("section", "dossier-section");
       sec.appendChild(el("p", "audit-empty", slot.error || res?.message || "Could not load AStack Workbench."));
       if (slot.error) {
@@ -4891,54 +4944,31 @@
         acts.appendChild(retryBtn);
         sec.appendChild(acts);
       }
-      body.appendChild(sec);
+      bodySlot.replaceChildren(sec);
     } else if (okData && typeof window.AStackWorkbench?.render === "function") {
-      const host = el("div", "workbench-shadow-host");
-      host.dataset.testid = "workbench-shadow-host";
-      const shadow = host.attachShadow({ mode: "open" });
-      const style = document.createElement("style");
-      style.textContent = [
-        ":host {",
-        "  --color-background-primary: var(--background, #f7f7f8);",
-        "  --color-background-secondary: var(--card, #ffffff);",
-        "  --color-background-tertiary: var(--card, #ffffff);",
-        "  --color-text-primary: var(--foreground, #1d1f21);",
-        "  --color-text-secondary: var(--muted-foreground, #5d676f);",
-        "  --color-text-info: var(--primary, #0068b8);",
-        "  --color-text-danger: var(--error, #c43030);",
-        "  --color-border-primary: var(--border, rgba(0, 0, 0, 0.14));",
-        "  --color-ring-primary: var(--primary, #0068b8);",
-        "}",
-        window.AStackWorkbench.BASE_THEME_CSS || "",
-        ".shell { padding: 0; }",
-      ].join("\n");
-      const mountEl = document.createElement("div");
-      shadow.append(style, mountEl);
-      window.AStackWorkbench.render(mountEl, okData, {
-        mode: "sidecar",
-        embedHeader: false,
-        hostCaps: { message: false, updateModelContext: false },
-        openFile: (uri) => openWorkspaceFile(uri, uri),
-        setStatus: (msg) => {
-          if (msg) showToast(msg);
-        },
-        callTool: async (name, toolArgs = {}) => {
-          if (name === "get_workbench_state") {
-            const refreshed = await loadWorkbenchView({ stage: toolArgs?.stage || "", tab: toolArgs?.tab || "" });
-            return { structuredContent: refreshed };
-          }
-          showToast("Run /setup-astack in chat to modify repository policies.");
-          return { isError: true, content: [{ type: "text", text: "Sidecar panel is read-only." }] };
-        },
-      });
-      body.appendChild(host);
+      const { hostEl, mountEl } = ensureWorkbenchHost();
+      if (hostEl.parentNode !== bodySlot) {
+        bodySlot.replaceChildren(hostEl);
+      }
+      if (slot.renderedData !== okData) {
+        window.AStackWorkbench.render(mountEl, okData, {
+          mode: "sidecar",
+          readOnly: true,
+          embedHeader: false,
+          hostCaps: { message: false, updateModelContext: false },
+          openFile: (uri, label, line) => openWorkspaceFile(uri, label ? (line ? `${label}:${line}` : label) : uri),
+          setStatus: (msg) => {
+            if (msg) showToast(msg);
+          },
+        });
+        slot.renderedData = okData;
+      }
     } else {
+      slot.renderedData = null;
       const sec = el("section", "dossier-section");
       sec.appendChild(el("p", "audit-empty", "Workbench renderer bundle unavailable."));
-      body.appendChild(sec);
+      bodySlot.replaceChildren(sec);
     }
-
-    container.replaceChildren(header, body);
   }
 
   function switchView(nextView, restoreFocus = false) {
@@ -6310,9 +6340,14 @@
       state.dossier.error = null;
       state.audit.data = null;
       state.audit.error = null;
+      state.workbench.data = null;
+      state.workbench.error = null;
+      state.workbench.renderedData = null;
+      state.workbench.reqSeq += 1;
       poll({ force: true });
       if (state.view === "dossier") loadDossierView();
       else if (state.view === "audit") loadAuditView();
+      else if (state.view === "workbench") loadWorkbenchView();
     }
   }
 
@@ -6346,7 +6381,10 @@
       rail?.setVisible(Boolean(entry?.isIntersecting) && state.view === "timeline" && state.panelMode === "build" && !document.hidden);
     }).observe(railWrap);
   }
-  new MutationObserver(() => rail?.refreshTheme()).observe(document.documentElement, {
+  new MutationObserver(() => {
+    rail?.refreshTheme();
+    syncWorkbenchTheme();
+  }).observe(document.documentElement, {
     attributes: true,
     attributeFilter: ["data-theme"],
   });

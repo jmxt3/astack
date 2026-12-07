@@ -4521,10 +4521,26 @@ test("Timeline sidecar embeds AStack Workbench cleanly inside AStack while keepi
     assert.equal(embedRes.status, 200);
     const embedCode = await embedRes.text();
     assert.match(embedCode, /AStackWorkbench/);
+    assert.match(embedCode, /:host/);
+    assert.match(embedCode, /:host-context\(:root\[data-theme="dark"\]\)/);
+
+    const cssText = await (await fetch(`${srv.url}styles.css`)).text();
+    const pausedBlock = cssText.match(/\.panel-view\.is-paused\s+\.beast-bloom[\s\S]*?\n\}/);
+    assert.ok(pausedBlock && /animation-play-state:\s*paused\s*!important/.test(pausedBlock[0]));
+    assert.doesNotMatch(pausedBlock[0], /\.workbench-shadow-host/);
+    assert.match(cssText, /\.workbench-shadow-host\s*\{\s*display:\s*block;/);
 
     const sidecarAppJs = await (await fetch(`${srv.url}app.js`)).text();
     assert.match(sidecarAppJs, /open-workbench-view/);
     assert.match(sidecarAppJs, /AStackWorkbench\?\.render|AStackWorkbench\.render/);
+    assert.match(sidecarAppJs, /ensureWorkbenchHost/);
+    assert.match(sidecarAppJs, /state\.workbench\.data\s*=\s*null/);
+    assert.match(sidecarAppJs, /readOnly:\s*true/);
+    assert.match(sidecarAppJs, /openWorkspaceFile\(uri,\s*label\s*\?/);
+
+    const doctorSrc = fs.readFileSync(path.resolve(__dirname, "../../scripts/mcp/src/views/doctor.js"), "utf8");
+    assert.match(doctorSrc, /actions\?\.mode\s*!==\s*"sidecar"/);
+    assert.match(doctorSrc, /res\?\.isError/);
 
     const unauth = await fetch(`${srv.url}api/workbench?conversationId=${convId}`);
     assert.equal(unauth.status, 401);
