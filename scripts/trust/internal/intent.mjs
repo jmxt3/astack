@@ -98,8 +98,6 @@ export function evaluateIntentScope(intent, changedFiles = []) {
   };
 }
 
-export { detectSessionTestRegression } from "./risk.mjs";
-
 function intentFilePath(trustDir, conversationId = "default") {
   const safeId = sanitizeConversationId(conversationId || "default");
   return path.join(trustDir, `intent.${safeId}.json`);

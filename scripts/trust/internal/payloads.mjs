@@ -223,6 +223,7 @@ export function sanitizePortableData(value, workspaceDir) {
         toPosixRelative(m, rootNorm),
       );
       out = out.replace(/[A-Za-z]:\\[^\s"')`]+/g, (m) => toPosixRelative(m, rootNorm));
+      out = out.replace(/(^|[\s"'(=`])([A-Za-z]:\/[^\s"')`]+)/g, (_all, pre, p) => `${pre}${toPosixRelative(p, rootNorm)}`);
       out = out.replace(/(^|[\s"'(=])(\/(?:Users|home|tmp|var|opt|private|Volumes|root)\/[^\s"')`]+)/gi, (_all, pre, p) =>
         `${pre}${toPosixRelative(p, rootNorm)}`,
       );

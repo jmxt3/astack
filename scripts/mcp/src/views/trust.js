@@ -1,4 +1,4 @@
-import { domEl, renderErrorCard, renderStatus } from "../dom.js";
+import { domEl, renderErrorCard } from "../dom.js";
 
 export function render(root, data = {}, actions = {}) {
   const targetRoot = root || document.getElementById("app");
@@ -73,7 +73,6 @@ export function render(root, data = {}, actions = {}) {
   if (!actions?.nested) {
     const statusLine = domEl("div", "status-line");
     statusLine.id = "status-line";
-    renderStatus("", targetRoot);
     shell.appendChild(statusLine);
   }
   targetRoot.replaceChildren(shell);

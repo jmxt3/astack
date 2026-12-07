@@ -589,7 +589,7 @@ function handleGetTrustStatus(args = {}, context = {}) {
   };
 }
 
-function handleRecordProofManifest(args = {}) {
+function handleRecordProofManifest(args = {}, _context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
   const manifest = args.manifest;
   const errors = validateProofManifest(manifest);
@@ -629,7 +629,7 @@ function handleDeclareIntent(args = {}) {
   if (!trustDir) {
     throw new Error("Could not resolve active trust directory");
   }
-  const rawConv = args.conversationId === undefined || args.conversationId === null ? "" : String(args.conversationId).trim();
+  const rawConv = resolveToolConversationId(args) ?? "";
   if (rawConv && (/[\\/\0]/.test(rawConv) || rawConv.includes("..") || rawConv === ".")) {
     throw new Error("Invalid conversationId: path separators and traversal segments are forbidden");
   }
@@ -1079,7 +1079,7 @@ export function dispatchToolCall(name, args = {}, context = {}) {
       case "get_trust_status":
         return handleGetTrustStatus(args, context);
       case "record_proof_manifest":
-        return handleRecordProofManifest({ ...args, dataDir: context.dataDir });
+        return handleRecordProofManifest(args, context);
       case "record_review_report":
         return handleRecordReviewReport(args);
       case "declare_intent":

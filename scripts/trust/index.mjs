@@ -100,6 +100,7 @@ import {
   classifyDominantCategory,
   classifyFileCategory,
   computeNoisyOrScore,
+  detectSessionTestRegression,
 } from "./internal/risk.mjs";
 import {
   MITIGATION_TABLE,
@@ -107,7 +108,6 @@ import {
   resolveResidual,
 } from "./internal/mitigation.mjs";
 import {
-  detectSessionTestRegression,
   evaluateIntentScope,
   readIntentCard,
   recordIntentCard,

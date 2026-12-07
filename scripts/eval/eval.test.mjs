@@ -93,6 +93,7 @@ test("runIncidentReplay passes offline seed incidents and gradeReplayOutput catc
     },
     {
       schemaVersion: 1,
+      headSha: "1111111111111111111111111111111111111111",
       verdict: "PASS",
       summary: "Missed it",
       findings: [],
@@ -113,6 +114,7 @@ test("runIncidentReplay passes offline seed incidents and gradeReplayOutput catc
     },
     {
       schemaVersion: 1,
+      headSha: "1111111111111111111111111111111111111111",
       verdict: "FAIL",
       summary: "False alarm",
       findings: [

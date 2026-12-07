@@ -17,10 +17,7 @@ function makeFileLink(actions, pathText, line, uri, suffix = "") {
   return btn;
 }
 
-const uiState = {
-  activeAxis: "all",
-  blockingOnly: false,
-};
+const dossierRootState = new WeakMap();
 
 export function render(root, data, actions = {}, { snapshotBadge = null } = {}) {
   const targetRoot = root || document.getElementById("app");
@@ -33,6 +30,15 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   if (!vm) {
     renderErrorCard("AStack PR Dossier", "Dossier view model unavailable. Re-run /pre-pr.", targetRoot);
     return;
+  }
+
+  let uiState = dossierRootState.get(targetRoot);
+  if (!uiState) {
+    uiState = {
+      activeAxis: "all",
+      blockingOnly: false,
+    };
+    dossierRootState.set(targetRoot, uiState);
   }
 
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });

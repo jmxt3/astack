@@ -240,6 +240,7 @@ test("compilePrDossier classifies Risk Tiers, opt-in Tier 0 auto-merge, assertio
 test("validateFindingsDocument enforces schemaVersion, severity enum, and non-empty claims", () => {
   const errs = validateFindingsDocument({
     schemaVersion: 1,
+    headSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     verdict: "FAIL",
     summary: "Found bug",
     findings: [
@@ -258,6 +259,31 @@ test("validateFindingsDocument enforces schemaVersion, severity enum, and non-em
     reviewMdCompliance: { checked: true, violations: [] },
   });
   assert.deepEqual(errs, []);
+
+  const missingHeadErrs = validateFindingsDocument(
+    {
+      schemaVersion: 1,
+      headSha: "   ",
+      verdict: "PASS",
+      summary: "No bugs",
+      findings: [],
+      dropped: [],
+      reviewMdCompliance: { checked: true, violations: [] },
+    },
+    { requireHeadSha: true },
+  );
+  assert.equal(missingHeadErrs.some((e) => e.includes("headSha")), true);
+
+  const nonStringHeadErrs = validateFindingsDocument({
+    schemaVersion: 1,
+    headSha: 123,
+    verdict: "PASS",
+    summary: "No bugs",
+    findings: [],
+    dropped: [],
+    reviewMdCompliance: { checked: true, violations: [] },
+  });
+  assert.equal(nonStringHeadErrs.some((e) => e.includes("headSha")), true);
 
   const badErrs = validateFindingsDocument({ schemaVersion: 2, verdict: "BOGUS", findings: "no" });
     assert.equal(badErrs.length >= 3, true);
@@ -1684,12 +1710,15 @@ test("pr-dossier --format html escapes XSS payloads safely and --export-proof st
   }
 });
 
-test("sanitizePortableData strips embedded Windows backslash paths and clears prReviewUri and canOpenPrReview", () => {
+test("sanitizePortableData strips embedded Windows paths and clears prReviewUri and canOpenPrReview", () => {
   const sanitized = sanitizePortableData(
     {
       passedChecks: [
         {
           summary: 'node skills/pre-pr/scripts/pr-dossier.mjs --artifact-dir "C:\\Users\\alice\\.gemini\\antigravity\\brain\\run1"',
+        },
+        {
+          summary: "Check C:/Users/alice/repo/src/a.js and D:/secrets/key.pem against https://example.com/docs/path",
         },
       ],
       viewModel: {
@@ -1702,6 +1731,10 @@ test("sanitizePortableData strips embedded Windows backslash paths and clears pr
     "C:\\Users\\alice\\repo",
   );
   assert.doesNotMatch(sanitized.passedChecks[0].summary, /C:\\Users\\alice/i);
+  assert.doesNotMatch(sanitized.passedChecks[1].summary, /C:\/Users\/alice/i);
+  assert.doesNotMatch(sanitized.passedChecks[1].summary, /D:\/secrets/i);
+  assert.match(sanitized.passedChecks[1].summary, /src\/a\.js/);
+  assert.match(sanitized.passedChecks[1].summary, /https:\/\/example\.com\/docs\/path/);
   assert.equal(sanitized.viewModel.actions.prReviewUri, undefined);
   assert.equal(sanitized.viewModel.actions.canOpenPrReview, false);
 });

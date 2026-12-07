@@ -3,10 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { isHeadless, sanitizeConversationId } from "./envelope.mjs";
 import {
-  detectSessionTestRegression,
   evaluateIntentScope,
   readIntentCard,
 } from "./intent.mjs";
+import { detectSessionTestRegression } from "./risk.mjs";
 import {
   classifyCommandCategory,
   computeFreshness,
