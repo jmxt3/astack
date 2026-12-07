@@ -68,7 +68,7 @@ export function render(root, data = {}, actions = {}) {
       document.removeEventListener("visibilitychange", rootState.visibilityHandler);
       rootState.visibilityHandler = null;
     }
-    if (typeof actions?.callTool === "function" && actions?.mode !== "static") {
+    if (typeof actions?.callTool === "function" && actions?.mode !== "static" && actions?.mode !== "sidecar") {
       rootState.visibilityHandler = () => {
         if (document.visibilityState === "visible") {
           const activeEl = document.activeElement;
@@ -105,23 +105,25 @@ export function render(root, data = {}, actions = {}) {
 
   const draw = () => {
     const shell = domEl("div", "shell");
-    const hdr = domEl("div", "hdr");
-    hdr.appendChild(domEl("h2", "title", "AStack Workbench"));
-    const badges = domEl("div", "badges");
-    if (data?.stage) {
-      badges.appendChild(domEl("span", "pill ok", String(data.stage)));
+    if (actions?.embedHeader !== false) {
+      const hdr = domEl("div", "hdr");
+      hdr.appendChild(domEl("h2", "title", "AStack Workbench"));
+      const badges = domEl("div", "badges");
+      if (data?.stage) {
+        badges.appendChild(domEl("span", "pill ok", String(data.stage)));
+      }
+      if (typeof data?.latencyMs === "number") {
+        badges.appendChild(domEl("span", "pill", `${data.latencyMs.toFixed(1)} ms (${data.cacheHit ? "warm" : "cold"})`));
+      }
+      if (typeof actions?.callTool === "function") {
+        const refBtn = domEl("button", "btn btn-sm", "Refresh");
+        refBtn.type = "button";
+        refBtn.addEventListener("click", refreshNow);
+        badges.appendChild(refBtn);
+      }
+      hdr.appendChild(badges);
+      shell.appendChild(hdr);
     }
-    if (typeof data?.latencyMs === "number") {
-      badges.appendChild(domEl("span", "pill", `${data.latencyMs.toFixed(1)} ms (${data.cacheHit ? "warm" : "cold"})`));
-    }
-    if (typeof actions?.callTool === "function") {
-      const refBtn = domEl("button", "btn btn-sm", "Refresh");
-      refBtn.type = "button";
-      refBtn.addEventListener("click", refreshNow);
-      badges.appendChild(refBtn);
-    }
-    hdr.appendChild(badges);
-    shell.appendChild(hdr);
 
     const tabsBar = domEl("div", "tabs");
     for (const tab of TABS) {

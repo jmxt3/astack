@@ -163,7 +163,7 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 | **Earned trust** | Per-repository, per-category autonomy levels (`L0` to `L3`) computed from a hash-chained outcome ledger and capped by human-set ceilings |
 | **Agents** | [`astack-engineer`](./agents/astack-engineer.md) as a primary agent, plus [`astack-agent`](./agents/astack-agent.md), [`pr-verifier`](./agents/pr-verifier.md), [`design-critic`](./agents/design-critic.md), [`security-auditor`](./agents/security-auditor.md), and [`comment-sicko`](./agents/comment-sicko.md) |
 | **MCP server** | `astack_trust` ([`mcp_config.json`](./mcp_config.json)), a zero-dependency local stdio server |
-| **MCP Apps** | `9` unified views rendered from one shared bundle: inline PR Dossier, Architecture Audit with SVG topology, Doctor, Trust, and Intent cards, side-panel Workbench, full-page read-only Control Tower, split-pane TLA+ viewer, and `.astack-proof` snapshot viewer, plus standalone HTML and `.astack-proof` exports |
+| **MCP Apps** | `9` unified views rendered from one shared bundle: inline PR Dossier, Architecture Audit with SVG topology, Doctor, Trust, Intent, and Workbench cards (with Workbench also embedded inside the main AStack panel), full-page read-only Control Tower, split-pane TLA+ viewer, and `.astack-proof` snapshot viewer, plus standalone HTML and `.astack-proof` exports |
 | **Timeline** | Optional [AStack Timeline](./sidecars/astack_timeline/sidecar.json) side panel showing workflow stages and click-to-copy commands |
 
 ### MCP tools
@@ -178,7 +178,7 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 | `record_proof_manifest` | Validate and save a proof manifest bound to `HEAD` |
 | `record_review_report` | Validate and save verifier, critique, or security reports |
 | `open_astack_control_tower` | Open the read-only multi-repo Earned Trust Control Tower dashboard |
-| `open_astack_workbench` | Open or update the side-panel Workbench (`Rail`, `PR Findings`, `Topology`, `Doctor & Trust`) |
+| `open_astack_workbench` | Open or update the AStack Workbench (`Rail`, `Commands`, `PR Findings`, `Topology`, `Doctor & Trust`) |
 | `open_tla_viewer` | Open a `.tla` formal specification in the split-pane outline and editor viewer |
 | `open_proof_viewer` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot |
 

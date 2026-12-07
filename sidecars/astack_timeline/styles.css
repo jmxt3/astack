@@ -5005,6 +5005,12 @@ h4.md-heading { font-size: 13px; }
 .panel-view.is-paused .beast-sweep-rotor,
 .panel-view.is-paused .beast-ember,
 .panel-view.is-paused .beast-glow-frame.is-complete.is-fading,
+.workbench-shadow-host {
+  display: block;
+  width: 100%;
+  min-height: 0;
+}
+
 .panel-view.is-paused .beast-seg.is-run,
 .panel-view.is-paused .beast-lick,
 .panel-view.is-paused .beast-spin,

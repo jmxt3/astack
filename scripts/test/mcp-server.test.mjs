@@ -13,7 +13,7 @@ import {
   resolveWorkspaceScope,
   verifyProofBundleDigest,
 } from "../trust/index.mjs";
-import { dispatchToolCall } from "../mcp/tools.mjs";
+import { TOOL_DEFINITIONS, dispatchToolCall } from "../mcp/tools.mjs";
 import { verifySnapshotIntegrity } from "../mcp/src/views/proof-viewer.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -984,4 +984,11 @@ test("MCP server enforces inputSchema additionalProperties, ignores args.dataDir
     fs.rmSync(artDirA, { recursive: true, force: true });
     fs.rmSync(artDirB, { recursive: true, force: true });
   }
+});
+
+test("open_astack_workbench omits aux_pane entrypoint so Overview -> Plugins shows only AStack", () => {
+  const wbTool = TOOL_DEFINITIONS.find((t) => t.name === "open_astack_workbench");
+  assert.ok(wbTool, "open_astack_workbench must remain registered in TOOL_DEFINITIONS");
+  assert.equal(wbTool._meta?.ui?.resourceUri, "ui://astack/workbench.html");
+  assert.equal(wbTool._meta?.["com.google.antigravity/ui"], undefined);
 });

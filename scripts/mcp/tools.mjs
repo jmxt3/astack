@@ -360,7 +360,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "open_astack_workbench",
     title: "AStack Workbench",
-    description: "Open or update the AStack side-panel Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust).",
+    description: "Open or update the AStack Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust).",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -380,14 +380,6 @@ export const TOOL_DEFINITIONS = [
       ui: {
         resourceUri: "ui://astack/workbench.html",
         visibility: ["model", "app"],
-      },
-      "com.google.antigravity/ui": {
-        entrypoints: [
-          {
-            type: "aux_pane",
-            title: "AStack Workbench",
-          },
-        ],
       },
     },
   },

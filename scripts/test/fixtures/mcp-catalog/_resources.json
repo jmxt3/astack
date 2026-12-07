@@ -89,8 +89,8 @@
   },
   {
     "uri": "ui://astack/workbench.html",
-    "name": "AStack Side-Panel Workbench",
-    "description": "Live aux_pane workbench combining the 6-stage pipeline rail, PR findings, boundaries topology, and doctor status.",
+    "name": "AStack Workbench",
+    "description": "Interactive Workbench combining the 6-stage pipeline rail, commands, PR findings, boundaries topology, and doctor status.",
     "mimeType": "text/html;profile=mcp-app",
     "_meta": {
       "ui": {

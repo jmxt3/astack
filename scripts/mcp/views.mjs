@@ -90,8 +90,8 @@ export const VIEWS = [
   {
     id: "workbench",
     title: "AStack Workbench",
-    resourceName: "AStack Side-Panel Workbench",
-    description: "Live aux_pane workbench combining the 6-stage pipeline rail, PR findings, boundaries topology, and doctor status.",
+    resourceName: "AStack Workbench",
+    description: "Interactive Workbench combining the 6-stage pipeline rail, commands, PR findings, boundaries topology, and doctor status.",
     resourceUri: "ui://astack/workbench.html",
     entry: "views/workbench.js",
     fileName: "workbench.html",

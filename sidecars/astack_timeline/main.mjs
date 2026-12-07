@@ -21,6 +21,7 @@ import {
   resolveWorkspaceScope,
   runArchitectureAudit,
 } from "../../scripts/trust/index.mjs";
+import { dispatchToolCall } from "../../scripts/mcp/tools.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STRICT_ID_RE = /^[0-9a-f-]{8,}$/i;
@@ -47,6 +48,7 @@ const STATIC_ASSETS = new Map([
   ["/favicon.ico", { file: "../../assets/logo.png", type: "image/png", binary: true }],
   ["/styles.css", { file: "styles.css", type: "text/css; charset=utf-8" }],
   ["/living-rail.js", { file: "living-rail.js", type: "application/javascript; charset=utf-8" }],
+  ["/workbench-embed.js", { file: "../../scripts/mcp/ui/workbench-embed.js", type: "application/javascript; charset=utf-8" }],
   ["/app.js", { file: "app.js", type: "application/javascript; charset=utf-8" }],
 ]);
 
@@ -879,6 +881,61 @@ function createArchAuditResponder({
   };
 }
 
+function createWorkbenchResponder({
+  brainDir,
+  defaultConversationId = "",
+  allowFixtureIds = false,
+  workspaceResolver,
+  dataDir = null,
+}) {
+  return async ({ conversationId = "", workspaceUri = "", stage = "", tab = "" } = {}) => {
+    const rawConv = String(conversationId || defaultConversationId || "").trim();
+    if (rawConv && !isValidConversationId(rawConv, allowFixtureIds)) {
+      return { status: 400, body: { error: "Invalid conversationId" } };
+    }
+    const workspaceDir = await workspaceResolver(rawConv, workspaceUri);
+    if (!workspaceDir) {
+      return {
+        status: 200,
+        body: { ok: false, reason: "no_workspace", message: "Open a workspace to open AStack Workbench." },
+      };
+    }
+    const convDir = rawConv ? path.join(brainDir, rawConv) : null;
+    const artifactDir = convDir && fs.existsSync(convDir) ? convDir : null;
+    const cleanStage = typeof stage === "string" && stage.trim() ? stage.trim() : "";
+    const cleanTab = typeof tab === "string" && tab.trim() ? tab.trim() : "";
+    try {
+      const res = dispatchToolCall(
+        "get_workbench_state",
+        {
+          cwd: workspaceDir,
+          ...(artifactDir ? { artifactDir } : {}),
+          ...(rawConv ? { conversationId: rawConv } : {}),
+          ...(cleanStage ? { stage: cleanStage } : {}),
+          ...(cleanTab ? { tab: cleanTab } : {}),
+        },
+        { dataDir, uiSupported: true },
+      );
+      if (res?.isError) {
+        const msg = res.content?.[0]?.text || "Could not load AStack Workbench.";
+        return { status: 200, body: { ok: false, reason: "error", workspaceDir, message: msg } };
+      }
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          ...(res?.structuredContent ?? {}),
+        },
+      };
+    } catch (err) {
+      return {
+        status: 200,
+        body: { ok: false, reason: "error", workspaceDir, message: err.message },
+      };
+    }
+  };
+}
+
 function isTokenAuthorized(req, url, expectedToken) {
   if (!expectedToken) return true;
   const headerToken = req.headers["x-sidecar-token"];
@@ -997,6 +1054,13 @@ function createSidecarResponders(options = {}, defaultConvOverride = "") {
     allowFixtureIds,
     workspaceResolver,
   });
+  const respondWorkbench = createWorkbenchResponder({
+    brainDir,
+    defaultConversationId,
+    allowFixtureIds,
+    workspaceResolver,
+    dataDir,
+  });
   return {
     allowFixtureIds,
     defaultConversationId,
@@ -1006,6 +1070,7 @@ function createSidecarResponders(options = {}, defaultConvOverride = "") {
     respondArtifact,
     respondDossier,
     respondArchAudit,
+    respondWorkbench,
   };
 }
 
@@ -1021,6 +1086,7 @@ export async function createTimelineServer(options = {}) {
     respondArtifact,
     respondDossier,
     respondArchAudit,
+    respondWorkbench,
   } = createSidecarResponders(options, defaultConvId);
 
   const requestedPort = Number.isFinite(options.port) ? options.port : 0;
@@ -1156,6 +1222,21 @@ export async function createTimelineServer(options = {}) {
       return;
     }
 
+    if (reqUrl.pathname === "/api/workbench") {
+      if (!isTokenAuthorized(req, reqUrl, token)) {
+        writeJsonResponse(res, 401, { error: "Unauthorized" }, isHead);
+        return;
+      }
+      const { status, body } = await respondWorkbench({
+        conversationId: reqUrl.searchParams.get("conversationId") ?? "",
+        workspaceUri: reqUrl.searchParams.get("workspaceUri") ?? "",
+        stage: reqUrl.searchParams.get("stage") ?? "",
+        tab: reqUrl.searchParams.get("tab") ?? "",
+      });
+      writeJsonResponse(res, status, body, isHead);
+      return;
+    }
+
     writeJsonResponse(res, 404, { error: "Not found" }, isHead);
   });
 
@@ -1190,6 +1271,7 @@ export async function startTimelineSidecar(options = {}) {
         respondArtifact,
         respondDossier,
         respondArchAudit,
+        respondWorkbench,
       } = createSidecarResponders(options, defaultConvOverride);
 
       const rootAsset = STATIC_ASSETS.get("/");
@@ -1251,6 +1333,19 @@ export async function startTimelineSidecar(options = {}) {
         const res = await respondArchAudit({
           conversationId: data?.conversationId ?? "",
           workspaceUri: data?.workspaceUri ?? "",
+        });
+        return new Response(JSON.stringify(res.body), {
+          status: res.status,
+          contentType: "application/json; charset=utf-8",
+        });
+      }, "POST");
+
+      app.api("/api/workbench", async (data) => {
+        const res = await respondWorkbench({
+          conversationId: data?.conversationId ?? "",
+          workspaceUri: data?.workspaceUri ?? "",
+          stage: data?.stage ?? "",
+          tab: data?.tab ?? "",
         });
         return new Response(JSON.stringify(res.body), {
           status: res.status,
