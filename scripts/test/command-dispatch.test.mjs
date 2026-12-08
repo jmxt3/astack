@@ -53,6 +53,11 @@ test("buildCommandLauncherPayload classifies every invocable catalog entry and e
   assert.equal(payload.schemaVersion, 1);
   assert.equal(payload.activeStageId, "build");
   assert.equal(payload.stages.length, 6);
+  assert.deepEqual(DEFAULT_H2_POLICY, {
+    autoSkills: "send",
+    manualOnlySkills: "copy_only",
+    nativeHarness: "send",
+  });
   assert.deepEqual(payload.h2Policy, DEFAULT_H2_POLICY);
 
   const stageCommands = new Set();
@@ -101,59 +106,129 @@ test("placeholder tokens strictly force compose dispatch mode even on presets", 
   assert.ok(placeholderItems.length >= 6, "Expected multiple placeholder presets in catalog");
   for (const item of placeholderItems) {
     assert.equal(item.hasPlaceholder, true, `Expected hasPlaceholder=true for ${item.id}`);
-    assert.equal(item.dispatchMode, "compose", `Expected compose dispatchMode for ${item.id}`);
+    assert.equal(
+      item.dispatchMode,
+      item.manualOnly ? "copy_only" : "compose",
+      `Expected ${item.manualOnly ? "copy_only" : "compose"} dispatchMode for ${item.id}`,
+    );
   }
 
   const prePr = payload.stages.flatMap((s) => s.primary).find((i) => i.command === "/pre-pr");
-  assert.equal(prePr?.dispatchMode, "instant");
+  assert.equal(prePr?.manualOnly, true);
+  assert.equal(prePr?.dispatchMode, "copy_only");
   assert.equal(prePr?.hasPlaceholder, false);
 
   const deslop = payload.stages.flatMap((s) => s.autoSubCommands).find((i) => i.command === "/deslop");
+  assert.equal(deslop?.manualOnly, false);
   assert.equal(deslop?.dispatchMode, "instant");
 
+  const compact = allItems.find((i) => i.command === "/compact");
+  assert.equal(compact?.kind, "native");
+  assert.equal(compact?.dispatchMode, "instant");
+
   const astackMode = payload.stages.flatMap((s) => s.primary).find((i) => i.command === "/astack-mode");
-  assert.equal(astackMode?.dispatchMode, "compose");
+  assert.equal(astackMode?.dispatchMode, "copy_only");
   assert.equal(astackMode?.manualOnly, true);
 
-  const fakePreset = classifyCommandDispatch(
-    {
-      id: "test-placeholder",
-      command: "/astack-mode",
-      kind: "skill",
-      invocable: true,
-      defaultPrompt: "/astack-mode Implement <task> cleanly",
-      isPreset: true,
-    },
-    {
-      manualOnlySet: new Set(["astack-mode"]),
-      nativeModes: new Map(),
-      h2Policy: DEFAULT_H2_POLICY,
-    },
+  const sendAllPayload = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "send" },
+  });
+  for (const item of collectAllPayloadItems(sendAllPayload).filter((i) => /<[^>\s][^>]*>/.test(i.defaultPrompt))) {
+    assert.equal(item.hasPlaceholder, true);
+    assert.equal(item.dispatchMode, "compose", `Expected compose when manualOnlySkills=send for ${item.id}`);
+  }
+  assert.equal(
+    sendAllPayload.stages.flatMap((s) => s.primary).find((i) => i.command === "/pre-pr")?.dispatchMode,
+    "instant",
   );
-  assert.equal(fakePreset.hasPlaceholder, true);
-  assert.equal(fakePreset.dispatchMode, "compose");
+  assert.equal(
+    sendAllPayload.stages.flatMap((s) => s.primary).find((i) => i.command === "/astack-mode")?.dispatchMode,
+    "compose",
+  );
+
+  const fakePresetInput = {
+    id: "test-placeholder",
+    command: "/astack-mode",
+    kind: "skill",
+    invocable: true,
+    defaultPrompt: "/astack-mode Implement <task> cleanly",
+    isPreset: true,
+  };
+  const fakePresetDefault = classifyCommandDispatch(fakePresetInput, {
+    manualOnlySet: new Set(["astack-mode"]),
+    nativeExamples: new Map(),
+    h2Policy: DEFAULT_H2_POLICY,
+  });
+  assert.equal(fakePresetDefault.hasPlaceholder, true);
+  assert.equal(fakePresetDefault.dispatchMode, "copy_only");
+
+  const fakePresetSend = classifyCommandDispatch(fakePresetInput, {
+    manualOnlySet: new Set(["astack-mode"]),
+    nativeExamples: new Map(),
+    h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "send" },
+  });
+  assert.equal(fakePresetSend.hasPlaceholder, true);
+  assert.equal(fakePresetSend.dispatchMode, "compose");
 });
 
 test("h2Policy overrides downgrade targeted command classes to copy_only cleanly", () => {
   const baseline = buildCommandLauncherPayload();
-  const manualOnlyDowngraded = buildCommandLauncherPayload({
-    h2Policy: { autoSkills: "send", manualOnlySkills: "copy_only", nativeHarness: "send" },
+  const baselineItems = collectAllPayloadItems(baseline);
+  for (const item of baselineItems) {
+    if (item.manualOnly) {
+      assert.equal(item.dispatchMode, "copy_only", `Expected default manualOnly item ${item.command} to be copy_only`);
+    } else {
+      assert.notEqual(item.dispatchMode, "copy_only", `Expected default active item ${item.command} not to be copy_only`);
+    }
+  }
+
+  const delBoost = baseline.delegateMenu.find((i) => i.id === "del-boost");
+  assert.equal(delBoost?.manualOnly, true);
+  assert.equal(delBoost?.dispatchMode, "copy_only");
+
+  const delSwarm = baseline.delegateMenu.find((i) => i.id === "del-swarm");
+  assert.equal(delSwarm?.manualOnly, false);
+  assert.equal(delSwarm?.dispatchMode, "compose");
+
+  const planExamples = baseline.stages.find((s) => s.id === "plan")?.examples ?? [];
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-plan-first")?.manualOnly, true);
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-plan-first")?.dispatchMode, "copy_only");
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-clarify-idea")?.manualOnly, true);
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-clarify-idea")?.dispatchMode, "copy_only");
+
+  const directManual = classifyCommandDispatch({
+    id: "direct-manual",
+    command: "/audit-architecture",
+    kind: "skill",
+    invocable: true,
   });
+  assert.equal(directManual?.manualOnly, true);
+  assert.equal(directManual?.dispatchMode, "copy_only");
 
-  const baseItems = collectAllPayloadItems(baseline);
-  const manualItems = collectAllPayloadItems(manualOnlyDowngraded);
+  const invalidPolicyPayload = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "typo", nativeHarness: "send" },
+  });
+  assert.equal(invalidPolicyPayload.h2Policy.manualOnlySkills, "copy_only");
+  assert.equal(
+    collectAllPayloadItems(invalidPolicyPayload).find((i) => i.command === "/audit-architecture")?.dispatchMode,
+    "copy_only",
+  );
 
-  for (let i = 0; i < baseItems.length; i += 1) {
-    const item = manualItems[i];
-    if (item.kind !== "native" && item.manualOnly) {
-      assert.equal(item.dispatchMode, "copy_only", `Expected manualOnly item ${item.command} to be copy_only`);
-    } else if (item.kind !== "native" && !item.manualOnly) {
-      assert.equal(item.dispatchMode, baseItems[i].dispatchMode, `Auto skill ${item.command} changed unexpectedly`);
+  const manualOnlySent = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "send" },
+  });
+  const sentItems = collectAllPayloadItems(manualOnlySent);
+  for (let i = 0; i < baselineItems.length; i += 1) {
+    const item = sentItems[i];
+    if (item.manualOnly) {
+      assert.notEqual(item.dispatchMode, "copy_only", `Expected manualOnly item ${item.command} to restore send mode`);
+    } else {
+      assert.equal(item.dispatchMode, baselineItems[i].dispatchMode, `Non-manual item ${item.command} changed unexpectedly`);
     }
   }
 
   const nativeDowngraded = buildCommandLauncherPayload({
-    h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "copy_only" },
+    h2Policy: { autoSkills: "send", manualOnlySkills: "copy_only", nativeHarness: "copy_only" },
   });
   for (const item of collectAllPayloadItems(nativeDowngraded)) {
     if (item.kind === "native") {

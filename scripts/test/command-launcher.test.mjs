@@ -285,13 +285,13 @@ test("New chat toggle sends _meta target=new and Attach context calls updateMode
 
     renderCommands(dom.root, payload, actions, { compact: false });
     const input = dom.root.querySelector(".cmd-input");
-    input.value = "/audit-architecture check boundaries";
+    input.value = "/security-audit check boundaries";
     input.dispatchEvent({ type: "input" });
 
     const attachBtn = dom.root.querySelector(".cmd-attach-btn");
     attachBtn.click();
     await new Promise((r) => setTimeout(r, 0));
-    assert.deepEqual(ctxUpdates, ["/audit-architecture check boundaries"]);
+    assert.deepEqual(ctxUpdates, ["/security-audit check boundaries"]);
     assert.match(statuses.at(-1) || "", /Attached command context/);
 
     const checkbox = dom.root.querySelectorAll("input").find((i) => i.type === "checkbox");
@@ -470,6 +470,76 @@ test("onRequestRedraw re-renders live workbench container across concurrent redr
     assert.equal(mountedInput.isConnected, true);
     assert.equal(mountedInput.focused, true);
     assert.equal(mountedInput.value.slice(mountedInput.selectionStart, mountedInput.selectionEnd), "<task>");
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("default Gate H2-B policy renders manualOnlySkills as Copy for / and copies without sending", async () => {
+  const dom = installFakeDom();
+  try {
+    const payload = buildCommandLauncherPayload({ stage: "4. Clean & Harden" });
+    let sendCalls = 0;
+    const statuses = [];
+    renderCommands(
+      dom.root,
+      payload,
+      {
+        hostCaps: { message: {} },
+        setStatus: (m) => statuses.push(m),
+        sendMessage: async () => {
+          sendCalls += 1;
+          return { isError: false };
+        },
+      },
+      { compact: false },
+    );
+
+    const pills = dom.root.querySelectorAll(".cmd-pill");
+    const archPill = pills.find((b) => b.dataset.command === "/audit-architecture");
+    assert.ok(archPill, "Expected /audit-architecture pill");
+    assert.equal(archPill.dataset.dispatchMode, "copy_only");
+    assert.match(archPill.textContent, /Copy for \//);
+
+    const deslopPill = pills.find((b) => b.dataset.command === "/deslop");
+    assert.equal(deslopPill?.dataset.dispatchMode, "instant");
+
+    const compactPill = pills.find((b) => b.dataset.command === "/compact");
+    assert.equal(compactPill?.dataset.dispatchMode, "instant");
+
+    archPill.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0);
+    assert.deepEqual(dom.copied, ["/audit-architecture"]);
+    assert.match(statuses.at(-1) || "", /Copied \/audit-architecture/);
+
+    const boostBtn = dom.root.querySelectorAll("button").find((b) => b.dataset.presetId === "del-boost");
+    const boostEditBtn = boostBtn?.parentNode?.querySelectorAll("button").find((b) => b.textContent === "Edit");
+    assert.ok(boostEditBtn, "Expected Edit button on del-boost copy_only preset");
+    boostEditBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    assert.equal(dom.root.querySelector(".cmd-send-btn"), null);
+    const copyPrimaryBtn = dom.root.querySelector(".cmd-copy-primary-btn");
+    assert.ok(copyPrimaryBtn, "Expected primary Copy for / button in copy-only composer");
+    assert.equal(copyPrimaryBtn.textContent, "Copy for /");
+
+    const boostInput = dom.root.querySelector(".cmd-input");
+    boostInput.value = "/boost /astack-mode fix parser bug";
+    boostInput.dispatchEvent({ type: "input" });
+    boostInput.dispatchEvent({ type: "keydown", key: "Enter", shiftKey: false });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0);
+    assert.equal(dom.copied.at(-1), "/boost /astack-mode fix parser bug");
+
+    dom.root.querySelector(".cmd-clear-btn").click();
+    const typedInput = dom.root.querySelector(".cmd-input");
+    typedInput.value = "/audit-architecture check boundaries";
+    typedInput.dispatchEvent({ type: "input" });
+    dom.root.querySelector(".cmd-send-btn").click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0);
+    assert.equal(dom.copied.at(-1), "/audit-architecture check boundaries");
   } finally {
     dom.cleanup();
   }
