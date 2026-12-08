@@ -18,7 +18,7 @@ export const COMMAND_CATALOG_PATHS = Object.freeze([
 
 export const DEFAULT_H2_POLICY = Object.freeze({
   autoSkills: "send",
-  manualOnlySkills: "send",
+  manualOnlySkills: "copy_only",
   nativeHarness: "send",
 });
 
@@ -144,10 +144,10 @@ export function classifyCommandDispatch(entry, context) {
   const hasPlaceholder = PLACEHOLDER_RE.test(defaultPrompt);
   const policyRule =
     entry.kind === "native"
-      ? context?.h2Policy?.nativeHarness || "send"
+      ? context?.h2Policy?.nativeHarness || DEFAULT_H2_POLICY.nativeHarness
       : manualOnly
-        ? context?.h2Policy?.manualOnlySkills || "send"
-        : context?.h2Policy?.autoSkills || "send";
+        ? context?.h2Policy?.manualOnlySkills || DEFAULT_H2_POLICY.manualOnlySkills
+        : context?.h2Policy?.autoSkills || DEFAULT_H2_POLICY.autoSkills;
 
   let dispatchMode;
   if (policyRule === "copy_only") {

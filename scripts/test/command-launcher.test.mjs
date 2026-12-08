@@ -474,3 +474,45 @@ test("onRequestRedraw re-renders live workbench container across concurrent redr
     dom.cleanup();
   }
 });
+
+test("default Gate H2-B policy renders manualOnlySkills as Copy for / and copies without sending", async () => {
+  const dom = installFakeDom();
+  try {
+    const payload = buildCommandLauncherPayload({ stage: "4. Clean & Harden" });
+    let sendCalls = 0;
+    const statuses = [];
+    renderCommands(
+      dom.root,
+      payload,
+      {
+        hostCaps: { message: {} },
+        setStatus: (m) => statuses.push(m),
+        sendMessage: async () => {
+          sendCalls += 1;
+          return { isError: false };
+        },
+      },
+      { compact: false },
+    );
+
+    const pills = dom.root.querySelectorAll(".cmd-pill");
+    const archPill = pills.find((b) => b.dataset.command === "/audit-architecture");
+    assert.ok(archPill, "Expected /audit-architecture pill");
+    assert.equal(archPill.dataset.dispatchMode, "copy_only");
+    assert.match(archPill.textContent, /Copy for \//);
+
+    const deslopPill = pills.find((b) => b.dataset.command === "/deslop");
+    assert.equal(deslopPill?.dataset.dispatchMode, "instant");
+
+    const compactPill = pills.find((b) => b.dataset.command === "/compact");
+    assert.equal(compactPill?.dataset.dispatchMode, "instant");
+
+    archPill.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0);
+    assert.deepEqual(dom.copied, ["/audit-architecture"]);
+    assert.match(statuses.at(-1) || "", /Copied \/audit-architecture/);
+  } finally {
+    dom.cleanup();
+  }
+});
