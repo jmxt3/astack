@@ -9,6 +9,7 @@ function getState(key, activeStageId) {
     state = {
       draftText: "",
       activeCommand: null,
+      activeCopyOnly: false,
       newChat: false,
       sending: false,
       lastError: null,
@@ -47,12 +48,31 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
   const canSend = Boolean(actions?.hostCaps?.message && typeof actions?.sendMessage === "function");
   const canAttachContext = Boolean(actions?.hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function");
 
+  const copyOnlyCommands = new Set();
+  for (const st of stages) {
+    for (const item of [...(st.primary ?? []), ...(st.autoSubCommands ?? []), ...(st.moreCommands ?? [])]) {
+      if (item?.dispatchMode === "copy_only" && item?.command) {
+        copyOnlyCommands.add(String(item.command).trim().toLowerCase());
+      }
+    }
+  }
+
+  const draftContainsCopyOnlyCommand = (text) => {
+    const re = /(?:^|\s)(\/[a-z][a-z0-9-]*)/gi;
+    let match;
+    while ((match = re.exec(String(text || ""))) !== null) {
+      if (copyOnlyCommands.has(match[1].toLowerCase())) return true;
+    }
+    return false;
+  };
+
   const effectiveMode = (item) => {
     if (!canSend || item?.dispatchMode === "copy_only") return "copy_only";
     return item?.dispatchMode === "instant" ? "instant" : "compose";
   };
 
   let sendBtnRef = null;
+  let copyPrimaryBtnRef = null;
   let attachBtnRef = null;
   let copyBtnRef = null;
   let clearBtnRef = null;
@@ -62,6 +82,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
   const syncControlDisabledStates = () => {
     const hasDraft = Boolean(state.draftText.trim());
     if (sendBtnRef) sendBtnRef.disabled = state.sending || !hasDraft || !canSend;
+    if (copyPrimaryBtnRef) copyPrimaryBtnRef.disabled = state.sending || !hasDraft;
     if (attachBtnRef) attachBtnRef.disabled = state.sending || !hasDraft || !canAttachContext;
     if (copyBtnRef) copyBtnRef.disabled = !hasDraft;
     if (clearBtnRef) clearBtnRef.disabled = state.sending || (!hasDraft && !state.lastError);
@@ -86,6 +107,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       state.sending = false;
       state.draftText = "";
       state.activeCommand = null;
+      state.activeCopyOnly = false;
       state.lastError = null;
       if (compact) state.composerOpen = false;
       (state.redraw || draw)();
@@ -109,6 +131,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     const fallbackPrompt = item?.command ? `${item.command} ` : "";
     state.draftText = item?.defaultPrompt || fallbackPrompt;
     state.activeCommand = item?.command || null;
+    state.activeCopyOnly = effectiveMode(item) === "copy_only";
     state.composerOpen = true;
     state.lastError = null;
     state.focusComposer = true;
@@ -190,7 +213,12 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
       const editBtn = domEl("button", "btn btn-sm", "Edit");
       editBtn.type = "button";
       editBtn.disabled = state.sending;
-      editBtn.setAttribute("aria-label", `Edit ${item.label || item.command} before sending`);
+      editBtn.setAttribute(
+        "aria-label",
+        mode === "copy_only"
+          ? `Edit ${item.label || item.command} before copying`
+          : `Edit ${item.label || item.command} before sending`,
+      );
       editBtn.addEventListener("click", (e) => handleItemActivate(item, e, true));
       btns.appendChild(editBtn);
     }
@@ -204,6 +232,17 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
   };
 
   const buildComposer = () => {
+    const composerCopyOnly = !canSend || state.activeCopyOnly;
+    const shouldCopyInsteadOfSend = () =>
+      !canSend || state.activeCopyOnly || draftContainsCopyOnlyCommand(state.draftText);
+    const copyDraftForSlash = () => {
+      const trimmed = state.draftText.trim();
+      if (!trimmed) return;
+      copyText(trimmed, state.activeCommand || trimmed.split(/\s+/)[0] || "command", (msg) =>
+        setStatus(canSend ? `${msg} (use Antigravity native / menu)` : msg),
+      );
+    };
+
     const box = domEl("div", "cmd-composer");
     if (state.activeCommand || state.lastError) {
       const metaRow = domEl("div", "cmd-composer-meta");
@@ -221,10 +260,10 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     input.type = "text";
     input.value = state.draftText;
     input.disabled = state.sending;
-    input.placeholder = canSend
-      ? "Type a /command or click a pill below..."
-      : "Draft a /command to copy to clipboard...";
-    input.setAttribute("aria-label", "Command prompt to send to chat");
+    input.placeholder = composerCopyOnly
+      ? "Edit manual /command to copy to clipboard..."
+      : "Type a /command or click a pill below...";
+    input.setAttribute("aria-label", composerCopyOnly ? "Command prompt to copy for native slash menu" : "Command prompt to send to chat");
     input.addEventListener("input", (e) => {
       state.draftText = e.target.value;
       syncControlDisabledStates();
@@ -232,15 +271,16 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        if (canSend) {
+        if (shouldCopyInsteadOfSend()) {
+          copyDraftForSlash();
+        } else {
           void dispatchPrompt(state.draftText, state.activeCommand || state.draftText.split(/\s+/)[0], state.newChat);
-        } else if (state.draftText.trim()) {
-          copyText(state.draftText, state.activeCommand || "command", setStatus);
         }
       } else if (e.key === "Escape") {
         e.preventDefault();
         state.draftText = "";
         state.activeCommand = null;
+        state.activeCopyOnly = false;
         state.lastError = null;
         if (compact) state.composerOpen = false;
         (state.redraw || draw)();
@@ -249,22 +289,32 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     inputRef = input;
     inputRow.appendChild(input);
 
-    if (canSend) {
+    if (composerCopyOnly) {
+      const copyPrimaryBtn = domEl("button", "btn primary cmd-copy-primary-btn", canSend ? "Copy for /" : "Copy");
+      copyPrimaryBtn.type = "button";
+      copyPrimaryBtn.addEventListener("click", copyDraftForSlash);
+      copyPrimaryBtnRef = copyPrimaryBtn;
+      sendBtnRef = null;
+      inputRow.appendChild(copyPrimaryBtn);
+    } else {
       const sendBtn = domEl("button", "btn primary cmd-send-btn", state.sending ? "Sending..." : "Send");
       sendBtn.type = "button";
       sendBtn.addEventListener("click", () => {
+        if (shouldCopyInsteadOfSend()) {
+          copyDraftForSlash();
+          return;
+        }
         void dispatchPrompt(state.draftText, state.activeCommand || state.draftText.split(/\s+/)[0], state.newChat);
       });
       sendBtnRef = sendBtn;
+      copyPrimaryBtnRef = null;
       inputRow.appendChild(sendBtn);
-    } else {
-      sendBtnRef = null;
     }
 
     box.appendChild(inputRow);
 
     const ctrlRow = domEl("div", "cmd-controls");
-    if (canSend) {
+    if (!composerCopyOnly) {
       const newChatLabel = domEl("label", "cmd-checkbox");
       const newChatCb = document.createElement("input");
       newChatCb.type = "checkbox";
@@ -321,6 +371,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
     clearBtn.addEventListener("click", () => {
       state.draftText = "";
       state.activeCommand = null;
+      state.activeCopyOnly = false;
       state.lastError = null;
       if (compact) state.composerOpen = false;
       (state.redraw || draw)();

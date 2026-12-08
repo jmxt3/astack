@@ -175,12 +175,44 @@ test("h2Policy overrides downgrade targeted command classes to copy_only cleanly
   const baseline = buildCommandLauncherPayload();
   const baselineItems = collectAllPayloadItems(baseline);
   for (const item of baselineItems) {
-    if (item.kind !== "native" && item.manualOnly) {
+    if (item.manualOnly) {
       assert.equal(item.dispatchMode, "copy_only", `Expected default manualOnly item ${item.command} to be copy_only`);
     } else {
       assert.notEqual(item.dispatchMode, "copy_only", `Expected default active item ${item.command} not to be copy_only`);
     }
   }
+
+  const delBoost = baseline.delegateMenu.find((i) => i.id === "del-boost");
+  assert.equal(delBoost?.manualOnly, true);
+  assert.equal(delBoost?.dispatchMode, "copy_only");
+
+  const delSwarm = baseline.delegateMenu.find((i) => i.id === "del-swarm");
+  assert.equal(delSwarm?.manualOnly, false);
+  assert.equal(delSwarm?.dispatchMode, "compose");
+
+  const planExamples = baseline.stages.find((s) => s.id === "plan")?.examples ?? [];
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-plan-first")?.manualOnly, true);
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-plan-first")?.dispatchMode, "copy_only");
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-clarify-idea")?.manualOnly, true);
+  assert.equal(planExamples.find((i) => i.id === "ex-plan-clarify-idea")?.dispatchMode, "copy_only");
+
+  const directManual = classifyCommandDispatch({
+    id: "direct-manual",
+    command: "/audit-architecture",
+    kind: "skill",
+    invocable: true,
+  });
+  assert.equal(directManual?.manualOnly, true);
+  assert.equal(directManual?.dispatchMode, "copy_only");
+
+  const invalidPolicyPayload = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "typo", nativeHarness: "send" },
+  });
+  assert.equal(invalidPolicyPayload.h2Policy.manualOnlySkills, "copy_only");
+  assert.equal(
+    collectAllPayloadItems(invalidPolicyPayload).find((i) => i.command === "/audit-architecture")?.dispatchMode,
+    "copy_only",
+  );
 
   const manualOnlySent = buildCommandLauncherPayload({
     h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "send" },
@@ -188,7 +220,7 @@ test("h2Policy overrides downgrade targeted command classes to copy_only cleanly
   const sentItems = collectAllPayloadItems(manualOnlySent);
   for (let i = 0; i < baselineItems.length; i += 1) {
     const item = sentItems[i];
-    if (item.kind !== "native" && item.manualOnly) {
+    if (item.manualOnly) {
       assert.notEqual(item.dispatchMode, "copy_only", `Expected manualOnly item ${item.command} to restore send mode`);
     } else {
       assert.equal(item.dispatchMode, baselineItems[i].dispatchMode, `Non-manual item ${item.command} changed unexpectedly`);

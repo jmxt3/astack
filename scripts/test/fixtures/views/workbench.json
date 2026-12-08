@@ -2972,7 +2972,7 @@
     "schemaVersion": 1,
     "h2Policy": {
       "autoSkills": "send",
-      "manualOnlySkills": "send",
+      "manualOnlySkills": "copy_only",
       "nativeHarness": "send"
     },
     "activeStageId": "build",
@@ -2988,7 +2988,7 @@
             "description": "Scaffold verify-<app> skills and repo guardrails once per project.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/setup-astack",
             "hasPlaceholder": false
           },
@@ -2999,7 +2999,7 @@
             "description": "Generate .agents/skills/verify-<app>/ and a live feature map.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/create-verification-skill ",
             "hasPlaceholder": false
           },
@@ -3010,7 +3010,7 @@
             "description": "Scaffold TLA+ or TypeScript bounded invariant verification checks.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/create-formal-verification-skill ",
             "hasPlaceholder": false
           },
@@ -3021,7 +3021,7 @@
             "description": "Audit and repair drifted verify-<app> checks against live app behavior.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/maintain-verification-skill",
             "hasPlaceholder": false
           }
@@ -3034,7 +3034,7 @@
             "description": "Generate .agents/skills/verify-<app>/ and a live feature map.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/create-verification-skill ",
             "hasPlaceholder": false
           },
@@ -3045,7 +3045,7 @@
             "description": "Scaffold TLA+ or TypeScript bounded invariant verification checks.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/create-formal-verification-skill ",
             "hasPlaceholder": false
           }
@@ -3058,7 +3058,7 @@
             "description": "Re-sync TLA+ or bounded TypeScript specs after code changes.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/maintain-formal-verification-skill",
             "hasPlaceholder": false
           },
@@ -3069,7 +3069,7 @@
             "description": "Pick the right skill, playbook, or multi-agent tier without running edits.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-help",
             "hasPlaceholder": false
           },
@@ -3080,7 +3080,7 @@
             "description": "Configure earned autonomy and Beast Mode settings inside human-set Ceilings.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/beast-mode ",
             "hasPlaceholder": false
           }
@@ -3093,7 +3093,7 @@
             "description": "Checks verification skills, formal checks, and opt-in hooks once per repository.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/setup-astack",
             "hasPlaceholder": false
           },
@@ -3104,7 +3104,7 @@
             "description": "Scaffolds a project-local verification skill and feature map for live checks.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/create-verification-skill Inspect this app's primary user flow and generate .agents/skills/verify-app/ with an end-to-end check.",
             "hasPlaceholder": false
           },
@@ -3115,7 +3115,7 @@
             "description": "Generates a TLA+ or TypeScript invariant verifier for concurrency or state machines.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/create-formal-verification-skill Model the job lease and retry state so a job never runs twice at once.",
             "hasPlaceholder": false
           }
@@ -3132,7 +3132,7 @@
             "description": "Reproduce and isolate root cause read-only, then pause at diagnosis.md before planning.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/investigate ",
             "hasPlaceholder": false
           },
@@ -3198,7 +3198,7 @@
             "description": "Restate the ticket or goal read-only to catch misreads before coding.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/in-your-own-words ",
             "hasPlaceholder": false
           },
@@ -3209,7 +3209,7 @@
             "description": "Rewrite an underspecified prompt deeper without executing edits.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/sharpen ",
             "hasPlaceholder": false
           },
@@ -3220,7 +3220,7 @@
             "description": "Reconstruct recent work from Antigravity transcripts and PR history.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/recall",
             "hasPlaceholder": false
           }
@@ -3257,7 +3257,7 @@
             "description": "Slice a spec into <=5-file vertical tasks with a Mermaid dependency DAG and checkpoints.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/slice-plan ",
             "hasPlaceholder": false
           },
@@ -3268,7 +3268,7 @@
             "description": "Triage GitHub issues and PRs with canonical states, .out-of-scope/ checks, and handoff contracts.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/triage ",
             "hasPlaceholder": false
           },
@@ -3279,7 +3279,7 @@
             "description": "Explain a subsystem or PR step by step with diagrams and rationale.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/teach ",
             "hasPlaceholder": false
           },
@@ -3301,7 +3301,7 @@
             "description": "Design an auditable hypothesis loop for huge unmapped migrations.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/figure-it-out ",
             "hasPlaceholder": false
           }
@@ -3314,7 +3314,7 @@
             "description": "Isolates root cause read-only and pauses at diagnosis.md before any plan or edits.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/investigate Reproduce why the build failed, rule out competing hypotheses read-only, and write diagnosis.md before planning any fix.",
             "hasPlaceholder": false
           },
@@ -3324,8 +3324,8 @@
             "label": "Plan first",
             "description": "Inspects read-only and pauses at implementation_plan.md until you click Proceed.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "instant",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/plan /astack-mode Add per-IP login rate limiting on login requests and stop with implementation_plan.md for approval.",
             "hasPlaceholder": false
           },
@@ -3335,8 +3335,8 @@
             "label": "Clarify idea",
             "description": "Asks one clarifying question at a time, then drafts the implementation plan.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "instant",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/plan /grill-me /astack-mode Let workspace admins export audit logs from the settings page.",
             "hasPlaceholder": false
           },
@@ -3369,7 +3369,7 @@
             "description": "Catches misreads on messy threads before any workspace file changes.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/in-your-own-words Read the linked spec and restate the date boundary rules and failure exit codes without editing files.",
             "hasPlaceholder": false
           }
@@ -3386,7 +3386,7 @@
             "description": "Run the full playbook to implement, clean the diff, and prove it works live.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode ",
             "hasPlaceholder": false
           },
@@ -3544,7 +3544,7 @@
             "description": "Race competing candidates in isolated branches and graft the cleanest wins.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/arena ",
             "hasPlaceholder": false
           },
@@ -3566,7 +3566,7 @@
             "description": "Audit desktop and mobile layout, keyboard nav, ARIA, and UI states live.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/design-audit",
             "hasPlaceholder": false
           },
@@ -3577,7 +3577,7 @@
             "description": "Vet performance speedups and regressions across seven empirical checks.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/benchmark-checklist",
             "hasPlaceholder": false
           },
@@ -3599,7 +3599,7 @@
             "description": "Summarize recent changes and pending human decisions in plain prose.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/ketchup ",
             "hasPlaceholder": false
           },
@@ -3610,7 +3610,7 @@
             "description": "Catch up on recent changes as a short subtitled slide video plus open decisions.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/ketchup-video ",
             "hasPlaceholder": false
           },
@@ -3621,7 +3621,7 @@
             "description": "Restate the last agent message in plain human language with no jargon.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/bro ",
             "hasPlaceholder": false
           }
@@ -3634,7 +3634,7 @@
             "description": "Runs the matching playbook, cleans the diff, and proves behavior on the live surface.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode Implement --dry-run on prune-sessions, run /deslop and /no-comments, and prove row counts stay unchanged via /control-cli.",
             "hasPlaceholder": false
           },
@@ -3655,8 +3655,8 @@
             "label": "Broad split",
             "description": "AStack runs it for broad Build & Prove work and stacked PRs.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "compose",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/swarm /astack-mode <task>. One worker per file or package in isolated workspaces, plus a @verifier that runs tests before sign-off.",
             "hasPlaceholder": true
           },
@@ -3666,8 +3666,8 @@
             "label": "Hard bug",
             "description": "AStack suggests it from the bug-fix, perf-issue, and hillclimb playbooks. You start it.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "compose",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/boost /astack-mode <hard bug>. Reproduce it, isolate the root cause, fix it, and prove it with repeated clean runs.",
             "hasPlaceholder": true
           },
@@ -3677,8 +3677,8 @@
             "label": "Until done",
             "description": "AStack drafts the predicate. Hand it an approved plan and start the run.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "compose",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/goal /astack-mode <task>. Done when <checkable predicate>.",
             "hasPlaceholder": true
           },
@@ -3688,8 +3688,8 @@
             "label": "Multi-day",
             "description": "Starts with a scoping interview, then runs across milestones. Pairs with orchestrate.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "compose",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/teamwork /astack-mode <repo-scale migration> with a scoping interview and milestone audit gates.",
             "hasPlaceholder": true
           }
@@ -3706,7 +3706,7 @@
             "description": "Compile pr-review.md and run an isolated verifier pass before opening a PR.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/pre-pr",
             "hasPlaceholder": false
           },
@@ -3750,7 +3750,7 @@
             "description": "Scan module boundaries, banned patterns, and shallow modules.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/audit-architecture",
             "hasPlaceholder": false
           }
@@ -3786,7 +3786,7 @@
             "description": "Explain a subsystem or PR step by step with diagrams and rationale.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/teach ",
             "hasPlaceholder": false
           },
@@ -3821,7 +3821,7 @@
             "description": "Compiles the proof dossier and runs a fresh-context verifier before opening a PR.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/pre-pr Compile pr-review.md with blast-radius tier and receipts, then run isolated pr-verifier against REVIEW.md.",
             "hasPlaceholder": false
           },
@@ -3871,7 +3871,7 @@
             "description": "Prepare clean commits, compile the PR proof block, and open the PR.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode open the pr",
             "hasPlaceholder": false
           },
@@ -3882,7 +3882,7 @@
             "description": "Watch CI, triage review threads skeptically, and drive the PR to merge-ready.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode babysit",
             "hasPlaceholder": false
           },
@@ -3904,7 +3904,7 @@
             "description": "Verify each PR via an independent verifier and merge bottom-up.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode land the stack",
             "hasPlaceholder": false
           },
@@ -3974,7 +3974,7 @@
             "description": "Write release notes, run post-deploy smoke checks, and close incidents.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode release-and-postmortem",
             "hasPlaceholder": false
           },
@@ -3985,7 +3985,7 @@
             "description": "Mine session transcripts to propose targeted skill improvements.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/reflect",
             "hasPlaceholder": false
           },
@@ -3996,7 +3996,7 @@
             "description": "Distill recurring session habits into a personal workflow skill.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/automate-me ",
             "hasPlaceholder": false
           },
@@ -4007,7 +4007,7 @@
             "description": "Build a local or Tailscale button UI that wakes an automation webhook safely.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "compose",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/make-bot-ui ",
             "hasPlaceholder": false
           },
@@ -4018,7 +4018,7 @@
             "description": "Audit stale git worktrees and clones safely before removing them.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode prune worktrees",
             "hasPlaceholder": false
           }
@@ -4031,7 +4031,7 @@
             "description": "Cleans the branch, attaches verified receipts, and opens the PR.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode Run /deslop and /no-comments over this diff, rebase clean commits, and open the PR with proof.",
             "hasPlaceholder": false
           },
@@ -4041,8 +4041,8 @@
             "label": "Watch CI & threads",
             "description": "/astack-mode babysit re-arms this timer during Ship until the PR is merge-ready.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "compose",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/schedule every 10 minutes check watch-pr.mjs --pr <n> --status-only and wake me when CI finishes or new review comments arrive.",
             "hasPlaceholder": true
           },
@@ -4053,7 +4053,7 @@
             "description": "Requires an independent @verifier check per PR and lands contiguous green runs.",
             "kind": "playbook",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-mode land the stack. Verify each PR via an independent verifier and merge bottom-up.",
             "hasPlaceholder": false
           },
@@ -4063,8 +4063,8 @@
             "label": "Recurring check",
             "description": "App only. AStack creates it dormant; you turn it on in the Automations tab.",
             "kind": "native",
-            "manualOnly": false,
-            "dispatchMode": "instant",
+            "manualOnly": true,
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/automation every weekday at 9am run /maintain-verification-skill on this repository and post a summary of clean, changed, or blocked features.",
             "hasPlaceholder": false
           },
@@ -4103,7 +4103,7 @@
             "description": "Pick the right skill, playbook, or multi-agent tier without running edits.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-help",
             "hasPlaceholder": false
           },
@@ -4196,7 +4196,7 @@
             "description": "Inspects workspace readiness and outputs one copy-ready prompt with zero edits.",
             "kind": "skill",
             "manualOnly": true,
-            "dispatchMode": "instant",
+            "dispatchMode": "copy_only",
             "defaultPrompt": "/astack-help Which AStack skill or native command fits this task? Recommend one copy-ready prompt without editing files.",
             "hasPlaceholder": false
           },
@@ -4243,8 +4243,8 @@
         "label": "/boost",
         "description": "Stuck on a hard bug or a race",
         "kind": "native",
-        "manualOnly": false,
-        "dispatchMode": "compose",
+        "manualOnly": true,
+        "dispatchMode": "copy_only",
         "defaultPrompt": "/boost /astack-mode <hard bug>. Reproduce it, isolate the root cause, fix it, and prove it with repeated clean runs.",
         "hasPlaceholder": true
       },
@@ -4337,7 +4337,7 @@
           "description": "Map a large or unfamiliar diff",
           "kind": "skill",
           "manualOnly": true,
-          "dispatchMode": "instant",
+          "dispatchMode": "copy_only",
           "defaultPrompt": "/teach me what PR #123 changes and whether it preserves prior invariants.",
           "hasPlaceholder": false
         },

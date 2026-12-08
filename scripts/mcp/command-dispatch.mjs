@@ -22,6 +22,44 @@ export const DEFAULT_H2_POLICY = Object.freeze({
   nativeHarness: "send",
 });
 
+const ALLOWED_H2_MODES = new Set(["send", "copy_only"]);
+let cachedDefaultManualOnlySet = null;
+
+function normalizeH2Policy(h2Policy) {
+  return {
+    autoSkills: ALLOWED_H2_MODES.has(h2Policy?.autoSkills) ? h2Policy.autoSkills : DEFAULT_H2_POLICY.autoSkills,
+    manualOnlySkills: ALLOWED_H2_MODES.has(h2Policy?.manualOnlySkills)
+      ? h2Policy.manualOnlySkills
+      : DEFAULT_H2_POLICY.manualOnlySkills,
+    nativeHarness: ALLOWED_H2_MODES.has(h2Policy?.nativeHarness)
+      ? h2Policy.nativeHarness
+      : DEFAULT_H2_POLICY.nativeHarness,
+  };
+}
+
+function getDefaultManualOnlySet() {
+  if (cachedDefaultManualOnlySet) return cachedDefaultManualOnlySet;
+  const set = new Set();
+  if (fs.existsSync(DEFAULT_SCRIPT_CATALOG_PATH)) {
+    const raw = JSON.parse(fs.readFileSync(DEFAULT_SCRIPT_CATALOG_PATH, "utf8"));
+    for (const name of raw?.manualOnlySkills ?? []) {
+      set.add(String(name));
+    }
+  }
+  cachedDefaultManualOnlySet = set;
+  return set;
+}
+
+function extractSlashCommandRoots(text) {
+  const roots = [];
+  const re = /(?:^|\s)\/([a-z][a-z0-9-]*)/gi;
+  let match;
+  while ((match = re.exec(String(text || ""))) !== null) {
+    roots.push(match[1].toLowerCase());
+  }
+  return roots;
+}
+
 const PLACEHOLDER_RE = /<[^>\s][^>]*>/;
 const INVOCABLE_KINDS = new Set(["skill", "native", "playbook"]);
 const STAGE_IDS = ["setup", "plan", "build", "review", "ship", "anytime"];
@@ -85,11 +123,16 @@ export function mapWorkbenchStageToCatalogId(stage) {
 }
 
 function loadPolicyContext({ scriptCatalogPath, nativeCommandsPath, h2Policy }) {
-  const manualOnlySet = new Set();
-  if (fs.existsSync(scriptCatalogPath)) {
-    const raw = JSON.parse(fs.readFileSync(scriptCatalogPath, "utf8"));
-    for (const name of raw?.manualOnlySkills ?? []) {
-      manualOnlySet.add(String(name));
+  let manualOnlySet;
+  if (scriptCatalogPath === DEFAULT_SCRIPT_CATALOG_PATH) {
+    manualOnlySet = getDefaultManualOnlySet();
+  } else {
+    manualOnlySet = new Set();
+    if (fs.existsSync(scriptCatalogPath)) {
+      const raw = JSON.parse(fs.readFileSync(scriptCatalogPath, "utf8"));
+      for (const name of raw?.manualOnlySkills ?? []) {
+        manualOnlySet.add(String(name));
+      }
     }
   }
   const nativeExamples = new Map();
@@ -104,11 +147,7 @@ function loadPolicyContext({ scriptCatalogPath, nativeCommandsPath, h2Policy }) 
   return {
     manualOnlySet,
     nativeExamples,
-    h2Policy: {
-      autoSkills: h2Policy?.autoSkills || DEFAULT_H2_POLICY.autoSkills,
-      manualOnlySkills: h2Policy?.manualOnlySkills || DEFAULT_H2_POLICY.manualOnlySkills,
-      nativeHarness: h2Policy?.nativeHarness || DEFAULT_H2_POLICY.nativeHarness,
-    },
+    h2Policy: normalizeH2Policy(h2Policy),
   };
 }
 
@@ -126,9 +165,6 @@ export function classifyCommandDispatch(entry, context) {
   const command = String(entry.command || "").trim();
   if (!command) return null;
 
-  const rootSkill = command.startsWith("/") ? command.slice(1).split(/\s+/)[0] : command;
-  const manualOnly = (entry.kind === "skill" || entry.kind === "playbook") && Boolean(context?.manualOnlySet?.has(rootSkill));
-
   let defaultPrompt = typeof entry.defaultPrompt === "string" ? entry.defaultPrompt : "";
   if (!defaultPrompt) {
     const nativeExample = entry.kind === "native" ? context?.nativeExamples?.get(command) : null;
@@ -141,13 +177,26 @@ export function classifyCommandDispatch(entry, context) {
     }
   }
 
+  const manualOnlySet =
+    context?.manualOnlySet instanceof Set ? context.manualOnlySet : getDefaultManualOnlySet();
+  const rootFromToken = (tok) => {
+    const trimmed = String(tok || "").trim();
+    return (trimmed.startsWith("/") ? trimmed.slice(1).split(/\s+/)[0] : trimmed).toLowerCase();
+  };
+  const referencedRoots = new Set([
+    rootFromToken(command),
+    ...(Array.isArray(entry.commands) ? entry.commands.map(rootFromToken) : []),
+    ...extractSlashCommandRoots(defaultPrompt),
+  ]);
+  const manualOnly = [...referencedRoots].some((root) => root && manualOnlySet.has(root));
+
   const hasPlaceholder = PLACEHOLDER_RE.test(defaultPrompt);
-  const policyRule =
-    entry.kind === "native"
-      ? context?.h2Policy?.nativeHarness || DEFAULT_H2_POLICY.nativeHarness
-      : manualOnly
-        ? context?.h2Policy?.manualOnlySkills || DEFAULT_H2_POLICY.manualOnlySkills
-        : context?.h2Policy?.autoSkills || DEFAULT_H2_POLICY.autoSkills;
+  const normalizedPolicy = normalizeH2Policy(context?.h2Policy);
+  const policyRule = manualOnly
+    ? normalizedPolicy.manualOnlySkills
+    : entry.kind === "native"
+      ? normalizedPolicy.nativeHarness
+      : normalizedPolicy.autoSkills;
 
   let dispatchMode;
   if (policyRule === "copy_only") {
@@ -189,6 +238,7 @@ function classifyPreset(preset, catalog, policyCtx, prefix) {
     {
       id: `${prefix}-${preset.id || slugId("p", preset.label || cmdHint)}`,
       command: cmdHint,
+      commands: Array.isArray(preset.commands) ? preset.commands : undefined,
       label: preset.label || preset.title || cmdHint,
       description: preset.how || preset.summary || preset.condition || docEntry.description || "",
       kind: docEntry.kind,
