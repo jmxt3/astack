@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   DEFAULT_RISK_POLICY,
+  appendSettingsAuditEntry,
   applyTrustSettingsAction,
   evaluateCategoryState,
   evaluateDecisionTable,
@@ -21,6 +22,7 @@ import {
   mapLegacyPolicyFlags,
   readConversationMode,
   readOutcomeLedger,
+  readSettingsAudit,
   readTrustSettings,
   recordIntentCard,
   recordOutcomeWithTrustSync,
@@ -34,6 +36,8 @@ import {
   resolveTrustDir,
   resolveTrustStoreDir,
   resolveWorkspaceScope,
+  rotateBrokenSettingsAudit,
+  verifySettingsAuditChain,
   writeEvidenceSnapshotAtomic,
 } from "../trust/index.mjs";
 import { runWorkspaceDoctor } from "../../skills/setup-astack/scripts/setup-banner.mjs";
@@ -1957,6 +1961,193 @@ test("per-conversation Auto mode and shared-trustDir receipt filtering isolate h
       { dataDir, headless: false },
     );
     assert.deepEqual(handoffAfterProveFail, { decision: "allow" });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("settings-audit writer pins hash format, logs all action sources, records aborted writes, and recovers broken chains", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-audit-repo-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-audit-data-"));
+  const tsAt = (sec) => new Date(1760000000000 + sec * 1000).toISOString();
+  try {
+    const repoId = "a1b2c3d4e5f60708";
+    const headSha = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2";
+
+    const first = appendSettingsAuditEntry({
+      repoId,
+      action: "set_ceiling",
+      source: "   ",
+      detail: { category: "tooling", from: 2, to: 3 },
+      dataDir,
+      now: tsAt(0),
+    });
+    assert.equal(first.entry.source, "cli");
+    assert.equal(typeof first.entry.hash, "string");
+    assert.equal(first.entry.hash.length, 64);
+
+    applyTrustSettingsAction({
+      repoId,
+      conversationId: "conv-audit",
+      policy: DEFAULT_RISK_POLICY,
+      action: { setCeiling: { category: "tooling", ceiling: 3 }, beastOn: true },
+      workspaceDir: dir,
+      meta: { baseRef: "main" },
+      source: "control_tower",
+      dataDir,
+      now: tsAt(1),
+    });
+
+    for (let i = 0; i < 6; i++) {
+      recordOutcomeWithTrustSync({
+        workspaceDir: dir,
+        scope: { kind: "enrolled_repo", repoId, repoRoot: dir, baseRef: "main" },
+        policy: DEFAULT_RISK_POLICY,
+        category: "docs",
+        outcome: "clean",
+        headSha: `${headSha.slice(0, 38)}${String(i).padStart(2, "0")}`,
+        predictedR: 0.05,
+        source: "manual",
+        dataDir,
+        now: tsAt(2 + i),
+      });
+    }
+    applyTrustSettingsAction({
+      repoId,
+      policy: DEFAULT_RISK_POLICY,
+      action: { promotionMode: "auto" },
+      source: "timeline",
+      dataDir,
+      now: tsAt(9),
+    });
+    applyTrustSettingsAction({
+      repoId,
+      policy: DEFAULT_RISK_POLICY,
+      action: { undoAutoPromo: true },
+      source: "control_tower",
+      dataDir,
+      now: tsAt(10),
+    });
+    applyTrustSettingsAction({
+      repoId,
+      policy: DEFAULT_RISK_POLICY,
+      action: { promoteCategory: "docs" },
+      source: "cli",
+      dataDir,
+      now: tsAt(11),
+    });
+
+    const scope = { kind: "enrolled_repo", repoId, repoRoot: dir, baseRef: "main" };
+    recordOutcomeWithTrustSync({
+      workspaceDir: dir,
+      scope,
+      policy: DEFAULT_RISK_POLICY,
+      category: "docs",
+      outcome: "reverted",
+      headSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      predictedR: 0.05,
+      source: "manual",
+      dataDir,
+      now: tsAt(12),
+    });
+
+    const auditRes = readSettingsAudit(repoId, { dataDir });
+    assert.equal(auditRes.present, true);
+    assert.equal(auditRes.chainValid, true);
+    assert.ok(auditRes.entries.some((e) => e.action === "set_ceiling" && e.source === "control_tower"));
+    assert.ok(auditRes.entries.some((e) => e.action === "repo_meta" && e.source === "control_tower"));
+    assert.ok(auditRes.entries.some((e) => e.action === "beast_mode" && e.source === "control_tower"));
+    assert.ok(auditRes.entries.some((e) => e.action === "promotion_mode" && e.source === "timeline"));
+    assert.ok(auditRes.entries.some((e) => e.action === "undo_auto_promo" && e.source === "control_tower"));
+    assert.ok(auditRes.entries.some((e) => e.action === "promote_category" && e.source === "cli"));
+    assert.ok(auditRes.entries.some((e) => e.action === "auto_demote" && e.source === "system"));
+
+    const rawAudit = fs.readFileSync(auditRes.auditPath, "utf8");
+    const parsedChain = verifySettingsAuditChain(rawAudit);
+    assert.equal(parsedChain.chainValid, true);
+
+    const storeDir = resolveTrustStoreDir(repoId, { dataDir });
+    const settingsPath = path.join(storeDir, "settings.json");
+    const realSettings = fs.readFileSync(settingsPath, "utf8");
+    fs.unlinkSync(settingsPath);
+    fs.mkdirSync(settingsPath);
+    assert.throws(
+      () =>
+        applyTrustSettingsAction({
+          repoId,
+          policy: DEFAULT_RISK_POLICY,
+          action: { setCeiling: { category: "docs", ceiling: 3 } },
+          source: "control_tower",
+          dataDir,
+          now: tsAt(13),
+        }),
+      /EISDIR|EPERM|illegal operation/i,
+    );
+    fs.rmSync(settingsPath, { recursive: true, force: true });
+    fs.writeFileSync(settingsPath, realSettings, "utf8");
+
+    const afterAbort = readSettingsAudit(repoId, { dataDir });
+    assert.equal(afterAbort.chainValid, true);
+    assert.equal(afterAbort.entries.at(-1).action, "aborted");
+
+    const preTamperTail = afterAbort.lastHash;
+    const tampered = `${rawAudit.replace("control_tower", "tampered_src")}`;
+    fs.writeFileSync(auditRes.auditPath, tampered, "utf8");
+    const corruptCheck = readSettingsAudit(repoId, { dataDir });
+    assert.equal(corruptCheck.chainValid, false);
+    assert.throws(
+      () =>
+        applyTrustSettingsAction({
+          repoId,
+          policy: DEFAULT_RISK_POLICY,
+          action: { promotionMode: "manual" },
+          dataDir,
+        }),
+      /broken audit chain/i,
+    );
+
+    const repaired = rotateBrokenSettingsAudit({
+      repoId,
+      reason: "test_repair",
+      dataDir,
+      now: tsAt(14),
+    });
+    assert.equal(repaired.repaired, true);
+    assert.equal(repaired.chainValid, true);
+    assert.ok(fs.existsSync(repaired.archivedPath));
+    assert.ok(preTamperTail);
+    assert.equal(repaired.entry.action, "audit_repaired");
+    assert.equal(repaired.entry.detail.priorTailHash, corruptCheck.lastHash);
+
+    const recoveredAudit = readSettingsAudit(repoId, { dataDir });
+    assert.equal(recoveredAudit.chainValid, true);
+    assert.equal(recoveredAudit.entries.length, 1);
+
+    applyTrustSettingsAction({
+      repoId,
+      policy: DEFAULT_RISK_POLICY,
+      action: { promotionMode: "manual" },
+      source: "cli",
+      dataDir,
+      now: tsAt(15),
+    });
+    assert.equal(readSettingsAudit(repoId, { dataDir }).chainValid, true);
+
+    const origLstat = fs.lstatSync;
+    fs.lstatSync = (target, ...rest) => {
+      if (String(target).endsWith("settings-audit.jsonl")) {
+        return { isSymbolicLink: () => true, isFile: () => false };
+      }
+      return origLstat(target, ...rest);
+    };
+    try {
+      const symlinkRead = readSettingsAudit(repoId, { dataDir });
+      assert.equal(symlinkRead.chainValid, false);
+      assert.match(symlinkRead.reason, /symlink/i);
+    } finally {
+      fs.lstatSync = origLstat;
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });

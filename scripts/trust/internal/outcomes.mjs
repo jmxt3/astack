@@ -1077,32 +1077,46 @@ export function readSettingsAudit(repoId, options = {}) {
     };
   }
   const auditPath = path.join(storeDir, "settings-audit.jsonl");
-  if (!fs.existsSync(auditPath)) {
+  let lst;
+  try {
+    lst = fs.lstatSync(auditPath);
+  } catch (err) {
+    if (err?.code === "ENOENT") {
+      return {
+        ok: true,
+        present: false,
+        chainValid: true,
+        brokenAtLine: null,
+        reason: null,
+        entries: [],
+        lastHash: GENESIS_HASH,
+        auditPath,
+      };
+    }
     return {
-      ok: true,
-      present: false,
-      chainValid: true,
-      brokenAtLine: null,
-      reason: null,
+      ok: false,
+      present: true,
+      chainValid: false,
+      brokenAtLine: 1,
+      reason: err?.message ?? "Failed to stat settings-audit.jsonl",
+      entries: [],
+      lastHash: GENESIS_HASH,
+      auditPath,
+    };
+  }
+  if (lst.isSymbolicLink() || !lst.isFile()) {
+    return {
+      ok: false,
+      present: true,
+      chainValid: false,
+      brokenAtLine: 1,
+      reason: "Refusing symlinked or non-file settings-audit.jsonl",
       entries: [],
       lastHash: GENESIS_HASH,
       auditPath,
     };
   }
   try {
-    const lst = fs.lstatSync(auditPath);
-    if (lst.isSymbolicLink() || !lst.isFile()) {
-      return {
-        ok: false,
-        present: true,
-        chainValid: false,
-        brokenAtLine: 1,
-        reason: "Refusing symlinked or non-file settings-audit.jsonl",
-        entries: [],
-        lastHash: GENESIS_HASH,
-        auditPath,
-      };
-    }
     const verified = verifySettingsAuditChain(fs.readFileSync(auditPath, "utf8"));
     return { ...verified, present: true, auditPath };
   } catch (err) {
@@ -1117,6 +1131,156 @@ export function readSettingsAudit(repoId, options = {}) {
       auditPath,
     };
   }
+}
+
+/**
+ * Appends a fixed-key, SHA-256 hash-chained entry to `${PLUGIN_DATA}/trust/<repoId>/settings-audit.jsonl`.
+ */
+export function appendSettingsAuditEntry({
+  repoId,
+  action,
+  source = "cli",
+  detail = {},
+  dataDir = null,
+  now = new Date().toISOString(),
+  alreadyLocked = false,
+} = {}) {
+  const storeDir = resolveTrustStoreDir(repoId, { dataDir });
+  if (!storeDir) {
+    throw new Error("Invalid repoId for settings audit entry");
+  }
+  const normalizedAction = typeof action === "string" ? action.trim() : "";
+  if (!normalizedAction) {
+    throw new Error("Non-empty action is required for settings audit entry");
+  }
+  const normalizedSource = typeof source === "string" && source.trim() ? source.trim().slice(0, 64) : "cli";
+  const normalizedDetail = detail && typeof detail === "object" && !Array.isArray(detail) ? detail : {};
+
+  const doAppend = () => {
+    fs.mkdirSync(storeDir, { recursive: true });
+    assertPathNotSymlink(storeDir, "trust store directory");
+    const auditPath = path.join(storeDir, "settings-audit.jsonl");
+    assertPathNotSymlink(auditPath, "settings audit file");
+
+    const current = readSettingsAudit(repoId, { dataDir });
+    if (!current.chainValid || !current.ok) {
+      throw new Error(
+        `Refusing settings mutation on broken audit chain (${current.reason || "invalid chain"}). Run \`node scripts/trust/cli.mjs repair-audit --repo ${repoId}\`.`,
+      );
+    }
+
+    const entryWithoutHash = {
+      ts: now,
+      repoId: String(repoId).toLowerCase(),
+      action: normalizedAction,
+      source: normalizedSource,
+      detail: normalizedDetail,
+      prevHash: current.lastHash || GENESIS_HASH,
+    };
+    const hash = sha256Hex(JSON.stringify(entryWithoutHash));
+    const entry = { ...entryWithoutHash, hash };
+    fs.appendFileSync(auditPath, `${JSON.stringify(entry)}\n`, "utf8");
+    return { entry, auditPath };
+  };
+
+  if (alreadyLocked === true) {
+    return doAppend();
+  }
+  return withTrustStoreLock(storeDir, "settings.lock", doAppend);
+}
+
+/**
+ * Rotates a corrupted `${PLUGIN_DATA}/trust/<repoId>/settings-audit.jsonl` to `settings-audit.broken-<ts>.jsonl`
+ * and anchors a fresh genesis chain recording the prior tail hash. Intended for explicit human recovery only.
+ */
+export function rotateBrokenSettingsAudit({
+  repoId,
+  reason = "manual_repair",
+  dataDir = null,
+  now = new Date().toISOString(),
+  force = false,
+} = {}) {
+  const storeDir = resolveTrustStoreDir(repoId, { dataDir });
+  if (!storeDir) {
+    throw new Error("Invalid repoId for settings audit repair");
+  }
+  return withTrustStoreLock(storeDir, "settings.lock", () => {
+    fs.mkdirSync(storeDir, { recursive: true });
+    assertPathNotSymlink(storeDir, "trust store directory");
+    const auditPath = path.join(storeDir, "settings-audit.jsonl");
+
+    let lst = null;
+    try {
+      lst = fs.lstatSync(auditPath);
+    } catch (err) {
+      if (err?.code !== "ENOENT") throw err;
+    }
+    if (!lst) {
+      return {
+        repaired: false,
+        chainValid: true,
+        reason: "No settings-audit.jsonl present to repair",
+        archivedPath: null,
+        archivedFile: null,
+        priorTailHash: GENESIS_HASH,
+        entry: null,
+        auditPath,
+      };
+    }
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      throw new Error("Refusing symlinked or non-file settings-audit.jsonl");
+    }
+
+    const rawText = fs.readFileSync(auditPath, "utf8");
+    const verified = verifySettingsAuditChain(rawText);
+    if (verified.chainValid && !force) {
+      return {
+        repaired: false,
+        chainValid: true,
+        reason: "settings-audit.jsonl hash chain is already valid",
+        archivedPath: null,
+        archivedFile: null,
+        priorTailHash: verified.lastHash || GENESIS_HASH,
+        entry: null,
+        auditPath,
+      };
+    }
+
+    const priorTailHash = verified.lastHash || GENESIS_HASH;
+    const brokenFileSha256 = sha256Hex(rawText);
+    const safeTs = String(now).replace(/[^0-9A-Za-z_-]/g, "-");
+    const archivedFile = `settings-audit.broken-${safeTs}.jsonl`;
+    const archivedPath = path.join(storeDir, archivedFile);
+    renameWithRetrySync(auditPath, archivedPath);
+
+    const { entry } = appendSettingsAuditEntry({
+      repoId,
+      action: "audit_repaired",
+      source: "cli",
+      detail: {
+        reason: String(reason || "manual_repair").slice(0, 200),
+        archivedFile,
+        brokenAtLine: verified.brokenAtLine ?? null,
+        priorTailHash,
+        brokenFileSha256,
+      },
+      dataDir,
+      now,
+      alreadyLocked: true,
+    });
+
+    return {
+      repaired: true,
+      chainValid: true,
+      reason: verified.reason || reason,
+      archivedPath,
+      archivedFile,
+      priorTailHash,
+      brokenFileSha256,
+      entry,
+      auditPath,
+    };
+  });
 }
 
 /**
