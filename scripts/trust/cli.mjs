@@ -11,6 +11,7 @@ import {
   readHeadShaFast,
   recordOutcomeWithTrustSync,
   resolveWorkspaceScope,
+  rotateBrokenSettingsAudit,
 } from "./index.mjs";
 
 const USAGE = `Usage: node scripts/trust/cli.mjs <command> [args] [options]
@@ -25,11 +26,15 @@ Commands:
   promote <category>                        Confirm an eligible Manual promotion
   undo                                      Undo the last Auto promotion and switch to Manual
   record-outcome <category> <outcome>       Append a git-anchored outcome (requires --sha or HEAD)
+  repair-audit                              Rotate a broken settings-audit.jsonl and start a fresh chain
 
 Options:
   --cwd <dir>          Target git repository (defaults to current working directory)
   --data-dir <dir>     Explicit plugin data directory override (defaults to \${PLUGIN_DATA})
   --base <ref>         Optional base ref override for enrollment policy lookup
+  --repo <repoId>      Explicit repoId override for human-only repair-audit
+  --reason <text>      Reason string recorded when rotating a broken audit chain
+  --force              Force rotation even when settings-audit.jsonl is already valid
   --conversation <id>  Conversation ID for per-chat Auto Mode (or ANTIGRAVITY_CONVERSATION_ID)
   --sha <40-hex>       Commit or merge SHA for record-outcome (defaults to current HEAD)
   --risk <0..1>        Predicted risk score R for record-outcome (default: 0)
@@ -77,6 +82,9 @@ export function runTrustCli(argv = []) {
       cwd: { type: "string" },
       "data-dir": { type: "string" },
       base: { type: "string" },
+      repo: { type: "string" },
+      reason: { type: "string" },
+      force: { type: "boolean", default: false },
       conversation: { type: "string" },
       sha: { type: "string" },
       risk: { type: "string" },
@@ -118,6 +126,40 @@ export function runTrustCli(argv = []) {
       payload,
       text: values.json ? JSON.stringify(payload, null, 2) : formatStatusReport(payload),
     };
+  }
+
+  if (cmd === "repair-audit") {
+    try {
+      const targetRepoId = values.repo ? String(values.repo).trim() : scope.repoId;
+      if (!targetRepoId) {
+        throw new Error("repair-audit requires an enrolled repository or --repo <repoId>");
+      }
+      const res = rotateBrokenSettingsAudit({
+        repoId: targetRepoId,
+        reason: values.reason || "manual_repair",
+        dataDir,
+        force: Boolean(values.force),
+      });
+      const payload = { ok: true, repoId: targetRepoId, ...res };
+      return {
+        ok: true,
+        exitCode: 0,
+        payload,
+        text: values.json
+          ? JSON.stringify(payload, null, 2)
+          : res.repaired
+            ? `Rotated broken settings-audit.jsonl to ${res.archivedFile} (priorTailHash=${res.priorTailHash}).`
+            : `${res.reason}`,
+      };
+    } catch (err) {
+      const payload = { ok: false, error: err.message, scope };
+      return {
+        ok: false,
+        exitCode: 1,
+        payload,
+        text: values.json ? JSON.stringify(payload, null, 2) : `Error: ${err.message}`,
+      };
+    }
   }
 
   if (scope.kind !== "enrolled_repo") {

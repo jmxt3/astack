@@ -1048,3 +1048,27 @@ test("declare_intent resolves ANTIGRAVITY_CONVERSATION_ID via resolveToolConvers
     fs.rmSync(artDir, { recursive: true, force: true });
   }
 });
+
+test("sidecar main.mjs and workbench-state.mjs remain decoupled from scripts/mcp/tools.mjs, and repair-audit CLI prints usage", () => {
+  const checkedFiles = [
+    path.join(rootDir, "sidecars", "astack_timeline", "main.mjs"),
+    path.join(rootDir, "scripts", "mcp", "workbench-state.mjs"),
+  ];
+  for (const filePath of checkedFiles) {
+    const src = fs.readFileSync(filePath, "utf8");
+    const importMatches = [...src.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
+    for (const spec of importMatches) {
+      assert.equal(
+        /(?:^|\/)tools\.mjs$/.test(spec),
+        false,
+        `${path.relative(rootDir, filePath)} must not import tools.mjs (found ${spec})`,
+      );
+    }
+  }
+
+  const cliHelp = execFileSync(process.execPath, [path.join(rootDir, "scripts", "trust", "cli.mjs"), "repair-audit", "--help"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  assert.match(cliHelp, /repair-audit/);
+});
