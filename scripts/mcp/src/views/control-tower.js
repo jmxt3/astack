@@ -2,6 +2,7 @@ import { domEl, renderStatus } from "../dom.js";
 import { dispatchSlashPrompt } from "./commands.js";
 
 const CAT_ORDER = ["docs", "tests", "ui", "skills", "tooling", "core", "governance"];
+const ctSelectedRepoMap = new WeakMap();
 const OUTCOME_VALUES = [
   "clean",
   "plan_accepted",
@@ -21,9 +22,14 @@ export function render(root, data = {}, actions = {}) {
   const canMutate = typeof actions?.callTool === "function";
   const trustGateEnabled = data?.trustGateEnabled === true;
   const repos = Array.isArray(data?.repos) ? data.repos : [];
+  const stateKey = actions?.stateKey || targetRoot;
+  const storedRepoId = ctSelectedRepoMap.get(stateKey);
   let selectedId = data?.selectedRepoId && repos.some((r) => r.repoId === data.selectedRepoId)
     ? data.selectedRepoId
-    : repos[0]?.repoId || null;
+    : storedRepoId && repos.some((r) => r.repoId === storedRepoId)
+      ? storedRepoId
+      : repos[0]?.repoId || null;
+  if (selectedId) ctSelectedRepoMap.set(stateKey, selectedId);
 
   const runMutation = async (toolName, toolArgs, pendingMsg, doneMsg) => {
     if (!canMutate) return;
@@ -46,6 +52,7 @@ export function render(root, data = {}, actions = {}) {
       }
       setStatus(doneMsg);
     } catch (err) {
+      draw();
       setStatus(`Update failed: ${err?.message || "unknown error"}`);
     }
   };
@@ -73,6 +80,9 @@ export function render(root, data = {}, actions = {}) {
           if (res?.structuredContent) {
             render(targetRoot, { ...res.structuredContent, selectedRepoId: selectedId }, actions);
             setStatus("Control Tower refreshed.");
+          } else {
+            refBtn.disabled = false;
+            setStatus("Control Tower refresh returned empty state.");
           }
         } catch (err) {
           refBtn.disabled = false;
@@ -147,6 +157,7 @@ export function render(root, data = {}, actions = {}) {
       select.value = selectedId || repos[0].repoId;
       select.addEventListener("change", () => {
         selectedId = select.value;
+        ctSelectedRepoMap.set(stateKey, selectedId);
         draw();
       });
       selWrap.appendChild(select);

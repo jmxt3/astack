@@ -1790,13 +1790,18 @@ test("renderGitHubPrProof auto-redacts Windows/POSIX home paths and validatePrBo
       checks: [
         {
           id: "chk-1",
-          name: "Local check",
+          name: "Local check [/Users/alice/ws]",
           surface: "cli",
           status: "PASS",
-          commandOrAction: "node C:/Users/alice/repo/run.mjs --cfg=/home/alice/cfg.json",
-          observed: "OK in C:\\Users\\alice\\repo",
+          commandOrAction: "node C:/Users/alice/repo/run.mjs --cfg=/home/alice/cfg.json log:/Users/bob/app.log",
+          observed: "OK in C:\\Users\\alice\\repo [/home/carol/out]",
         },
       ],
+    },
+    findingsDoc: {
+      verdict: "PASS",
+      summary: "Checked path:/Users/alice/repo",
+      findings: [],
     },
   });
 
@@ -1812,6 +1817,8 @@ test("renderGitHubPrProof auto-redacts Windows/POSIX home paths and validatePrBo
     rendered.replace("<home-path>", "C:/Users/alice/secret"),
     rendered.replace("<home-path>", "/Users/bob/secret"),
     rendered.replace("<home-path>", "/home/carol/secret"),
+    rendered.replace("<home-path>", "path:/Users/alice/secret"),
+    rendered.replace("<home-path>", "[/home/carol/secret]"),
   ]) {
     const check = validatePrBodyContract(leaky);
     assert.equal(check.ok, false, "Expected validatePrBodyContract to reject unredacted bare home path");

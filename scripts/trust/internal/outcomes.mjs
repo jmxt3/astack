@@ -620,10 +620,12 @@ export function readTrustSettings(repoId, options = {}) {
     return { present: false, parseError: null, settingsPath: null, settings: structuredClone(DEFAULT_TRUST_SETTINGS) };
   }
   const settingsPath = path.join(storeDir, "settings.json");
-  if (!fs.existsSync(settingsPath)) {
-    return { present: false, parseError: null, settingsPath, settings: structuredClone(DEFAULT_TRUST_SETTINGS) };
-  }
   try {
+    assertPathNotSymlink(storeDir, "trust store directory");
+    assertPathNotSymlink(settingsPath, "settings.json");
+    if (!fs.existsSync(settingsPath)) {
+      return { present: false, parseError: null, settingsPath, settings: structuredClone(DEFAULT_TRUST_SETTINGS) };
+    }
     const parsed = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
     return { present: true, parseError: null, settingsPath, settings: normalizeSettings(parsed) };
   } catch (err) {
@@ -645,6 +647,10 @@ export function writeTrustSettingsAtomic(repoId, patchOrSettings, options = {}) 
     throw new Error("Invalid repoId for trust settings write");
   }
   const doWrite = () => {
+    fs.mkdirSync(storeDir, { recursive: true });
+    assertPathNotSymlink(storeDir, "trust store directory");
+    const target = path.join(storeDir, "settings.json");
+    assertPathNotSymlink(target, "settings.json");
     const current = readTrustSettings(repoId, options).settings;
     const patch = patchOrSettings && typeof patchOrSettings === "object" ? patchOrSettings : {};
     const merged = normalizeSettings({
@@ -675,8 +681,6 @@ export function writeTrustSettingsAtomic(repoId, patchOrSettings, options = {}) 
       updatedAt: options.now ?? new Date().toISOString(),
     });
 
-    fs.mkdirSync(storeDir, { recursive: true });
-    const target = path.join(storeDir, "settings.json");
     const tmp = path.join(
       storeDir,
       `settings.json.tmp.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2, 8)}`,

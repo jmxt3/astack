@@ -238,10 +238,10 @@ function extractTitleFromMmd(mmdText) {
 
 function sanitizeReceiptSummary(text) {
   return String(text ?? "")
-    .replace(/file:\/\/\/?[A-Za-z]:[\\/]Users[\\/][^\s")|`']+/gi, "<home-path>")
-    .replace(/file:\/\/\/(?:Users|home)\/[^\s")|`']+/gi, "<home-path>")
-    .replace(/[A-Za-z]:[\\/]Users[\\/][^\s")|`']+/gi, "<home-path>")
-    .replace(/(^|[\s"'(=`])\/(?:Users|home)\/[^\s")|`']+/g, "$1<home-path>");
+    .replace(/file:\/\/\/?[A-Za-z]:[\\/]Users[\\/][^\s")|`'\],]+/gi, "<home-path>")
+    .replace(/file:\/\/\/(?:Users|home)\/[^\s")|`'\],]+/gi, "<home-path>")
+    .replace(/[A-Za-z]:[\\/]Users[\\/][^\s")|`'\],]+/gi, "<home-path>")
+    .replace(/(^|[\s"'(=`:[,])\/(?:Users|home)\/[^\s")|`'\],]+/g, "$1<home-path>");
 }
 
 function normalizeCheckKey(text) {
@@ -270,7 +270,7 @@ function collectUnifiedProofRows({ evidence, proofManifest }) {
       rows.push({
         id: chk.id,
         featureId: chk.featureId ?? null,
-        label: `${chk.name}${featureSuffix}`,
+        label: `${sanitizeReceiptSummary(chk.name)}${featureSuffix}`,
         surface: chk.surface,
         status: chk.status,
         commandOrAction: redactedCmd,
@@ -662,7 +662,7 @@ export function resolvePrStatechart({
       let hasPass = false;
       for (const item of grp.items) {
         const chkNodeId = toMermaidId(item.id, usedIds, "chk");
-        const safeLabel = sanitizeMermaidText(item.name, 52);
+        const safeLabel = sanitizeMermaidText(sanitizeReceiptSummary(item.name), 52);
         lines.push(`    ${chkNodeId}: ${safeLabel} [${item.status}]`);
         classLines.push(`  class ${chkNodeId} ${item.status.toLowerCase()}`);
         if (item.status === "FAIL") hasFail = true;
@@ -827,7 +827,7 @@ export function renderGitHubPrProof({
     const nits = findingsDoc.findings.filter((f) => f.severity === "nit");
     const preExisting = findingsDoc.findings.filter((f) => f.severity === "pre_existing");
     lines.push(
-      `**Verdict.** \`${findingsDoc.verdict}\` (${escapeMarkdownCell(findingsDoc.summary)}). Important ${important.length}, Nit ${nits.length}, Pre-existing ${preExisting.length}.`,
+      `**Verdict.** \`${findingsDoc.verdict}\` (${escapeMarkdownCell(sanitizeReceiptSummary(findingsDoc.summary))}). Important ${important.length}, Nit ${nits.length}, Pre-existing ${preExisting.length}.`,
       "",
     );
     if (evidence?.verifier?.stale) {
@@ -915,7 +915,7 @@ export function validatePrBodyContract(
     if (/\]\((?:[A-Za-z]:[\\/]|\/(?:Users|home|tmp|var)\/)/i.test(bodyText)) {
       violations.push("PR body contains forbidden local filesystem path link");
     }
-    if (/[A-Za-z]:[\\/]Users[\\/][^\s")|`']+|(?:^|[\s"'(=`])\/(?:Users|home)\/[^\s")|`']+/i.test(bodyText)) {
+    if (/[A-Za-z]:[\\/]Users[\\/][^\s")|`'\],]+|(?:^|[\s"'(=`:[,])\/(?:Users|home)\/[^\s")|`'\],]+/i.test(bodyText)) {
       violations.push("PR body contains unredacted home filesystem path");
     }
     if (/^````carousel\b/m.test(bodyText)) {

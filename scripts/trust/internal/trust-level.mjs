@@ -1,4 +1,6 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   MERGE_OUTCOMES,
   appendOutcome,
@@ -636,6 +638,42 @@ export function applyTrustSettingsAction({
         });
       }
 
+function captureFileSnapshots(filePaths) {
+  const snapshots = [];
+  for (const filePath of filePaths) {
+    if (!filePath) continue;
+    try {
+      const existed = fs.existsSync(filePath);
+      const data = existed ? fs.readFileSync(filePath) : null;
+      snapshots.push({ filePath, existed, data });
+    } catch {
+      snapshots.push({ filePath, existed: false, data: null });
+    }
+  }
+  return snapshots;
+}
+
+function restoreFileSnapshots(snapshots) {
+  for (const snap of snapshots) {
+    try {
+      if (snap.existed && snap.data !== null) {
+        fs.writeFileSync(snap.filePath, snap.data);
+      } else {
+        fs.rmSync(snap.filePath, { force: true });
+      }
+    } catch {
+      void 0;
+    }
+  }
+}
+
+      const targetPaths = [
+        next ? path.join(storeDir, "settings.json") : null,
+        hasMetaAction ? path.join(storeDir, "meta.json") : null,
+        hasBeastAction ? resolveConversationModePath(repoId, conversationId, { dataDir })?.modePath : null,
+      ].filter(Boolean);
+      const preSnapshots = captureFileSnapshots(targetPaths);
+
       for (const evt of auditEvents) {
         appendSettingsAuditEntry({
           repoId,
@@ -671,6 +709,7 @@ export function applyTrustSettingsAction({
           );
         }
       } catch (writeErr) {
+        restoreFileSnapshots(preSnapshots);
         try {
           appendSettingsAuditEntry({
             repoId,
@@ -726,6 +765,19 @@ export function recordOutcomeWithTrustSync({
 } = {}) {
   const nowMs = Date.parse(now) || Date.now();
   const repoId = scope?.repoId ?? null;
+  if (repoId) {
+    const preStoreDir = resolveTrustStoreDir(repoId, { dataDir });
+    if (preStoreDir) {
+      withTrustStoreLock(preStoreDir, "settings.lock", () => {
+        const preAudit = readSettingsAudit(repoId, { dataDir });
+        if (!preAudit.chainValid || !preAudit.ok) {
+          throw new Error(
+            `Refusing outcome sync on broken audit chain (${preAudit.reason || "invalid chain"}). Run \`node scripts/trust/cli.mjs repair-audit --repo ${repoId}\`.`,
+          );
+        }
+      });
+    }
+  }
   const before = repoId ? evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs }) : null;
   const appended = appendOutcome({
     workspaceDir,

@@ -318,7 +318,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "open_astack_control_tower",
     title: "AStack Control Tower",
-    description: "Open the full-page AStack Control Tower (read-only) across enrolled repositories.",
+    description: "Open the full-page interactive AStack Control Tower across enrolled repositories.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -751,8 +751,9 @@ function handleGetControlTowerState(args = {}, context = {}) {
     let evaluation = controlTowerEvalCache.get(cacheKey);
     if (!evaluation) {
       allWarm = false;
+      const baseRef = repo.baseRef || (repo.activeRoot ? resolveBaseRef(repo.activeRoot) : null) || "main";
       const { policy } = repo.activeRoot
-        ? loadRiskPolicy(repo.activeRoot, { baseRef: repo.baseRef || "main" })
+        ? loadRiskPolicy(repo.activeRoot, { baseRef })
         : { policy: undefined };
       evaluation = evaluateRepoTrust({
         repoId: repo.repoId,

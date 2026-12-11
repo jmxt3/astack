@@ -2192,3 +2192,38 @@ test("isProtectedTrustShellCommand and evaluateTrustGate block server.mjs and MC
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("recordOutcomeWithTrustSync refuses broken settings-audit.jsonl before mutating ledger.jsonl", () => {
+  const { dir, headSha, scope, policy } = makeEnrolledRepo("astack-preflight-");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-preflight-data-"));
+  try {
+    applyTrustSettingsAction({
+      repoId: scope.repoId,
+      action: { promotionMode: "auto" },
+      source: "cli",
+      dataDir,
+    });
+    const storeDir = resolveTrustStoreDir(scope.repoId, { dataDir });
+    const auditPath = path.join(storeDir, "settings-audit.jsonl");
+    const ledgerPath = path.join(storeDir, "ledger.jsonl");
+    fs.writeFileSync(auditPath, '{"schemaVersion":1,"prevHash":"deadbeef","action":"tampered"}\n', "utf8");
+
+    assert.throws(
+      () =>
+        recordOutcomeWithTrustSync({
+          workspaceDir: dir,
+          scope,
+          policy,
+          category: "docs",
+          outcome: "clean",
+          headSha,
+          dataDir,
+        }),
+      /broken audit chain/i,
+    );
+    assert.equal(fs.existsSync(ledgerPath), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

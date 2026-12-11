@@ -658,3 +658,37 @@ test("build-ui HTML shells use <main id=\"app\"> while sidecar index.html retain
   const sidecarHtml = fs.readFileSync(path.join(repoRoot, "sidecars", "astack_timeline", "index.html"), "utf8");
   assert.equal((sidecarHtml.match(/<main\b/gi) || []).length, 1);
 });
+
+test("Control Tower error recovery re-enables disabled controls and reverts select values after failed mutation", async () => {
+  const dom = installFakeDom();
+  try {
+    const ctData = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "control-tower.json"), "utf8"),
+    );
+    const statuses = [];
+    const actions = {
+      setStatus: (m) => statuses.push(m),
+      callTool: async () => ({
+        isError: true,
+        content: [{ text: "governance ceiling cannot exceed policy limit L2" }],
+      }),
+    };
+
+    renderControlTower(dom.root, ctData, actions);
+    const initialRepo = ctData.repos.find((r) => r.repoId === ctData.selectedRepoId) || ctData.repos[0];
+    const promoSelBefore = dom.root.querySelectorAll("select").find((s) => s.id === "ct-promotion-mode");
+    assert.ok(promoSelBefore);
+    const persistedMode = initialRepo.promotionMode === "auto" ? "auto" : "manual";
+    promoSelBefore.value = persistedMode === "auto" ? "manual" : "auto";
+    promoSelBefore.dispatchEvent({ type: "change" });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const promoSelAfter = dom.root.querySelectorAll("select").find((s) => s.id === "ct-promotion-mode");
+    assert.ok(promoSelAfter);
+    assert.equal(promoSelAfter.disabled, Boolean(initialRepo.evaluation?.promotionLockedByPolicy));
+    assert.equal(promoSelAfter.value, persistedMode);
+    assert.match(statuses.at(-1) || "", /Update failed: governance ceiling cannot exceed policy limit L2/);
+  } finally {
+    dom.cleanup();
+  }
+});
