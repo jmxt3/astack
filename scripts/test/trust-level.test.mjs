@@ -2153,3 +2153,42 @@ test("settings-audit writer pins hash format, logs all action sources, records a
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("isProtectedTrustShellCommand and evaluateTrustGate block server.mjs and MCP Control Tower write tools while permitting --help", () => {
+  const nonGit = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tg-unit-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tg-unit-data-"));
+  try {
+    assert.equal(isProtectedTrustShellCommand("node scripts/mcp/server.mjs", { dataDir, workspaceDir: nonGit }), true);
+    assert.equal(isProtectedTrustShellCommand("bash -c 'node scripts/mcp/server.mjs'", { dataDir, workspaceDir: nonGit }), true);
+    assert.equal(isProtectedTrustShellCommand('node -e "import(\'./scripts/mcp/server.mjs\')"', { dataDir, workspaceDir: nonGit }), true);
+    assert.equal(isProtectedTrustShellCommand("node scripts/trust/cli.mjs repair-audit --repo ae9a575ed449491c", { dataDir, workspaceDir: nonGit }), true);
+    assert.equal(isProtectedTrustShellCommand("node scripts/mcp/server.mjs --help", { dataDir, workspaceDir: nonGit }), false);
+    assert.equal(isProtectedTrustShellCommand("node scripts/mcp/server.mjs -h", { dataDir, workspaceDir: nonGit }), false);
+
+    assert.equal(
+      evaluateTrustGate(
+        { kind: "tool-mcp", tool: "call_mcp_tool", serverName: "astack_trust", toolName: "apply_trust_settings", workspaceDir: nonGit },
+        { dataDir, headless: false },
+      ).decision,
+      "deny",
+    );
+    assert.equal(
+      evaluateTrustGate(
+        { kind: "tool-mcp", tool: "mcp_astack_trust_apply_trust_settings", serverName: "astack", toolName: "trust_apply_trust_settings", workspaceDir: nonGit },
+        { dataDir, headless: false },
+      ).decision,
+      "deny",
+    );
+    assert.equal(
+      evaluateTrustGate(
+        { kind: "tool-mcp", tool: "call_mcp_tool", serverName: "astack_trust", toolName: "get_trust_status", workspaceDir: nonGit },
+        { dataDir, headless: false },
+      ).decision,
+      "allow",
+    );
+    assert.equal(fs.existsSync(path.join(dataDir, "trust")), false);
+  } finally {
+    fs.rmSync(nonGit, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
