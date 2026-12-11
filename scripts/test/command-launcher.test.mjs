@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { buildCommandLauncherPayload } from "../mcp/command-dispatch.mjs";
 import { render as renderCommands } from "../mcp/src/views/commands.js";
+import { render as renderControlTower } from "../mcp/src/views/control-tower.js";
+import { render as renderPrDossier } from "../mcp/src/views/pr-dossier.js";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function installFakeDom() {
   const prevDoc = globalThis.document;
@@ -23,6 +30,8 @@ function installFakeDom() {
       this.disabled = false;
       this.type = "";
       this.id = "";
+      this.name = "";
+      this.style = {};
       this.open = false;
       this.focused = false;
       this._rootConnected = false;
@@ -543,4 +552,109 @@ test("default Gate H2-B policy renders manualOnlySkills as Copy for / and copies
   } finally {
     dom.cleanup();
   }
+});
+
+test("Control Tower interactive controls mutate only on gestures, display trust-gate off, and route all 4 manual buttons via copy_only", async () => {
+  const dom = installFakeDom();
+  try {
+    const fixture = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "control-tower.json"), "utf8"),
+    );
+    const toolCalls = [];
+    let sendCalls = 0;
+    const statuses = [];
+    const actions = {
+      hostCaps: { message: {} },
+      setStatus: (m) => statuses.push(m),
+      sendMessage: async () => {
+        sendCalls += 1;
+        return { isError: false };
+      },
+      callTool: async (name, args) => {
+        toolCalls.push({ name, args });
+        if (name === "apply_trust_settings" && args.promotionMode) {
+          fixture.repos[0].promotionMode = args.promotionMode;
+        }
+        return { structuredContent: { ok: true, controlTower: fixture } };
+      },
+    };
+
+    renderControlTower(dom.root, { ...fixture, trustGateEnabled: false }, actions);
+    assert.equal(toolCalls.length, 0, "Control Tower must not invoke write tools during initial render");
+    assert.match(dom.root.textContent, /trust-gate off/);
+
+    const promoSel = dom.root.querySelectorAll("select").find((s) => s.id === "ct-promotion-mode");
+    assert.ok(promoSel, "Expected #ct-promotion-mode select");
+    const govSel = dom.root.querySelectorAll("select").find((s) => s.id === "ct-ceiling-governance");
+    assert.equal(govSel, undefined, "governance ceiling must stay locked without an interactive selector");
+
+    promoSel.value = "auto";
+    promoSel.dispatchEvent({ type: "change" });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(toolCalls[0].name, "apply_trust_settings");
+    assert.equal(toolCalls[0].args.promotionMode, "auto");
+
+    const recBtn = dom.root.querySelectorAll("button").find((b) => b.textContent === "Record Outcome");
+    assert.ok(recBtn, "Expected Record Outcome button");
+    recBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(toolCalls[1].name, "record_trust_outcome");
+
+    const prePrBtn = dom.root.querySelectorAll("button").find((b) => b.textContent.includes("/pre-pr"));
+    assert.ok(prePrBtn, "Expected /pre-pr button in Control Tower");
+    prePrBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const emptyRoot = document.createElement("div");
+    renderControlTower(emptyRoot, { repos: [], trustGateEnabled: false }, actions);
+    const setupBtn = emptyRoot.querySelectorAll("button").find((b) => b.textContent.includes("/setup-astack"));
+    assert.ok(setupBtn, "Expected /setup-astack button on empty Control Tower");
+    setupBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+
+    const dossierData = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "pr-dossier.json"), "utf8"),
+    );
+    dossierData.viewModel.verifier.counts.important = 2;
+    dossierData.viewModel.actions.canFixImportant = true;
+    dossierData.viewModel.actions.needsRerun = true;
+
+    const stableKey = {};
+    const panelA = document.createElement("div");
+    const dossierActions = { ...actions, stateKey: stableKey };
+    renderPrDossier(panelA, dossierData, dossierActions);
+
+    const fixBtn = panelA.querySelectorAll("button").find((b) => b.textContent.includes("Fix 2 important"));
+    const rerunBtn = panelA.querySelectorAll("button").find((b) => b.textContent.includes("Re-run /pre-pr"));
+    assert.ok(fixBtn && rerunBtn, "Expected Fix important and Re-run /pre-pr buttons");
+    fixBtn.click();
+    rerunBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0, "All four manual-skill buttons must resolve copy_only with zero sendMessage calls");
+    assert.equal(dom.copied.length, 4);
+
+    // Toggle blockingOnly + activeAxis in panelA, then re-render into fresh panelB sharing stateKey
+    const axisBtn = panelA.querySelectorAll(".axis-card").find((b) => b.textContent.includes("Critique"));
+    assert.ok(axisBtn, "Expected Critique axis filter card");
+    axisBtn.click();
+    const blockingBtn = panelA.querySelectorAll("button").find((b) => b.textContent.startsWith("Blocking only"));
+    assert.ok(blockingBtn, "Expected Blocking only button");
+    blockingBtn.click();
+
+    const panelB = document.createElement("div");
+    renderPrDossier(panelB, dossierData, dossierActions);
+    const activeAxisB = panelB.querySelectorAll(".axis-card").find((b) => b.textContent.includes("Critique"));
+    assert.match(activeAxisB.className, /\bactive\b/);
+    const blockingBtnB = panelB.querySelectorAll("button").find((b) => b.textContent.startsWith("Blocking only"));
+    assert.match(blockingBtnB.className, /\bactive\b/);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("build-ui HTML shells use <main id=\"app\"> while sidecar index.html retains a single <main>", () => {
+  const buildSrc = fs.readFileSync(path.join(repoRoot, "scripts", "mcp", "build-ui.mjs"), "utf8");
+  assert.equal((buildSrc.match(/<main id="app"><\/main>/g) || []).length, 2);
+  const sidecarHtml = fs.readFileSync(path.join(repoRoot, "sidecars", "astack_timeline", "index.html"), "utf8");
+  assert.equal((sidecarHtml.match(/<main\b/gi) || []).length, 1);
 });

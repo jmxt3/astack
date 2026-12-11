@@ -6,14 +6,14 @@ export const BASE_THEME_CSS = `
     --bg-3: var(--color-background-tertiary, #eceef2);
     --fg: var(--color-text-primary, #1b1d21);
     --fg-muted: var(--color-text-secondary, #5a6069);
-    --fg-faint: var(--color-text-tertiary, #828993);
+    --fg-faint: var(--color-text-tertiary, #575e69);
     --border: var(--color-border-primary, rgba(27, 29, 33, 0.14));
     --accent: var(--color-ring-primary, #2563eb);
-    --ok: var(--color-text-success, #16a34a);
+    --ok: var(--color-text-success, #14532d);
     --ok-bg: var(--color-background-success, rgba(22, 163, 74, 0.12));
-    --warn: var(--color-text-warning, #b45309);
+    --warn: var(--color-text-warning, #853b06);
     --warn-bg: var(--color-background-warning, rgba(180, 83, 9, 0.12));
-    --err: var(--color-text-danger, #dc2626);
+    --err: var(--color-text-danger, #991b1b);
     --err-bg: var(--color-background-danger, rgba(220, 38, 38, 0.12));
     --font: var(--font-sans, system-ui, -apple-system, sans-serif);
     --mono: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
@@ -24,7 +24,7 @@ export const BASE_THEME_CSS = `
     --bg-3: var(--color-background-tertiary, #232730);
     --fg: var(--color-text-primary, #eef0f4);
     --fg-muted: var(--color-text-secondary, #a2a8b4);
-    --fg-faint: var(--color-text-tertiary, #747b87);
+    --fg-faint: var(--color-text-tertiary, #8d95a2);
     --border: var(--color-border-primary, rgba(238, 240, 244, 0.14));
     --accent: var(--color-ring-primary, #60a5fa);
     --ok: var(--color-text-success, #4ade80);

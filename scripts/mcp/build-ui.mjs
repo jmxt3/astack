@@ -119,7 +119,7 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     `<meta name="astack-view" content="${VIEW_META_PLACEHOLDER}">`,
     `<title>AStack MCP App</title>`,
     `<style>${BASE_THEME_CSS}</style>`,
-    `</head><body><div id="app"></div><script>${mcpJs}</script></body></html>`,
+    `</head><body><main id="app"></main><script>${mcpJs}</script></body></html>`,
     "",
   ]
     .join("\n")
@@ -187,7 +187,7 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
       `<meta name="astack-view" content="${spec.id}">`,
       `<title>${TITLE_PLACEHOLDER}</title>`,
       `<style>${BASE_THEME_CSS}</style>`,
-      `</head><body><div id="app"></div><noscript><pre>${NOSCRIPT_PLACEHOLDER}</pre></noscript><script type="application/json" id="astack-data">${DATA_PLACEHOLDER}</script><script>${staticJs}</script></body></html>`,
+      `</head><body><main id="app"></main><noscript><pre>${NOSCRIPT_PLACEHOLDER}</pre></noscript><script type="application/json" id="astack-data">${DATA_PLACEHOLDER}</script><script>${staticJs}</script></body></html>`,
       "",
     ]
       .join("\n")
