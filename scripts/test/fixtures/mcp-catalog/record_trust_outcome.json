@@ -1,0 +1,71 @@
+{
+  "name": "record_trust_outcome",
+  "title": "Record Control Tower Trust Outcome",
+  "description": "App-only mutation tool appending a verified outcome into the repository hash chain and syncing Earned Trust settings.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "repoId",
+      "category",
+      "outcome"
+    ],
+    "properties": {
+      "repoId": {
+        "type": "string",
+        "description": "Enrolled repository ID."
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "docs",
+          "tests",
+          "ui",
+          "skills",
+          "tooling",
+          "core",
+          "governance"
+        ]
+      },
+      "outcome": {
+        "type": "string",
+        "enum": [
+          "clean",
+          "plan_accepted",
+          "approved_with_edits",
+          "plan_revised",
+          "follow_up_fix",
+          "human_override",
+          "reverted",
+          "trunk_broken"
+        ]
+      },
+      "headSha": {
+        "type": "string",
+        "description": "Optional 40-hex commit SHA (defaults to current HEAD of activeRoot)."
+      },
+      "predictedR": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "prNumber": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "note": {
+        "type": "string"
+      },
+      "conversationId": {
+        "type": "string"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

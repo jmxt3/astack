@@ -15,6 +15,7 @@ import {
   recordReceipt,
   recordOutcomeWithTrustSync,
   recordVerifierReceipt,
+  renderGitHubPrProof,
   resolveWorkspaceScope,
   sanitizePortableData,
   validateCritiqueDocument,
@@ -1752,5 +1753,76 @@ test("sanitizePortableData strips embedded Windows paths and clears prReviewUri 
   assert.doesNotMatch(posixSanitized.passedChecks[0].summary, /\/var\/secrets/i);
   assert.match(posixSanitized.passedChecks[0].summary, /src\/a\.js/);
   assert.match(posixSanitized.passedChecks[0].summary, /https:\/\/example\.com\/docs\/path/);
+});
+
+test("renderGitHubPrProof auto-redacts Windows/POSIX home paths and validatePrBodyContract rejects bare home paths", () => {
+  const rendered = renderGitHubPrProof({
+    evidence: {
+      headSha: "a".repeat(40),
+      baseSha: "b".repeat(40),
+      baseRef: "main",
+      freshness: "fresh",
+      riskTier: 1,
+      riskLabel: "low",
+      recentChecks: [
+        {
+          ts: "2026-12-10T10:00:00Z",
+          category: "test",
+          status: "PASS",
+          ok: true,
+          headSha: "a".repeat(40),
+          summary: "node --artifact C:\\Users\\alice\\.gemini\\brain\\r1 && check C:/Users/alice/repo /Users/bob/proj /home/carol/dev",
+        },
+        {
+          ts: "2026-12-10T10:01:00Z",
+          category: "test",
+          status: "PASS",
+          ok: true,
+          headSha: "a".repeat(40),
+          summary: "truncated C:\\Users\\ali...",
+        },
+      ],
+      clusters: [],
+    },
+    proofManifest: {
+      schemaVersion: 1,
+      headSha: "a".repeat(40),
+      checks: [
+        {
+          id: "chk-1",
+          name: "Local check [/Users/alice/ws]",
+          surface: "cli",
+          status: "PASS",
+          commandOrAction: "node C:/Users/alice/repo/run.mjs --cfg=/home/alice/cfg.json log:/Users/bob/app.log",
+          observed: "OK in C:\\Users\\alice\\repo [/home/carol/out]",
+        },
+      ],
+    },
+    findingsDoc: {
+      verdict: "PASS",
+      summary: "Checked path:/Users/alice/repo",
+      findings: [],
+    },
+  });
+
+  assert.doesNotMatch(rendered, /C:[\\/]Users[\\/]alice/i);
+  assert.doesNotMatch(rendered, /C:\\Users\\ali/i);
+  assert.doesNotMatch(rendered, /\/Users\/bob/i);
+  assert.doesNotMatch(rendered, /\/home\/(?:alice|carol)/i);
+  assert.match(rendered, /<home-path>/);
+  assert.equal(validatePrBodyContract(rendered).ok, true);
+
+  for (const leaky of [
+    rendered.replace("<home-path>", "C:\\Users\\alice\\secret"),
+    rendered.replace("<home-path>", "C:/Users/alice/secret"),
+    rendered.replace("<home-path>", "/Users/bob/secret"),
+    rendered.replace("<home-path>", "/home/carol/secret"),
+    rendered.replace("<home-path>", "path:/Users/alice/secret"),
+    rendered.replace("<home-path>", "[/home/carol/secret]"),
+  ]) {
+    const check = validatePrBodyContract(leaky);
+    assert.equal(check.ok, false, "Expected validatePrBodyContract to reject unredacted bare home path");
+    assert.ok(check.violations.some((v) => /unredacted home filesystem path/i.test(v)));
+  }
 });
 

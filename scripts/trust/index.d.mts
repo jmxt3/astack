@@ -273,12 +273,45 @@ export function writeConversationModeAtomic(
   readonly modePath: string;
 };
 
+export function appendSettingsAuditEntry(args: {
+  readonly repoId: string;
+  readonly action: string;
+  readonly source?: string;
+  readonly detail?: Record<string, unknown>;
+  readonly dataDir?: string | null;
+  readonly now?: string;
+  readonly alreadyLocked?: boolean;
+}): {
+  readonly entry: Record<string, unknown>;
+  readonly auditPath: string;
+};
+
+export function rotateBrokenSettingsAudit(args: {
+  readonly repoId: string;
+  readonly reason?: string;
+  readonly dataDir?: string | null;
+  readonly now?: string;
+  readonly force?: boolean;
+}): {
+  readonly repaired: boolean;
+  readonly chainValid: boolean;
+  readonly reason: string | null;
+  readonly archivedPath: string | null;
+  readonly archivedFile: string | null;
+  readonly priorTailHash: string;
+  readonly entry: Record<string, unknown> | null;
+  readonly auditPath: string;
+};
+
 export function applyTrustSettingsAction(args: {
   readonly repoId: string;
   readonly conversationId?: string | null;
   readonly policy?: Record<string, unknown>;
   readonly action: Record<string, unknown>;
+  readonly source?: string;
   readonly dataDir?: string | null;
+  readonly workspaceDir?: string | null;
+  readonly meta?: Record<string, unknown> | null;
   readonly now?: string;
 }): {
   readonly settings: Record<string, unknown>;

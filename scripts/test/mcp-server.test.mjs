@@ -10,6 +10,8 @@ import {
   applyTrustSettingsAction,
   buildDossierPayload,
   createProofBundle,
+  readOutcomeLedger,
+  readSettingsAudit,
   resolveWorkspaceScope,
   verifyProofBundleDigest,
 } from "../trust/index.mjs";
@@ -582,6 +584,8 @@ test("MCP server fails closed on UI-only tools for uninitialized and non-UI clie
         "get_workbench_state",
         "save_tla_draft",
         "load_tla_draft",
+        "apply_trust_settings",
+        "record_trust_outcome",
       ]) {
         assert.equal(namesBefore.includes(hidden), false, `Pre-init tools/list exposed ${hidden}`);
         const callRes = await preInitClient.request("tools/call", {
@@ -589,7 +593,7 @@ test("MCP server fails closed on UI-only tools for uninitialized and non-UI clie
           arguments: { cwd: scratchRepo },
         });
         assert.equal(callRes.result.isError, true, `Pre-init tools/call should reject ${hidden}`);
-        assert.match(callRes.result.content[0].text, /io\.modelcontextprotocol\/ui/);
+        assert.match(callRes.result.content[0].text, /requires MCP Apps UI capability/);
       }
       assert.equal(fs.existsSync(path.join(scratchRepo, ".agents")), false);
     } finally {
@@ -613,6 +617,8 @@ test("MCP server fails closed on UI-only tools for uninitialized and non-UI clie
         "get_workbench_state",
         "save_tla_draft",
         "load_tla_draft",
+        "apply_trust_settings",
+        "record_trust_outcome",
       ]) {
         assert.equal(names.includes(hidden), false, `Non-UI tools/list exposed ${hidden}`);
         const callRes = await cliClient.request("tools/call", {
@@ -620,7 +626,7 @@ test("MCP server fails closed on UI-only tools for uninitialized and non-UI clie
           arguments: { cwd: scratchRepo },
         });
         assert.equal(callRes.result.isError, true, `Non-UI tools/call should reject ${hidden}`);
-        assert.match(callRes.result.content[0].text, /io\.modelcontextprotocol\/ui/);
+        assert.match(callRes.result.content[0].text, /requires MCP Apps UI capability/);
       }
       assert.equal(fs.existsSync(path.join(scratchRepo, ".agents")), false);
       assert.match(cliClient.getStderr(), /uiSupported=false/);
@@ -1046,5 +1052,143 @@ test("declare_intent resolves ANTIGRAVITY_CONVERSATION_ID via resolveToolConvers
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
     fs.rmSync(artDir, { recursive: true, force: true });
+  }
+});
+
+test("sidecar main.mjs and workbench-state.mjs remain decoupled from scripts/mcp/tools.mjs, and repair-audit CLI prints usage", () => {
+  const checkedFiles = [
+    path.join(rootDir, "sidecars", "astack_timeline", "main.mjs"),
+    path.join(rootDir, "scripts", "mcp", "workbench-state.mjs"),
+  ];
+  for (const filePath of checkedFiles) {
+    const src = fs.readFileSync(filePath, "utf8");
+    const importMatches = [...src.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
+    for (const spec of importMatches) {
+      assert.equal(
+        /(?:^|\/)tools\.mjs$/.test(spec),
+        false,
+        `${path.relative(rootDir, filePath)} must not import tools.mjs (found ${spec})`,
+      );
+    }
+  }
+
+  const cliHelp = execFileSync(process.execPath, [path.join(rootDir, "scripts", "trust", "cli.mjs"), "repair-audit", "--help"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  assert.match(cliHelp, /repair-audit/);
+});
+
+test("app-only Control Tower mutation tools fail closed without activeRoot/policy, enforce nested validation and cache invalidation, and expose trustGateEnabled", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-ct-write-repo-"));
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-mcp-ct-write-data-"));
+  try {
+    execFileSync("git", ["init", "-b", "main"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.email", "t@t.com"], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["config", "user.name", "t"], { cwd: repo, stdio: "ignore" });
+    fs.mkdirSync(path.join(repo, ".agents"), { recursive: true });
+    fs.writeFileSync(
+      path.join(repo, ".agents", "risk-policy.json"),
+      JSON.stringify({ schemaVersion: 1, autonomy: { defaultCeiling: 2, ceilings: { governance: 2 } } }),
+      "utf8",
+    );
+    fs.writeFileSync(path.join(repo, "app.js"), "export const x = 1;\n", "utf8");
+    execFileSync("git", ["add", "."], { cwd: repo, stdio: "ignore" });
+    execFileSync("git", ["commit", "-m", "init"], { cwd: repo, stdio: "ignore" });
+
+    const scope = resolveWorkspaceScope(repo);
+    assert.equal(scope.kind, "enrolled_repo");
+    applyTrustSettingsAction({
+      repoId: scope.repoId,
+      action: { promotionMode: "manual" },
+      workspaceDir: repo,
+      meta: { baseRef: "main" },
+      dataDir,
+    });
+
+    const client = startMcpClient({}, dataDir);
+    try {
+      await client.request("initialize", {
+        protocolVersion: "2025-03-26",
+        capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+      });
+      client.notify("notifications/initialized");
+
+      const state1 = await client.request("tools/call", {
+        name: "get_control_tower_state",
+        arguments: { repoId: scope.repoId },
+      });
+      assert.equal(typeof state1.result.structuredContent.trustGateEnabled, "boolean");
+      assert.equal(state1.result.structuredContent.trustGateEnabled, false);
+
+      // Warm caches
+      await client.request("tools/call", { name: "get_control_tower_state", arguments: { repoId: scope.repoId } });
+      await client.request("tools/call", { name: "get_workbench_state", arguments: { cwd: repo } });
+
+      // Nested setCeiling validation + governance L2 cap
+      const badGov = await client.request("tools/call", {
+        name: "apply_trust_settings",
+        arguments: { repoId: scope.repoId, setCeiling: { category: "governance", ceiling: 3 } },
+      });
+      assert.equal(badGov.result.isError, true);
+      assert.match(badGov.result.content[0].text, /governance ceiling cannot exceed L2/);
+
+      const badNested = await client.request("tools/call", {
+        name: "apply_trust_settings",
+        arguments: { repoId: scope.repoId, setCeiling: { category: "tooling", ceiling: 2, extra: true } },
+      });
+      assert.equal(badNested.result.isError, true);
+
+      // Caller cannot supply source override
+      const badSource = await client.request("tools/call", {
+        name: "apply_trust_settings",
+        arguments: { repoId: scope.repoId, promotionMode: "auto", source: "spoof" },
+      });
+      assert.equal(badSource.result.isError, true);
+
+      // Valid mutation forces source="control_tower" and invalidates both caches
+      const applyOk = await client.request("tools/call", {
+        name: "apply_trust_settings",
+        arguments: { repoId: scope.repoId, promotionMode: "auto", setCeiling: { category: "tooling", ceiling: 3 } },
+      });
+      assert.notEqual(applyOk.result.isError, true);
+      assert.equal(applyOk.result.structuredContent.source, "control_tower");
+
+      const wbAfterApply = await client.request("tools/call", {
+        name: "get_workbench_state",
+        arguments: { cwd: repo },
+      });
+      assert.equal(wbAfterApply.result.structuredContent.cacheHit, false);
+
+      const recOk = await client.request("tools/call", {
+        name: "record_trust_outcome",
+        arguments: { repoId: scope.repoId, category: "docs", outcome: "clean", note: "UI test" },
+      });
+      assert.notEqual(recOk.result.isError, true);
+      assert.equal(recOk.result.structuredContent.entry.source, "control_tower");
+
+      const audit = readSettingsAudit(scope.repoId, { dataDir });
+      assert.equal(audit.chainValid, true);
+      assert.ok(audit.entries.some((e) => e.action === "set_ceiling" && e.source === "control_tower"));
+      const ledger = readOutcomeLedger(scope.repoId, { dataDir });
+      assert.equal(ledger.chainValid, true);
+      assert.equal(ledger.entries.at(-1).source, "control_tower");
+
+      // Missing activeRoot / policy fails closed
+      fs.rmSync(path.join(repo, ".agents", "risk-policy.json"));
+      execFileSync("git", ["add", "-A"], { cwd: repo, stdio: "ignore" });
+      execFileSync("git", ["commit", "-m", "drop policy"], { cwd: repo, stdio: "ignore" });
+      const missingPolicyRes = await client.request("tools/call", {
+        name: "apply_trust_settings",
+        arguments: { repoId: scope.repoId, promotionMode: "manual" },
+      });
+      assert.equal(missingPolicyRes.result.isError, true);
+      assert.match(missingPolicyRes.result.content[0].text, /policy absent|Failed to load/i);
+    } finally {
+      await client.close();
+    }
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

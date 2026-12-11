@@ -1,12 +1,12 @@
 # AStack v0.5 Multi-Wave Roadmap
 
-> Status: Wave 1 core code (PR #69, PR #70, and PR #71 `7d363b3` on `main`) is shipped as `v0.5.0` (Control Tower read-only; Gate H2-B `manualOnlySkills: "copy_only"` landed; Task 3.4 and optional live Task 4.1 queued for `v0.5.1` / Wave 2). Gate H1 (`Part A` host-refused + `Part B` hooks bypassed by app UI), Gate H2 (`H2-A` PASS, `H2-B` downgraded to `copy_only`, `H2-C` PASS), `agy plugin validate --strict .`, all 4 formal verifiers, Dev Host Lighthouse accessibility (>= 90), and `astack-cloud-kit` packaging passed.
+> Status: Wave 1 core code (`v0.5.0`) plus Control Tower trust mutations and Wave 1 cleanups (`v0.5.1`: roadmap `Task 3.4` shipped with `settings-audit.jsonl`, app-only `apply_trust_settings` / `record_trust_outcome`, opt-in `PreToolUse` / `server.mjs` defense-in-depth, sidecar decoupling, UI/dispatch/contrast fixes, and `pr-proof.mjs` bare-path redaction) are complete; optional live `Task 4.1` Remote Agents probing (with `Task 4.4` still blocked on `Task 4.1`) and Wave 2 follow.
 
 ## Wave Overview
 
 | Wave | Theme | Key Capabilities | Status |
 |---|---|---|---|
-| **Wave 1** | Full-Surface Visual OS + Cloud Repo Kit | One payload + SDK-free renderer + multi-shell MCP Apps (`inline`, `aux_pane`, `global`, `file`), embedded Workbench inside the main `AStack` sidecar panel, Workbench direct command dispatch (`Commands` tab), hardened `.astack-proof` snapshot viewer and cross-OS path sanitizer, static `--format html`, Remote probe, uploadable Cloud Skill Pack (`<= 2 MiB`) | **Shipped (`v0.5.0`; Control Tower read-only; Gate H2-B `manualOnlySkills: "copy_only"` landed; Task 3.4 and optional live Task 4.1 queued for `v0.5.1` / Wave 2)** |
+| **Wave 1** | Full-Surface Visual OS + Cloud Repo Kit | One payload + SDK-free renderer + multi-shell MCP Apps (`inline`, `aux_pane`, `global`, `file`), embedded Workbench inside the main `AStack` sidecar panel, Workbench direct command dispatch (`Commands` tab), hardened `.astack-proof` snapshot viewer and cross-OS path sanitizer, static `--format html`, Remote probe, uploadable Cloud Skill Pack (`<= 2 MiB`) | **Shipped (`v0.5.1` completes roadmap Task 3.4 interactive Control Tower writes and Wave 1 cleanups; optional live Task 4.1 and blocked Task 4.4 remain queued)** |
 | **Wave 2** | DuoDiscover Optimization + `/run-workflow` | Clean-room Evaluator isolating allowlisted diffs on a pristine baseline branch, Kendall's tau proxy-vs-true rank fidelity checks, Combiner workers merging disjoint confirmed wins, Python `/run-workflow` orchestration pipelines | Planned |
 | **Wave 3** | Trust-Rewarding Hooks + Parallel Browser + Neon Triggers | Category `L2`/`L3` earned auto-approval via `PreToolUse` `decision: "auto_approve"` / `overwrite`, `injectSteps[].systemMessage.metadata.user_markdown` progress rails (requires live verification against Antigravity hooks runtime), parallel Built-in Browser verification receipts, **Orchestrator** (Orchestrator Model + Executor Model pairing including **Gemini 4 Neon**) routing hints | Planned |
 | **Wave 4** | Cloud MCP Companion + Marketplace 1.0 | Optional separate `astack-cloud` Streamable HTTP MCP package (leaving `astack` Core strictly local-first `stdio`), Marketplace distribution hygiene, and final sidecar retirement once every exit gate below is met | Planned |
@@ -21,7 +21,7 @@
 |---|---|---|
 | Core MCP App Renderer (`astack-app.html`) & 9 Views | Merged on `main` (`7d363b3`); Dev Host Lighthouse passed (`100` / `91` / `93`, `0` console errors) | Interactive spot-check across live Antigravity App shells |
 | Workbench & Embedded Panel + Command Dispatch (`commands.js`) | **Gate H2 Complete (`H2-A` PASS, `H2-B` `copy_only`, `H2-C` PASS)**; `DEFAULT_H2_POLICY.manualOnlySkills = "copy_only"` landed for `v0.5.0` | Complete (`Commands` tab calibrated) |
-| Control Tower (`open_astack_control_tower`) | **Gate H1 Complete (`Part A` PASS + `Part B` bypasses hooks)** on `0.5.0`; shipped read-only in `v0.5.0` | **Task 3.4 unlocked** (`settings-audit.jsonl` + app-only mutations + narrow `PreToolUse` deny hook) queued for `v0.5.1` / Wave 2 |
+| Control Tower (`open_astack_control_tower`) | **Gate H1 Complete (`Part A` PASS + `Part B` bypasses hooks)**; **Task 3.4 shipped in `v0.5.1`** (`settings-audit.jsonl` + app-only `apply_trust_settings` / `record_trust_outcome` + opt-in `PreToolUse` / `server.mjs` deny) | Re-verify Gate H1 on each Antigravity App release |
 | Static HTML & `.astack-proof` Exports | Merged on `main` (`SEC-1`..`SEC-3`, `SEC-R2-001`, cross-OS `normalizeWorkspaceRoot`); static Lighthouse accessibility `91`/`93` | Optional `<noscript>` JS-disabled browser spot-check |
 | Cloud Probe & Cloud Skill Kit (`<= 2 MiB`) | Local probe dry-run (`0` errors, masked secrets) + `astack-cloud-kit` build (`24` files, `565.0 KB <= 2 MiB`) passed | Optional live **Task 4.1** in a personal Pro/Ultra Remote Agents session queued for Wave 2 |
 | Single-Source `v0.5.0` Plumbing | `0.5.0` wired; `agy plugin validate --strict .` + all 4 formal verifiers passed (`0` violations) | Complete |
@@ -37,8 +37,8 @@
 
 - [x] **Part A (App-only hiding):** Verified on installed `0.5.0` in Antigravity App that `get_control_tower_state` is omitted from `<mcp_servers>` and rejected by the host when invoked (`tool get_control_tower_state is not enabled for server astack_trust`).
 - [x] **Part B (Hook firing):** Verified on installed `0.5.0` that clicking **AStack Control Tower -> Refresh** produced `0` `PostToolUse` receipt entries across `<appDataDir>` (`receipts.3c8848df-b865-43a1-a6cf-7ba8f6fb4d37.jsonl` and all other `*receipts*.jsonl` files unchanged), proving app-initiated `callServerTool` calls bypass agent hooks.
-- [x] **Decision branch (Complete):** **Gate H1 PASSED (`Part A` host-refused + `Part B` hooks bypassed by app UI).**
-  - **Task 3.4 (`settings-audit.jsonl` + app-only `apply_trust_settings` and `record_trust_outcome` with `source: "control_tower"`, `isProtectedTrustShellCommand` hardening for `node ... scripts/mcp/server.mjs`, plus narrow `PreToolUse` defense-in-depth deny hook) is unlocked**, or can be scheduled right after cutting `v0.5.0` if shipping Control Tower read-only first.
+- [x] **Decision branch (Complete -> Shipped in `v0.5.1`):** **Gate H1 PASSED (`Part A` host-refused + `Part B` hooks bypassed by app UI).**
+  - [x] **Task 3.4 (`settings-audit.jsonl` + app-only `apply_trust_settings` and `record_trust_outcome` with `source: "control_tower"`, `isProtectedTrustShellCommand` hardening for `node ... scripts/mcp/server.mjs`, plus narrow opt-in `PreToolUse` defense-in-depth deny hook) shipped in `v0.5.1`.**
   - Re-run Gate H1 on every Antigravity App release.
 
 ### 2. Manual Gate H2 (Live Calibration of Workbench Command Dispatch)
@@ -53,7 +53,7 @@
 
 - [x] Local dry-run of `node scripts/cloud/probe-remote.mjs` (clean `schemaVersion: 1`, `4` masked sensitive env vars) and `node scripts/build-cloud-skill.mjs` (`24` files, `578,550` bytes / `565.0 KB <= 2 MiB`) passed.
 - [ ] In a personal Google AI Pro or Google AI Ultra Remote Agents session (unavailable on Google Workspace or Enterprise accounts), run `node scripts/cloud/probe-remote.mjs` and open a generated `pr-dossier.mjs --format html` artifact in the Remote Agents viewer, recording findings in [remote-agents-findings.md](./remote-agents-findings.md).
-- [ ] If the probe proves `hooks.json` fires remotely with a safe detection signal, implement **Task 4.4** (suppressing local-only `sidecar://` hints in Remote Agents while keeping `non_repo` silent). Otherwise drop Task 4.4 and rely on the zero-server `astack-cloud-kit` bundle (`npm run build:cloud-skill`).
+- [ ] If the probe proves `hooks.json` fires remotely with a safe detection signal, implement **Task 4.4** (still blocked on Task 4.1; suppresses local-only `sidecar://` hints in Remote Agents while keeping `non_repo` silent). Otherwise drop Task 4.4 and rely on the zero-server `astack-cloud-kit` bundle (`npm run build:cloud-skill`).
 
 ### 4. Pre-Release Cleanup (Round 2 Hardening — Completed on `main`)
 

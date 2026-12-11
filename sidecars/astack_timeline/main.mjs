@@ -21,7 +21,7 @@ import {
   resolveWorkspaceScope,
   runArchitectureAudit,
 } from "../../scripts/trust/index.mjs";
-import { getWorkbenchState } from "../../scripts/mcp/tools.mjs";
+import { getWorkbenchState, invalidateWorkbenchCache } from "../../scripts/mcp/workbench-state.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STRICT_ID_RE = /^[0-9a-f-]{8,}$/i;
@@ -600,6 +600,7 @@ function createTrustSettingsResponder({
         conversationId: rawConv || null,
         policy,
         action,
+        source: "timeline",
         dataDir,
       });
       onMutation?.();
@@ -1030,7 +1031,10 @@ function createSidecarResponders(options = {}, defaultConvOverride = "") {
     allowFixtureIds,
     workspaceResolver,
     dataDir,
-    onMutation: () => respondTimeline.invalidate(),
+    onMutation: () => {
+      respondTimeline.invalidate();
+      invalidateWorkbenchCache();
+    },
   });
   const respondArtifact = createArtifactResponder({
     brainDir,

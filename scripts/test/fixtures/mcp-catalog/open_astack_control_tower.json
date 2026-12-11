@@ -1,7 +1,7 @@
 {
   "name": "open_astack_control_tower",
   "title": "AStack Control Tower",
-  "description": "Open the full-page AStack Control Tower (read-only) across enrolled repositories.",
+  "description": "Open the full-page interactive AStack Control Tower across enrolled repositories.",
   "inputSchema": {
     "type": "object",
     "additionalProperties": false,

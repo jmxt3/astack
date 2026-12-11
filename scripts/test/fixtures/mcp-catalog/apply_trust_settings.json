@@ -1,0 +1,81 @@
+{
+  "name": "apply_trust_settings",
+  "title": "Apply Control Tower Trust Settings",
+  "description": "App-only mutation tool updating human trust settings (promotion mode, category ceilings, manual promotions, auto undo, or per-conversation Auto Mode) with settings-audit logging.",
+  "inputSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "repoId"
+    ],
+    "properties": {
+      "repoId": {
+        "type": "string",
+        "description": "Enrolled repository ID."
+      },
+      "conversationId": {
+        "type": "string",
+        "description": "Optional conversation identifier for Auto Mode toggles."
+      },
+      "promotionMode": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "auto"
+        ]
+      },
+      "setCeiling": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "ceiling"
+        ],
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "docs",
+              "tests",
+              "ui",
+              "skills",
+              "tooling",
+              "core",
+              "governance"
+            ]
+          },
+          "ceiling": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          }
+        }
+      },
+      "promoteCategory": {
+        "type": "string",
+        "enum": [
+          "docs",
+          "tests",
+          "ui",
+          "skills",
+          "tooling",
+          "core",
+          "governance"
+        ]
+      },
+      "undoAutoPromo": {
+        "type": "boolean"
+      },
+      "beastOn": {
+        "type": "boolean"
+      }
+    }
+  },
+  "_meta": {
+    "ui": {
+      "visibility": [
+        "app"
+      ]
+    }
+  }
+}

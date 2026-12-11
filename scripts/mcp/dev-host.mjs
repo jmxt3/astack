@@ -31,6 +31,17 @@ function readFixture(viewId) {
 }
 
 export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
+  let mockControlTowerState = null;
+  const ensureMockControlTower = () => {
+    if (!mockControlTowerState) {
+      mockControlTowerState = structuredClone(readFixture("control-tower"));
+      if (typeof mockControlTowerState.trustGateEnabled !== "boolean") {
+        mockControlTowerState.trustGateEnabled = false;
+      }
+    }
+    return mockControlTowerState;
+  };
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", `http://${req.headers.host || host}`);
@@ -56,7 +67,7 @@ export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
 
       if (pathname.startsWith("/api/fixture/")) {
         const viewId = decodeURIComponent(pathname.slice("/api/fixture/".length));
-        const fixture = readFixture(viewId);
+        const fixture = viewId === "control-tower" ? ensureMockControlTower() : readFixture(viewId);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify(fixture));
         return;
@@ -78,10 +89,73 @@ export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
             },
           };
         } else if (toolName === "get_control_tower_state") {
+          const ct = ensureMockControlTower();
           result = {
             content: [{ type: "text", text: "Refreshed Control Tower" }],
-            structuredContent: readFixture("control-tower"),
+            structuredContent: {
+              ...ct,
+              selectedRepoId: body.arguments?.repoId || ct.selectedRepoId,
+              cacheHit: true,
+              latencyMs: 1.2,
+            },
           };
+        } else if (toolName === "apply_trust_settings") {
+          const ct = ensureMockControlTower();
+          const args = body.arguments || {};
+          const repo = ct.repos.find((r) => r.repoId === args.repoId) || ct.repos[0];
+          if (!repo) {
+            result = { isError: true, content: [{ type: "text", text: "Unknown repository" }] };
+          } else {
+            if (args.setCeiling?.category === "governance" && Number(args.setCeiling?.ceiling) > 2) {
+              result = {
+                isError: true,
+                content: [{ type: "text", text: "governance ceiling cannot exceed L2" }],
+              };
+            } else {
+              if (args.promotionMode === "manual" || args.promotionMode === "auto") {
+                repo.promotionMode = args.promotionMode;
+              }
+              if (args.setCeiling?.category && Number.isInteger(args.setCeiling.ceiling)) {
+                const cat = args.setCeiling.category;
+                const val = Math.max(1, Math.min(cat === "governance" ? 2 : 3, args.setCeiling.ceiling));
+                repo.ceilings[cat] = val;
+                if (repo.evaluation?.categories?.[cat]) {
+                  repo.evaluation.categories[cat].ceiling = val;
+                }
+              }
+              if (args.undoAutoPromo === true) {
+                repo.promotionMode = "manual";
+                if (repo.evaluation) repo.evaluation.lastAutoPromo = null;
+              }
+              repo.settingsAuditPresent = true;
+              repo.settingsAuditChainValid = true;
+              repo.chainValid = Boolean(repo.ledgerChainValid && repo.settingsAuditChainValid);
+              result = {
+                content: [{ type: "text", text: `Updated settings for ${repo.name}` }],
+                structuredContent: { ok: true, repoId: repo.repoId, source: "control_tower", controlTower: ct },
+              };
+            }
+          }
+        } else if (toolName === "record_trust_outcome") {
+          const ct = ensureMockControlTower();
+          const args = body.arguments || {};
+          const repo = ct.repos.find((r) => r.repoId === args.repoId) || ct.repos[0];
+          if (!repo) {
+            result = { isError: true, content: [{ type: "text", text: "Unknown repository" }] };
+          } else {
+            repo.outcomeCount = Number(repo.outcomeCount || 0) + 1;
+            repo.ledgerChainValid = true;
+            repo.chainValid = Boolean(repo.ledgerChainValid && repo.settingsAuditChainValid !== false);
+            result = {
+              content: [{ type: "text", text: `Recorded ${args.outcome || "clean"} for ${args.category || "docs"}` }],
+              structuredContent: {
+                ok: true,
+                repoId: repo.repoId,
+                entry: { category: args.category || "docs", outcome: args.outcome || "clean", source: "control_tower" },
+                controlTower: ct,
+              },
+            };
+          }
         } else if (toolName === "get_workbench_state") {
           result = {
             content: [{ type: "text", text: "Refreshed Workbench" }],

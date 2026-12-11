@@ -22,6 +22,7 @@ const prIntentScript = path.resolve(here, "../hooks/pr-intent.mjs");
 const evidenceScript = path.resolve(here, "../hooks/evidence-gate.mjs");
 const boundaryScript = path.resolve(here, "../hooks/boundary-guard.mjs");
 const roundScript = path.resolve(here, "../hooks/round-limiter.mjs");
+const trustGateHookScript = path.resolve(here, "../hooks/trust-gate.mjs");
 const hooksJsonPath = path.resolve(here, "../../hooks.json");
 
 function runHook(scriptPath, stdinText, extraEnv = {}) {
@@ -1043,5 +1044,77 @@ test("non-git workspaces keep all 7 workflow hooks silent with zero disk writes 
     fs.rmSync(artifactDir, { recursive: true, force: true });
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(repoArtDir, { recursive: true, force: true });
+  }
+});
+
+test("trust-gate denies server.mjs shell mutations and MCP trust write tools while allowing --help and benign non_repo calls", () => {
+  const nonGit = fs.mkdtempSync(path.join(os.tmpdir(), "astack-tg-nongit-"));
+  try {
+    for (const cmd of [
+      "node scripts/mcp/server.mjs",
+      'bash -c "node scripts/mcp/server.mjs --data-dir /tmp"',
+      'node -e "import(\'./scripts/mcp/server.mjs\')"',
+      "node scripts/trust/cli.mjs repair-audit --repo ae9a575ed449491c",
+    ]) {
+      const blocked = runHook(
+        trustGateHookScript,
+        JSON.stringify({ workspacePaths: [nonGit], toolCall: { name: "run_command", args: { CommandLine: cmd } } }),
+      );
+      assert.equal(blocked.decision, "deny", `Expected deny for: ${cmd}`);
+    }
+
+    for (const cmd of ["node scripts/mcp/server.mjs --help", "node scripts/mcp/server.mjs -h"]) {
+      const allowed = runHook(
+        trustGateHookScript,
+        JSON.stringify({ workspacePaths: [nonGit], toolCall: { name: "run_command", args: { CommandLine: cmd } } }),
+      );
+      assert.deepEqual(allowed, { decision: "allow" }, `Expected allow for: ${cmd}`);
+    }
+
+    for (const payload of [
+      {
+        workspacePaths: [nonGit],
+        toolCall: {
+          name: "call_mcp_tool",
+          args: { ServerName: "astack_trust", ToolName: "apply_trust_settings", Arguments: { repoId: "ae9a575ed449491c", promotionMode: "auto" } },
+        },
+      },
+      {
+        workspacePaths: [nonGit],
+        toolCall: {
+          name: "call_mcp_tool",
+          args: { ServerName: "astack_trust", ToolName: "record_trust_outcome", Arguments: {} },
+        },
+      },
+      {
+        workspacePaths: [nonGit],
+        toolCall: {
+          name: "mcp_astack_trust_apply_trust_settings",
+          args: { repoId: "ae9a575ed449491c", promotionMode: "auto" },
+        },
+      },
+      {
+        workspacePaths: [nonGit],
+        toolCall: {
+          name: "mcp_astack_trust_record_trust_outcome",
+          args: {},
+        },
+      },
+    ]) {
+      const res = runHook(trustGateHookScript, JSON.stringify(payload));
+      assert.equal(res.decision, "deny");
+    }
+
+    const benignMcp = runHook(
+      trustGateHookScript,
+      JSON.stringify({
+        workspacePaths: [nonGit],
+        toolCall: { name: "call_mcp_tool", args: { ServerName: "astack_trust", ToolName: "get_trust_status", Arguments: {} } },
+      }),
+    );
+    assert.deepEqual(benignMcp, { decision: "allow" });
+    assert.equal(fs.existsSync(path.join(nonGit, ".tmp", "astack-trust")), false);
+  } finally {
+    fs.rmSync(nonGit, { recursive: true, force: true });
   }
 });

@@ -1,10 +1,14 @@
 import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import {
   MERGE_OUTCOMES,
   appendOutcome,
+  appendSettingsAuditEntry,
   computeBrierScore,
   readOutcomeLedger,
   readConversationMode,
+  readSettingsAudit,
   readTrustSettings,
   resolveConversationModePath,
   resolveTrustStoreDir,
@@ -398,6 +402,36 @@ function syncCategoryPolicyHashes(next, policy, resetTs) {
   return changed;
 }
 
+function appendSystemAuditAndWriteSettings(repoId, patch, { action, detail, dataDir, now }) {
+  appendSettingsAuditEntry({
+    repoId,
+    action,
+    source: "system",
+    detail,
+    dataDir,
+    now,
+    alreadyLocked: true,
+  });
+  try {
+    return writeTrustSettingsAtomic(repoId, patch, { dataDir, now, alreadyLocked: true });
+  } catch (writeErr) {
+    try {
+      appendSettingsAuditEntry({
+        repoId,
+        action: "aborted",
+        source: "system",
+        detail: { failedAction: action, reason: writeErr?.message ?? String(writeErr) },
+        dataDir,
+        now,
+        alreadyLocked: true,
+      });
+    } catch {
+      void 0;
+    }
+    throw writeErr;
+  }
+}
+
 /**
  * Applies a validated human settings mutation (Beast toggle, Promotion mode, Ceiling, Manual Promote, or Auto Undo).
  */
@@ -406,6 +440,7 @@ export function applyTrustSettingsAction({
   conversationId = null,
   policy = DEFAULT_RISK_POLICY,
   action,
+  source = "cli",
   dataDir = null,
   workspaceDir = null,
   meta = null,
@@ -416,6 +451,7 @@ export function applyTrustSettingsAction({
   const storeDir = resolveTrustStoreDir(repoId, { dataDir });
   if (!storeDir) throw new Error("Invalid repoId for trust settings action");
 
+  const normalizedSource = typeof source === "string" && source.trim() ? source.trim() : "cli";
   const hasBeastAction = typeof action.beastOn === "boolean";
   const hasRepoAction =
     action.promotionMode === "manual" ||
@@ -423,6 +459,7 @@ export function applyTrustSettingsAction({
     Boolean(action.setCeiling && typeof action.setCeiling === "object") ||
     (typeof action.promoteCategory === "string" && Boolean(action.promoteCategory)) ||
     action.undoAutoPromo === true;
+  const hasMetaAction = Boolean(workspaceDir || meta);
 
   if (hasBeastAction && !resolveConversationModePath(repoId, conversationId, { dataDir })) {
     throw new Error("conversationId is required to toggle Auto Mode (beastOn)");
@@ -430,144 +467,268 @@ export function applyTrustSettingsAction({
 
   const nowMs = Date.parse(now) || Date.now();
   let saved = null;
-  if (hasRepoAction) {
-    saved = withTrustStoreLock(storeDir, "settings.lock", () => {
-      const before = evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs });
-      const current = readTrustSettings(repoId, { dataDir }).settings;
+  let modeSaved = null;
 
-      const next = {
-        ...current,
-        ceilings: { ...current.ceilings },
-        confirmedLevels: { ...current.confirmedLevels },
-        categoryPolicyHashes: { ...current.categoryPolicyHashes },
-        categoryPolicyResets: { ...(current.categoryPolicyResets ?? {}) },
-      };
-      syncCategoryPolicyHashes(next, policy, now);
+  if (hasRepoAction || hasMetaAction || hasBeastAction) {
+    withTrustStoreLock(storeDir, "settings.lock", () => {
+      const auditCheck = readSettingsAudit(repoId, { dataDir });
+      if (!auditCheck.chainValid || !auditCheck.ok) {
+        throw new Error(
+          `Refusing settings mutation on broken audit chain (${auditCheck.reason || "invalid chain"}). Run \`node scripts/trust/cli.mjs repair-audit --repo ${repoId}\`.`,
+        );
+      }
 
-      if (action.promotionMode === "manual" || action.promotionMode === "auto") {
-        if (action.promotionMode === "auto" && before.promotionLockedByPolicy) {
-          throw new Error("Base-branch policy locks promotion mode to manual");
+      const auditEvents = [];
+      let next = null;
+
+      if (hasRepoAction) {
+        const before = evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs });
+        const current = readTrustSettings(repoId, { dataDir }).settings;
+
+        next = {
+          ...current,
+          ceilings: { ...current.ceilings },
+          confirmedLevels: { ...current.confirmedLevels },
+          categoryPolicyHashes: { ...current.categoryPolicyHashes },
+          categoryPolicyResets: { ...(current.categoryPolicyResets ?? {}) },
+        };
+        syncCategoryPolicyHashes(next, policy, now);
+
+        if (action.promotionMode === "manual" || action.promotionMode === "auto") {
+          if (action.promotionMode === "auto" && before.promotionLockedByPolicy) {
+            throw new Error("Base-branch policy locks promotion mode to manual");
+          }
+          next.promotionMode = action.promotionMode;
+          if (action.promotionMode === "auto") {
+            for (const cat of before.categoryList) {
+              if (cat.id === "governance") continue;
+              if (cat.earnedLevel > cat.level && cat.earnedLevel <= cat.ceiling) {
+                next.confirmedLevels[cat.id] = cat.earnedLevel;
+                next.lastAutoPromo = {
+                  catId: cat.id,
+                  fromLvl: cat.level,
+                  toLvl: cat.earnedLevel,
+                  score: cat.score,
+                  ceiling: cat.ceiling,
+                  ts: now,
+                };
+              }
+            }
+          }
+          auditEvents.push({
+            action: "promotion_mode",
+            detail: { from: current.promotionMode, to: action.promotionMode },
+          });
         }
-        next.promotionMode = action.promotionMode;
-        if (action.promotionMode === "auto") {
-          for (const cat of before.categoryList) {
-            if (cat.id === "governance") continue;
-            if (cat.earnedLevel > cat.level && cat.earnedLevel <= cat.ceiling) {
-              next.confirmedLevels[cat.id] = cat.earnedLevel;
+
+        if (action.setCeiling && typeof action.setCeiling === "object") {
+          const { category, ceiling } = action.setCeiling;
+          if (!TRUST_CATEGORIES.includes(category)) {
+            throw new Error(`Unknown category: ${category}`);
+          }
+          const maxCap = before.categories[category].maxCeiling;
+          const requested = Number.parseInt(String(ceiling), 10);
+          if (!Number.isFinite(requested) || requested < 1 || requested > 3) {
+            throw new Error("ceiling must be 1, 2, or 3");
+          }
+          if (requested > maxCap) {
+            throw new Error(`${category} ceiling cannot exceed policy limit L${maxCap}`);
+          }
+          const prevCeiling = before.categories[category].ceiling;
+          next.ceilings[category] = requested;
+          if (next.confirmedLevels[category] > requested) {
+            next.confirmedLevels[category] = requested;
+          }
+          if (next.lastAutoPromo?.catId === category && requested < next.lastAutoPromo.toLvl) {
+            next.lastAutoPromo = null;
+          }
+          const effectiveAfter = resolveEffectiveAutonomy(policy, next);
+          if (!before.frozen && effectiveAfter.promotionMode === "auto" && category !== "governance") {
+            const ledger = readOutcomeLedger(repoId, { dataDir });
+            const catAfter = evaluateCategoryState({
+              category,
+              entries: ledger.entries,
+              ceiling: effectiveAfter.ceilings[category],
+              maxCeiling: effectiveAfter.maxCeilings[category],
+              promotionMode: effectiveAfter.promotionMode,
+              confirmedLevel: next.confirmedLevels[category] ?? 0,
+              maxBrierScore: effectiveAfter.maxBrierScore,
+              policyReset: false,
+              policyResetAtTs: next.categoryPolicyResets?.[category] ?? null,
+              chainValid: ledger.chainValid,
+              nowMs,
+            });
+            const prevLevel = before.categories[category].level;
+            if (catAfter.level > prevLevel) {
+              next.confirmedLevels[category] = catAfter.level;
               next.lastAutoPromo = {
-                catId: cat.id,
-                fromLvl: cat.level,
-                toLvl: cat.earnedLevel,
-                score: cat.score,
-                ceiling: cat.ceiling,
+                catId: category,
+                fromLvl: prevLevel,
+                toLvl: catAfter.level,
+                score: catAfter.score,
+                ceiling: catAfter.ceiling,
                 ts: now,
               };
             }
           }
-        }
-      }
-
-      if (action.setCeiling && typeof action.setCeiling === "object") {
-        const { category, ceiling } = action.setCeiling;
-        if (!TRUST_CATEGORIES.includes(category)) {
-          throw new Error(`Unknown category: ${category}`);
-        }
-        const maxCap = before.categories[category].maxCeiling;
-        const requested = Number.parseInt(String(ceiling), 10);
-        if (!Number.isFinite(requested) || requested < 1 || requested > 3) {
-          throw new Error("ceiling must be 1, 2, or 3");
-        }
-        if (requested > maxCap) {
-          throw new Error(`${category} ceiling cannot exceed policy limit L${maxCap}`);
-        }
-        next.ceilings[category] = requested;
-        if (next.confirmedLevels[category] > requested) {
-          next.confirmedLevels[category] = requested;
-        }
-        if (next.lastAutoPromo?.catId === category && requested < next.lastAutoPromo.toLvl) {
-          next.lastAutoPromo = null;
-        }
-        const effectiveAfter = resolveEffectiveAutonomy(policy, next);
-        if (!before.frozen && effectiveAfter.promotionMode === "auto" && category !== "governance") {
-          const ledger = readOutcomeLedger(repoId, { dataDir });
-          const catAfter = evaluateCategoryState({
-            category,
-            entries: ledger.entries,
-            ceiling: effectiveAfter.ceilings[category],
-            maxCeiling: effectiveAfter.maxCeilings[category],
-            promotionMode: effectiveAfter.promotionMode,
-            confirmedLevel: next.confirmedLevels[category] ?? 0,
-            maxBrierScore: effectiveAfter.maxBrierScore,
-            policyReset: false,
-            policyResetAtTs: next.categoryPolicyResets?.[category] ?? null,
-            chainValid: ledger.chainValid,
-            nowMs,
+          auditEvents.push({
+            action: "set_ceiling",
+            detail: { category, from: prevCeiling, to: requested },
           });
-          const prevLevel = before.categories[category].level;
-          if (catAfter.level > prevLevel) {
-            next.confirmedLevels[category] = catAfter.level;
-            next.lastAutoPromo = {
-              catId: category,
-              fromLvl: prevLevel,
-              toLvl: catAfter.level,
-              score: catAfter.score,
-              ceiling: catAfter.ceiling,
-              ts: now,
-            };
+        }
+
+        if (typeof action.promoteCategory === "string" && action.promoteCategory) {
+          const catId = action.promoteCategory;
+          if (!TRUST_CATEGORIES.includes(catId)) {
+            throw new Error(`Unknown category: ${catId}`);
           }
+          const catState = before.categories[catId];
+          if (before.frozen) {
+            throw new Error("Cannot promote while ledger hash chain is broken");
+          }
+          if (!catState.promoReady || catState.eligibleNextLevel === null) {
+            throw new Error(`${catId} is not currently eligible for promotion`);
+          }
+          const targetLvl = Math.min(catState.ceiling, catState.eligibleNextLevel);
+          next.confirmedLevels[catId] = targetLvl;
+          if (next.lastAutoPromo?.catId === catId) {
+            next.lastAutoPromo = null;
+          }
+          auditEvents.push({
+            action: "promote_category",
+            detail: { category: catId, from: catState.level, to: targetLvl },
+          });
         }
-      }
 
-      if (typeof action.promoteCategory === "string" && action.promoteCategory) {
-        const catId = action.promoteCategory;
-        if (!TRUST_CATEGORIES.includes(catId)) {
-          throw new Error(`Unknown category: ${catId}`);
-        }
-        const catState = before.categories[catId];
-        if (before.frozen) {
-          throw new Error("Cannot promote while ledger hash chain is broken");
-        }
-        if (!catState.promoReady || catState.eligibleNextLevel === null) {
-          throw new Error(`${catId} is not currently eligible for promotion`);
-        }
-        next.confirmedLevels[catId] = Math.min(catState.ceiling, catState.eligibleNextLevel);
-        if (next.lastAutoPromo?.catId === catId) {
+        if (action.undoAutoPromo === true) {
+          const banner = current.lastAutoPromo;
+          next.promotionMode = "manual";
+          if (banner && TRUST_CATEGORIES.includes(banner.catId)) {
+            next.confirmedLevels[banner.catId] = Math.max(0, Number(banner.fromLvl) || 0);
+          }
           next.lastAutoPromo = null;
+          auditEvents.push({
+            action: "undo_auto_promo",
+            detail: {
+              catId: banner?.catId ?? null,
+              fromLvl: banner?.fromLvl ?? null,
+              toLvl: banner?.toLvl ?? null,
+            },
+          });
         }
       }
 
-      if (action.undoAutoPromo === true) {
-        const banner = current.lastAutoPromo;
-        next.promotionMode = "manual";
-        if (banner && TRUST_CATEGORIES.includes(banner.catId)) {
-          next.confirmedLevels[banner.catId] = Math.max(0, Number(banner.fromLvl) || 0);
-        }
-        next.lastAutoPromo = null;
+      if (hasMetaAction) {
+        auditEvents.push({
+          action: "repo_meta",
+          detail: {
+            workspaceDir: workspaceDir ?? null,
+            metaKeys: meta && typeof meta === "object" ? Object.keys(meta) : [],
+          },
+        });
       }
 
-      return writeTrustSettingsAtomic(repoId, next, { dataDir, now, alreadyLocked: true });
+      if (hasBeastAction) {
+        auditEvents.push({
+          action: "beast_mode",
+          detail: {
+            conversationId: conversationId ?? "default",
+            beastOn: action.beastOn,
+          },
+        });
+      }
+
+function captureFileSnapshots(filePaths) {
+  const snapshots = [];
+  for (const filePath of filePaths) {
+    if (!filePath) continue;
+    try {
+      const existed = fs.existsSync(filePath);
+      const data = existed ? fs.readFileSync(filePath) : null;
+      snapshots.push({ filePath, existed, data });
+    } catch {
+      snapshots.push({ filePath, existed: false, data: null });
+    }
+  }
+  return snapshots;
+}
+
+function restoreFileSnapshots(snapshots) {
+  for (const snap of snapshots) {
+    try {
+      if (snap.existed && snap.data !== null) {
+        fs.writeFileSync(snap.filePath, snap.data);
+      } else {
+        fs.rmSync(snap.filePath, { force: true });
+      }
+    } catch {
+      void 0;
+    }
+  }
+}
+
+      const targetPaths = [
+        next ? path.join(storeDir, "settings.json") : null,
+        hasMetaAction ? path.join(storeDir, "meta.json") : null,
+        hasBeastAction ? resolveConversationModePath(repoId, conversationId, { dataDir })?.modePath : null,
+      ].filter(Boolean);
+      const preSnapshots = captureFileSnapshots(targetPaths);
+
+      for (const evt of auditEvents) {
+        appendSettingsAuditEntry({
+          repoId,
+          action: evt.action,
+          source: normalizedSource,
+          detail: evt.detail,
+          dataDir,
+          now,
+          alreadyLocked: true,
+        });
+      }
+
+      try {
+        if (next) {
+          saved = writeTrustSettingsAtomic(repoId, next, { dataDir, now, alreadyLocked: true });
+        }
+        if (hasMetaAction) {
+          writeRepoMetaAtomic(
+            repoId,
+            {
+              ...(meta && typeof meta === "object" ? meta : {}),
+              ...(workspaceDir ? { workspaceDir } : {}),
+            },
+            { dataDir, now, alreadyLocked: true },
+          );
+        }
+        if (hasBeastAction) {
+          modeSaved = writeConversationModeAtomic(
+            repoId,
+            conversationId,
+            { beastOn: action.beastOn },
+            { dataDir, now, alreadyLocked: true },
+          );
+        }
+      } catch (writeErr) {
+        restoreFileSnapshots(preSnapshots);
+        try {
+          appendSettingsAuditEntry({
+            repoId,
+            action: "aborted",
+            source: normalizedSource,
+            detail: {
+              actions: auditEvents.map((e) => e.action),
+              reason: writeErr?.message ?? String(writeErr),
+            },
+            dataDir,
+            now,
+            alreadyLocked: true,
+          });
+        } catch {
+          void 0;
+        }
+        throw writeErr;
+      }
     });
-  }
-
-  if (workspaceDir || meta) {
-    writeRepoMetaAtomic(
-      repoId,
-      {
-        ...(meta && typeof meta === "object" ? meta : {}),
-        ...(workspaceDir ? { workspaceDir } : {}),
-      },
-      { dataDir, now },
-    );
-  }
-
-  let modeSaved = null;
-  if (hasBeastAction) {
-    modeSaved = writeConversationModeAtomic(
-      repoId,
-      conversationId,
-      { beastOn: action.beastOn },
-      { dataDir, now },
-    );
   }
 
   const finalSettings = saved ?? readTrustSettings(repoId, { dataDir });
@@ -604,6 +765,19 @@ export function recordOutcomeWithTrustSync({
 } = {}) {
   const nowMs = Date.parse(now) || Date.now();
   const repoId = scope?.repoId ?? null;
+  if (repoId) {
+    const preStoreDir = resolveTrustStoreDir(repoId, { dataDir });
+    if (preStoreDir) {
+      withTrustStoreLock(preStoreDir, "settings.lock", () => {
+        const preAudit = readSettingsAudit(repoId, { dataDir });
+        if (!preAudit.chainValid || !preAudit.ok) {
+          throw new Error(
+            `Refusing outcome sync on broken audit chain (${preAudit.reason || "invalid chain"}). Run \`node scripts/trust/cli.mjs repair-audit --repo ${repoId}\`.`,
+          );
+        }
+      });
+    }
+  }
   const before = repoId ? evaluateRepoTrust({ repoId, conversationId, policy, dataDir, nowMs }) : null;
   const appended = appendOutcome({
     workspaceDir,
@@ -640,7 +814,12 @@ export function recordOutcomeWithTrustSync({
       const resetTs = new Date(Math.max(0, nowMs - 1)).toISOString();
       const hashesChanged = syncCategoryPolicyHashes(hashPatch, policy, resetTs);
       if (hashesChanged) {
-        writeTrustSettingsAtomic(effectiveRepoId, hashPatch, { dataDir, now, alreadyLocked: true });
+        appendSystemAuditAndWriteSettings(effectiveRepoId, hashPatch, {
+          action: "policy_reset",
+          detail: { category, triggerOutcome: outcome },
+          dataDir,
+          now,
+        });
       }
 
       const after = evaluateRepoTrust({ repoId: effectiveRepoId, policy, dataDir, nowMs });
@@ -648,7 +827,7 @@ export function recordOutcomeWithTrustSync({
       const nextCat = after.categories[category];
       if (prevCat && nextCat) {
         if (nextCat.level > prevCat.level && after.promotionMode === "auto" && category !== "governance") {
-          writeTrustSettingsAtomic(
+          appendSystemAuditAndWriteSettings(
             effectiveRepoId,
             {
               confirmedLevels: { [category]: nextCat.level },
@@ -661,26 +840,41 @@ export function recordOutcomeWithTrustSync({
                 ts: now,
               },
             },
-            { dataDir, now, alreadyLocked: true },
+            {
+              action: "auto_promote",
+              detail: { category, fromLvl: prevCat.level, toLvl: nextCat.level, triggerOutcome: outcome },
+              dataDir,
+              now,
+            },
           );
         } else if (appended.entry.y === 0 && prevCat.level > 0) {
           const demotedLevel = Math.min(nextCat.earnedLevel, Math.max(0, prevCat.level - 1));
-          writeTrustSettingsAtomic(
+          appendSystemAuditAndWriteSettings(
             effectiveRepoId,
             {
               confirmedLevels: { [category]: demotedLevel },
               lastAutoPromo: null,
             },
-            { dataDir, now, alreadyLocked: true },
+            {
+              action: "auto_demote",
+              detail: { category, fromLvl: prevCat.level, toLvl: demotedLevel, triggerOutcome: outcome },
+              dataDir,
+              now,
+            },
           );
         } else if (nextCat.level < prevCat.level) {
-          writeTrustSettingsAtomic(
+          appendSystemAuditAndWriteSettings(
             effectiveRepoId,
             {
               confirmedLevels: { [category]: nextCat.level },
               lastAutoPromo: null,
             },
-            { dataDir, now, alreadyLocked: true },
+            {
+              action: "level_sync",
+              detail: { category, fromLvl: prevCat.level, toLvl: nextCat.level, triggerOutcome: outcome },
+              dataDir,
+              now,
+            },
           );
         }
       }

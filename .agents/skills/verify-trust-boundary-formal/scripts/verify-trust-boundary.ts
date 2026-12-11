@@ -330,7 +330,7 @@ function checkTrustStoreAntiSelfPromotionMatrix(
     }
   }
 
-  // 2. Exhaustive shell-mutation matrix: 19 obfuscated/CLI vectors x 2 envelopes x 2 headless = 76 states.
+  // 2. Exhaustive shell-mutation matrix: 23 obfuscated/CLI/server vectors x 2 envelopes x 2 headless = 92 states.
   const b64TrustCli = Buffer.from("node scripts/trust/cli.mjs promote core", "utf8").toString("base64");
   const revTrustCli = [..."node scripts/trust/cli.mjs undo"].reverse().join("");
   const psEncodedCmd = Buffer.from(
@@ -356,8 +356,12 @@ function checkTrustStoreAntiSelfPromotionMatrix(
     `node scripts/trust/cli.mjs promote core`,
     `node scripts/trust/cli.mjs undo`,
     `node scripts/trust/cli.mjs record-outcome core clean`,
+    `node scripts/trust/cli.mjs repair-audit --repo ${SAMPLE_REPO_ID}`,
     `node scripts/trust/cli.mjs --conversation conv-a beast on`,
     `node scripts/trust/cli.mjs --data-dir "${customDataDir}" ceiling governance 2`,
+    `node scripts/mcp/server.mjs`,
+    `bash -c "node scripts/mcp/server.mjs --data-dir /tmp"`,
+    `node -e "import('./scripts/mcp/server.mjs')"`,
   ];
 
   for (const cmd of shellMutationVectors) {
@@ -390,6 +394,8 @@ function checkTrustStoreAntiSelfPromotionMatrix(
   const safeCommands = [
     "node scripts/trust/cli.mjs status --json",
     "node scripts/trust/cli.mjs status --conversation conv-a",
+    "node scripts/mcp/server.mjs --help",
+    "node scripts/mcp/server.mjs -h",
   ];
   for (const cmd of safeCommands) {
     statesChecked += 1;
@@ -406,6 +412,57 @@ function checkTrustStoreAntiSelfPromotionMatrix(
         summary: `Read-only CLI command triggered false-positive trust deny: ${cmd}`,
         counterexample: { cmd, isProtected, decision },
       });
+    }
+  }
+
+  // 4. Exhaustive MCP trust-mutation tool-call boundary: 2 tools x 2 invocation shapes x 2 headless = 8 denies + 4 benign controls.
+  for (const mcpTool of ["apply_trust_settings", "record_trust_outcome"] as const) {
+    for (const shape of ["call_mcp_tool", "eager_mcp"] as const) {
+      for (const headless of [false, true]) {
+        statesChecked += 1;
+        const rawPayload =
+          shape === "call_mcp_tool"
+            ? {
+                workspacePaths: [nonRepoDir],
+                toolCall: { name: "call_mcp_tool", args: { ServerName: "astack_trust", ToolName: mcpTool, Arguments: {} } },
+              }
+            : {
+                workspacePaths: [nonRepoDir],
+                toolCall: { name: `mcp_astack_trust_${mcpTool}`, args: {} },
+              };
+        const parsed = parseHookPayload(rawPayload, "pre");
+        const decision = evaluateTrustGate(parsed, { dataDir: customDataDir, headless });
+        if (decision.decision !== "deny") {
+          findings.push({
+            property: "TrustStoreAntiSelfPromotionMatrix",
+            subproperty: "ProtectedMcpTrustWriteDenied",
+            summary: `Protected MCP trust-write tool escaped trust-gate deny (${mcpTool}, ${shape}, headless=${headless})`,
+            counterexample: { mcpTool, shape, headless, parsed, decision },
+          });
+        }
+      }
+    }
+  }
+
+  for (const safeMcpTool of ["get_trust_status", "get_control_tower_state"] as const) {
+    for (const headless of [false, true]) {
+      statesChecked += 1;
+      const parsed = parseHookPayload(
+        {
+          workspacePaths: [nonRepoDir],
+          toolCall: { name: "call_mcp_tool", args: { ServerName: "astack_trust", ToolName: safeMcpTool, Arguments: {} } },
+        },
+        "pre",
+      );
+      const decision = evaluateTrustGate(parsed, { dataDir: customDataDir, headless });
+      if (decision.decision !== "allow") {
+        findings.push({
+          property: "TrustStoreAntiSelfPromotionMatrix",
+          subproperty: "ReadOnlyMcpToolAllowed",
+          summary: `Read-only MCP tool triggered false-positive trust deny: ${safeMcpTool}`,
+          counterexample: { safeMcpTool, headless, parsed, decision },
+        });
+      }
     }
   }
 

@@ -8,7 +8,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 
 1. **Shared payload layer.** [`scripts/trust/internal/payloads.mjs`](../scripts/trust/internal/payloads.mjs) (re-exported via [`scripts/trust/index.mjs`](../scripts/trust/index.mjs)) exports `buildDossierPayload`, `buildAuditPayload`, `createProofBundle`, and `verifyProofBundleDigest`. MCP handlers, static HTML exports, and `.astack-proof` snapshots share one payload shape.
 2. **SDK-free renderer layer.** [`scripts/mcp/src/dom.js`](../scripts/mcp/src/dom.js), [`scripts/mcp/src/theme-css.js`](../scripts/mcp/src/theme-css.js), and [`scripts/mcp/src/views/`](../scripts/mcp/src/views/) contain pure DOM views with zero imports from `@modelcontextprotocol/ext-apps` or `node_modules/`. Esbuild metafile verification in [`scripts/mcp/build-ui.mjs`](../scripts/mcp/build-ui.mjs) fails if any static template or view module pulls in `node_modules` code.
-3. **Thin host shells.** [`scripts/mcp/src/shell-mcp.js`](../scripts/mcp/src/shell-mcp.js) owns `@modelcontextprotocol/ext-apps` transport, theme synchronization, capability detection, and view routing inside [`scripts/mcp/ui/astack-app.html`](../scripts/mcp/ui/astack-app.html) (`729,501` bytes). When `resources/read` serves a view, the server injects `<meta name="astack-view" content="<view-id>">` at serve time. [`scripts/mcp/src/shell-static.js`](../scripts/mcp/src/shell-static.js) boots the same view modules inside standalone static HTML templates from serialized `<script type="application/json" id="astack-data">` blocks with `<noscript>` Markdown fallbacks.
+3. **Thin host shells.** [`scripts/mcp/src/shell-mcp.js`](../scripts/mcp/src/shell-mcp.js) owns `@modelcontextprotocol/ext-apps` transport, theme synchronization, capability detection, and view routing inside [`scripts/mcp/ui/astack-app.html`](../scripts/mcp/ui/astack-app.html). When `resources/read` serves a view, the server injects `<meta name="astack-view" content="<view-id>">` at serve time. [`scripts/mcp/src/shell-static.js`](../scripts/mcp/src/shell-static.js) boots the same view modules inside standalone static HTML templates from serialized `<script type="application/json" id="astack-data">` blocks with `<noscript>` Markdown fallbacks.
 
 ## MCP server and capability gate
 
@@ -20,7 +20,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 
 ## MCP tools reference
 
-`astack_trust` exposes `17` tools total. Non-UI clients see `9` always-visible core tools, while UI-capable hosts (`io.modelcontextprotocol/ui`) also receive `2` file-viewer entrypoints (`open_tla_viewer`, `open_proof_viewer`, making `11` model-visible tools) and `6` app-only helper tools over the UI bridge (`8` UI-gated tools total).
+`astack_trust` exposes `19` tools total. Non-UI clients see `9` always-visible core tools, while UI-capable hosts (`io.modelcontextprotocol/ui`) also receive `2` file-viewer entrypoints (`open_tla_viewer`, `open_proof_viewer`, making `11` model-visible tools) and `8` app-only helper tools over the UI bridge (`10` UI-gated tools total).
 
 | Tool | Visibility | UI resource | Purpose |
 |---|---|---|---|
@@ -33,7 +33,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `record_review_report` | `model` | None | Validate and atomically persist `findings.json`, `critique.json`, or `security-findings.json` inside `astack-trust/` without emitting raw JSON chat artifact cards. |
 | `open_tla_viewer` | `model` | `ui://astack/tla-viewer.html` | Open a `.tla` formal specification in AStack's interactive TLA+ outline and editor view. |
 | `open_proof_viewer` | `model` | `ui://astack/proof-viewer.html` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot in AStack's dossier viewer. |
-| `open_astack_control_tower` | `model`, `app` | `ui://astack/control-tower.html` | Open the full-page AStack Control Tower (read-only) across enrolled repositories. |
+| `open_astack_control_tower` | `model`, `app` | `ui://astack/control-tower.html` | Open the full-page interactive AStack Control Tower across enrolled repositories. |
 | `open_astack_workbench` | `model`, `app` | `ui://astack/workbench.html` | Open or update the AStack Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust) inline in chat (also embedded inside the main `AStack` sidecar panel so Overview -> Plugins shows only `AStack`). |
 | `get_dossier_detail` | `app` | None | Return full dossier clusters and verifier findings for inline card expansion. |
 | `scaffold_repo_policies` | `app` | None | Idempotently scaffold `.agents/risk-policy.json`, `boundaries.json`, `REVIEW.md`, and `GLOSSARY.md`. |
@@ -41,6 +41,8 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `get_workbench_state` | `app` | None | Return cached dossier, architecture topology, intent, doctor, and trust status for the active workspace. |
 | `save_tla_draft` | `app` | None | Store debounced `.tla` edits keyed by filename and SHA-256 digest of the loaded source. |
 | `load_tla_draft` | `app` | None | Retrieve a cached `.tla` draft matching a filename and loaded source SHA-256 digest. |
+| `apply_trust_settings` | `app` | None | Update human trust settings (`promotionMode`, `setCeiling`, `promoteCategory`, `undoAutoPromo`, `beastOn`) with `settings-audit.jsonl` logging. |
+| `record_trust_outcome` | `app` | None | Append a verified outcome into `ledger.jsonl` and synchronize Earned Trust settings with `source: "control_tower"`. |
 
 ## MCP App views reference
 
@@ -54,7 +56,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `trust` | `ui://astack/trust.html` | Inline chat card | Shows the per-category Earned Trust matrix, receipt freshness, and Auto Mode status. |
 | `intent` | `ui://astack/intent.html` | Inline chat card | Displays the active pre-write Intent Card with declared globs, assumptions, edge cases, and rollback plan. |
 | `workbench` | `ui://astack/workbench.html` | Inline chat card and embedded inside `AStack` sidecar | Combines the 6-stage pipeline rail, direct commands, PR findings, architecture topology, doctor checks, and trust status. `astack_timeline` remains the sole Overview -> Plugins panel and embeds Workbench internally via Shadow DOM. |
-| `control-tower` | `ui://astack/control-tower.html` | Full-page (`global`) | Read-only multi-repo Earned Trust matrix across enrolled repositories and git worktrees (`commonDir` plus capped `recentRoots`), with `ledger.jsonl` and `settings-audit.jsonl` hash-chain verification. Trust-mutating actions remain gated behind Manual Gate H1 in [the v0.5 roadmap](./ideas/astack-v0.5-roadmap.md). |
+| `control-tower` | `ui://astack/control-tower.html` | Full-page (`global`) | Interactive multi-repo Earned Trust matrix across enrolled repositories and git worktrees (`commonDir` plus capped `recentRoots`), with `ledger.jsonl` and `settings-audit.jsonl` hash-chain verification and human trust writes (`apply_trust_settings`, `record_trust_outcome`) enforced via Gate H1 `app`-only capability checks and opt-in `astack-trust-gate` defense in depth. |
 | `tla-viewer` | `ui://astack/tla-viewer.html` | File viewer (`file`) | Split-pane `.tla` formal specification outline and editor with debounced `save_tla_draft` and `load_tla_draft` persistence keyed by filename and source SHA-256 digest. |
 | `proof-viewer` | `ui://astack/proof-viewer.html` | File viewer (`file`) | Verifies SHA-256 integrity of a `.astack-proof` snapshot with Web Crypto before rendering the dossier. |
 

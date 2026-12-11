@@ -74,12 +74,15 @@ const MUTATING_TRUST_CLI_CMDS = new Set([
   "promote",
   "undo",
   "record-outcome",
+  "repair-audit",
 ]);
 
 const TRUST_CLI_VALUE_FLAGS = new Set([
   "--cwd",
   "--data-dir",
   "--base",
+  "--repo",
+  "--reason",
   "--conversation",
   "--sha",
   "--risk",
@@ -117,7 +120,7 @@ const SHELL_AND_INTERPRETER_VERBS = new Set([
 const PWSH_ENCODED_FLAG_RE =
   /^[-/](?:e|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)(?::.*)?$/i;
 const PROTECTED_INLINE_CODE_RE =
-  /(?:plugin[-_]data[\\/]astack[\\/]trust|scripts[\\/]trust|\bsettings\.json\b|\bledger\.jsonl\b|\bcli\.mjs\b|\bapplyTrustSettingsAction\b|\bappendOutcome\b|\bwriteTrustSettingsAtomic\b|\bwriteConversationModeAtomic\b)/i;
+  /(?:plugin[-_]data[\\/]astack[\\/]trust|scripts[\\/]trust|\bsettings\.json\b|\bledger\.jsonl\b|\bsettings-audit\.jsonl\b|\bcli\.mjs\b|\bserver\.mjs\b|\bapplyTrustSettingsAction\b|\bappendOutcome\b|\bwriteTrustSettingsAtomic\b|\bwriteConversationModeAtomic\b)/i;
 const PROTECTED_INLINE_PARTS_RE =
   /\bscripts\b[^;\n]{0,40}\btrust\b|\bplugin[-_]data\b[^;\n]{0,40}\btrust\b/i;
 const TAINTED_VAR_VALUE_RE =
@@ -201,6 +204,20 @@ function hasMutatingTrustCliSubcommand(tokens, scriptIdx) {
     return MUTATING_TRUST_CLI_CMDS.has(arg);
   }
   return false;
+}
+
+function isHelpOnlyMcpInvocation(tokens, scriptIdx) {
+  let sawHelp = false;
+  for (let j = scriptIdx + 1; j < tokens.length; j++) {
+    const arg = String(tokens[j] ?? "").replace(/["'`\u2018-\u201d\\]/g, "").toLowerCase();
+    if (!arg) continue;
+    if (arg === "--help" || arg === "-h") {
+      sawHelp = true;
+      continue;
+    }
+    return false;
+  }
+  return sawHelp;
 }
 
 function extractXargsTargetCommand(stage) {
@@ -839,6 +856,17 @@ export function isProtectedTrustShellCommand(command, options = {}, _depth = 0) 
       if (isTrustCli && hasMutatingTrustCliSubcommand(tokens, i)) {
         return true;
       }
+      const isMcpServer =
+        cleanTok.endsWith("scripts/mcp/server.mjs") ||
+        cleanTok.endsWith("/mcp/server.mjs") ||
+        cleanTok === "mcp/server.mjs" ||
+        joinedTok.endsWith("scripts/mcp/server.mjs") ||
+        joinedTok.endsWith("/mcp/server.mjs") ||
+        realTok.endsWith("scripts/mcp/server.mjs") ||
+        realTok.endsWith("/mcp/server.mjs");
+      if (isMcpServer && !isHelpOnlyMcpInvocation(tokens, i)) {
+        return true;
+      }
     }
 
     const unquotedNormSeg = normalizePosixLower(segment.replace(/["'`\u2018-\u201d]/g, ""));
@@ -1429,6 +1457,15 @@ export function evaluateTrustGate(event, options = {}) {
       return {
         decision: "deny",
         reason: "AStack trust-gate: shell commands modifying protected trust ledger or human settings are forbidden.",
+      };
+    }
+    if (
+      event.kind === "tool-mcp" &&
+      /(?:^|_)(?:apply_trust_settings|record_trust_outcome)$/i.test(String(event.toolName ?? ""))
+    ) {
+      return {
+        decision: "deny",
+        reason: "AStack trust-gate: agent calls to Control Tower trust mutation tools are forbidden.",
       };
     }
   } catch {

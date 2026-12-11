@@ -1,22 +1,20 @@
-import { execFileSync } from "node:child_process";
-import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  OUTCOME_SCORES,
+  TRUST_CATEGORIES,
+  applyTrustSettingsAction,
   buildAuditPayload,
   buildDossierPayload,
-  computeFreshness,
   evaluateIntentScope,
   evaluateRepoTrust,
-  formatPipelineRail,
   listEnrolledRepos,
   loadRiskPolicy,
   persistReviewReport,
-  readEvidenceSnapshot,
   readHeadShaFast,
-  readIntentCard,
-  readMergedReceipts,
   recordIntentCard,
+  recordOutcomeWithTrustSync,
   recordRollbackReceipt,
   resolveBaseRef,
   resolveConversationModePath,
@@ -28,13 +26,18 @@ import {
 } from "../trust/index.mjs";
 import { scaffoldRepoPolicies } from "../../skills/setup-astack/scripts/init-repo-policy.mjs";
 import { runWorkspaceDoctor } from "../../skills/setup-astack/scripts/setup-banner.mjs";
-import {
-  buildCommandLauncherPayload,
-  COMMAND_CATALOG_PATHS,
-  mapWorkbenchStageToCatalogId,
-} from "./command-dispatch.mjs";
 import { buildUiResourcesFromViews } from "./views.mjs";
+import {
+  getTrustStatusSnapshot,
+  getWorkbenchState,
+  invalidateWorkbenchCache,
+  resolveToolConversationId,
+  statStamp,
+} from "./workbench-state.mjs";
 
+export { getWorkbenchState };
+
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MAX_TEXT_CHARS = 120_000;
 
 function truncateText(text, limit = MAX_TEXT_CHARS) {
@@ -315,7 +318,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: "open_astack_control_tower",
     title: "AStack Control Tower",
-    description: "Open the full-page AStack Control Tower (read-only) across enrolled repositories.",
+    description: "Open the full-page interactive AStack Control Tower across enrolled repositories.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -448,12 +451,66 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: "apply_trust_settings",
+    title: "Apply Control Tower Trust Settings",
+    description:
+      "App-only mutation tool updating human trust settings (promotion mode, category ceilings, manual promotions, auto undo, or per-conversation Auto Mode) with settings-audit logging.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["repoId"],
+      properties: {
+        repoId: { type: "string", description: "Enrolled repository ID." },
+        conversationId: { type: "string", description: "Optional conversation identifier for Auto Mode toggles." },
+        promotionMode: { type: "string", enum: ["manual", "auto"] },
+        setCeiling: {
+          type: "object",
+          additionalProperties: false,
+          required: ["category", "ceiling"],
+          properties: {
+            category: { type: "string", enum: [...TRUST_CATEGORIES] },
+            ceiling: { type: "integer", minimum: 1, maximum: 3 },
+          },
+        },
+        promoteCategory: { type: "string", enum: [...TRUST_CATEGORIES] },
+        undoAutoPromo: { type: "boolean" },
+        beastOn: { type: "boolean" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "record_trust_outcome",
+    title: "Record Control Tower Trust Outcome",
+    description:
+      "App-only mutation tool appending a verified outcome into the repository hash chain and syncing Earned Trust settings.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["repoId", "category", "outcome"],
+      properties: {
+        repoId: { type: "string", description: "Enrolled repository ID." },
+        category: { type: "string", enum: [...TRUST_CATEGORIES] },
+        outcome: { type: "string", enum: Object.keys(OUTCOME_SCORES) },
+        headSha: { type: "string", description: "Optional 40-hex commit SHA (defaults to current HEAD of activeRoot)." },
+        predictedR: { type: "number", minimum: 0, maximum: 1 },
+        prNumber: { type: "integer", minimum: 1 },
+        note: { type: "string" },
+        conversationId: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
 ];
-
-function resolveToolConversationId(args = {}) {
-  const raw = args.conversationId ?? process.env.ANTIGRAVITY_CONVERSATION_ID ?? "";
-  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
-}
 
 function handleCompilePrDossier(args = {}, context = {}) {
   const workspaceDir = path.resolve(args.cwd || process.cwd());
@@ -511,81 +568,10 @@ function handleDoctorWorkspace(args = {}) {
 }
 
 function handleGetTrustStatus(args = {}, context = {}) {
-  const workspaceDir = path.resolve(args.cwd || process.cwd());
-  const artifactDir = args.artifactDir || null;
-  const conversationId = resolveToolConversationId(args);
-  const scope = resolveWorkspaceScope(workspaceDir);
-  const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
-  const receipts = trustDir ? readMergedReceipts(trustDir) : [];
-  const evidence = trustDir ? readEvidenceSnapshot(trustDir) : null;
-  const headSha = readHeadShaFast(workspaceDir);
-  const freshness = computeFreshness({ receipts, headSha, priorEvidence: evidence });
-  const baseRef = scope.kind === "enrolled_repo" ? scope.baseRef : resolveBaseRef(workspaceDir);
-  const { present: policyPresent, policy } = loadRiskPolicy(workspaceDir, { baseRef });
-  const rail = formatPipelineRail({ playbook: args.playbook || "feature", policy });
-  const trust =
-    scope.kind !== "non_repo"
-      ? evaluateRepoTrust({
-          repoId: scope.repoId,
-          conversationId,
-          policy,
-          dataDir: context.dataDir ?? null,
-        })
-      : null;
-
-  const calibration = trust
-    ? {
-        chainValid: trust.chainValid,
-        frozen: trust.frozen,
-        totalOutcomes: trust.totalOutcomes,
-        maxBrierScore: trust.maxBrierScore,
-        byCategory: Object.fromEntries(
-          trust.categoryList.map((c) => [
-            c.id,
-            {
-              level: c.level,
-              ceiling: c.ceiling,
-              score: c.score,
-              brier: c.brier,
-              clean: c.clean,
-              edited: c.edited,
-              reverted: c.reverted,
-              promoReady: c.promoReady,
-            },
-          ]),
-        ),
-      }
-    : null;
-
-  const trustLine =
-    scope.kind === "non_repo"
-      ? "Scope: non_repo (AStack trust inactive)"
-      : scope.kind === "git_unregistered"
-        ? `Scope: git_unregistered (repoId=${scope.repoId}, Trust OFF)${scope.enrollment?.hint ? ` — ${scope.enrollment.hint}` : ""}`
-        : `Scope: enrolled_repo (repoId=${scope.repoId}, beast=${trust.beastOn ? "on" : "off"}, promotion=${trust.promotionMode}, chain=${trust.chainValid ? "valid" : "BROKEN"})`;
-
-  const text = [
-    `HEAD: ${headSha ?? "none"} | Freshness: ${freshness} | Receipts: ${receipts.length} | TrustDir: ${trustDir ?? "none"}`,
-    trustLine,
-    "",
-    rail,
-  ].join("\n");
-
+  const { text, structuredContent } = getTrustStatusSnapshot(args, { dataDir: context.dataDir ?? null });
   return {
     content: [{ type: "text", text }],
-    structuredContent: {
-      workspaceDir,
-      scope,
-      trustDir,
-      headSha,
-      freshness,
-      receiptCount: receipts.length,
-      policyPresent,
-      evidence,
-      trust,
-      calibration,
-      recentReceipts: receipts.slice(-20),
-    },
+    structuredContent,
   };
 }
 
@@ -737,13 +723,13 @@ function handleOpenProofViewer(args = {}) {
 
 const controlTowerEvalCache = new Map();
 
-function statStamp(filePath) {
-  if (!filePath) return "none";
+function readTrustGateEnabled() {
   try {
-    const st = fs.statSync(filePath);
-    return `${st.mtimeMs}:${st.size}`;
+    const hooksPath = path.join(PLUGIN_ROOT, "hooks.json");
+    const parsed = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
+    return parsed?.["astack-trust-gate"]?.enabled === true;
   } catch {
-    return "missing";
+    return false;
   }
 }
 
@@ -752,6 +738,7 @@ function handleGetControlTowerState(args = {}, context = {}) {
   const dataDir = context.dataDir ?? null;
   const conversationId = resolveToolConversationId(args);
   const resolvedDataDir = resolvePluginDataDir({ dataDir });
+  const trustGateEnabled = readTrustGateEnabled();
   const rawRepos = listEnrolledRepos({ dataDir });
   let allWarm = rawRepos.length > 0;
 
@@ -764,8 +751,9 @@ function handleGetControlTowerState(args = {}, context = {}) {
     let evaluation = controlTowerEvalCache.get(cacheKey);
     if (!evaluation) {
       allWarm = false;
+      const baseRef = repo.baseRef || (repo.activeRoot ? resolveBaseRef(repo.activeRoot) : null) || "main";
       const { policy } = repo.activeRoot
-        ? loadRiskPolicy(repo.activeRoot, { baseRef: repo.baseRef || "main" })
+        ? loadRiskPolicy(repo.activeRoot, { baseRef })
         : { policy: undefined };
       evaluation = evaluateRepoTrust({
         repoId: repo.repoId,
@@ -804,149 +792,174 @@ function handleGetControlTowerState(args = {}, context = {}) {
       selectedRepoId,
       latencyMs,
       cacheHit: allWarm,
+      trustGateEnabled,
       repos,
     },
   };
 }
 
-const workbenchCache = new Map();
-
-function getDirtyHash(workspaceDir) {
-  try {
-    const out = execFileSync(
-      "git",
-      ["--no-optional-locks", "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
-      {
-        cwd: workspaceDir,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      },
+function resolveEnrolledRepoStrict(repoId, { dataDir = null } = {}) {
+  if (typeof repoId !== "string" || !repoId.trim()) {
+    throw new Error("repoId is required");
+  }
+  const normalizedId = repoId.trim().toLowerCase();
+  const repo = listEnrolledRepos({ dataDir }).find((r) => r.repoId === normalizedId);
+  if (!repo) {
+    throw new Error(`Enrolled repository "${normalizedId}" not found in trust store.`);
+  }
+  if (!repo.activeRoot) {
+    throw new Error(`Enrolled repository "${normalizedId}" has no accessible activeRoot; refusing mutation.`);
+  }
+  const baseRef = repo.baseRef || resolveBaseRef(repo.activeRoot);
+  const policyRes = loadRiskPolicy(repo.activeRoot, { baseRef });
+  if (!policyRes.present || policyRes.error) {
+    throw new Error(
+      `Failed to load base-branch .agents/risk-policy.json for "${normalizedId}": ${policyRes.error || "policy absent on base ref"}`,
     );
-    const stamps = [out];
-    if (out.trim()) {
-      try {
-        const cachedRaw = execFileSync(
-          "git",
-          ["--no-optional-locks", "diff", "--cached", "--raw"],
-          {
-            cwd: workspaceDir,
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "pipe"],
-          },
-        );
-        stamps.push(`cached:${cachedRaw}`);
-      } catch {
-        stamps.push("cached:unavailable");
-      }
-      for (const line of out.split(/\r?\n/)) {
-        if (!line || line.length < 4) continue;
-        let rel = line.slice(3).trim();
-        const arrowIdx = rel.indexOf(" -> ");
-        if (arrowIdx !== -1) rel = rel.slice(arrowIdx + 4).trim();
-        if (rel.startsWith('"') && rel.endsWith('"')) rel = rel.slice(1, -1);
-        if (rel) stamps.push(`${rel}:${statStamp(path.resolve(workspaceDir, rel))}`);
-      }
-    }
-    return crypto.createHash("sha256").update(stamps.join("\n"), "utf8").digest("hex").slice(0, 16);
-  } catch {
-    return "no-git";
   }
+  const scope = resolveWorkspaceScope(repo.activeRoot, { baseRef });
+  if (scope.kind !== "enrolled_repo") {
+    throw new Error(`Repository "${normalizedId}" is not currently enrolled on base branch "${baseRef || "unknown"}".`);
+  }
+  return { repo, scope, policy: policyRes.policy, baseRef };
 }
 
-function collectTrustDirStamps(trustDir) {
-  if (!trustDir || !fs.existsSync(trustDir)) return "no-trust-dir";
-  const parts = [];
-  for (const fixed of ["findings.json", "critique.json", "security-findings.json", "proof-manifest.json"]) {
-    parts.push(`${fixed}:${statStamp(path.join(trustDir, fixed))}`);
-  }
-  try {
-    const entries = fs.readdirSync(trustDir).filter((n) => /^(?:intent\..*\.json|receipts\..*\.jsonl)$/i.test(n)).sort();
-    for (const name of entries) {
-      parts.push(`${name}:${statStamp(path.join(trustDir, name))}`);
-    }
-  } catch {
-    parts.push("err-readdir");
-  }
-  return parts.join("|");
+function invalidateTrustAndWorkbenchCaches() {
+  controlTowerEvalCache.clear();
+  invalidateWorkbenchCache();
 }
 
-const WORKBENCH_TABS = new Set(["rail", "commands", "findings", "topology", "doctor"]);
-
-/**
- * Builds or returns the cached read-only AStack Workbench payload for MCP and embedded sidecar callers.
- */
-export function getWorkbenchState(args = {}, { dataDir = null, logStderr = false } = {}) {
-  const t0 = performance.now();
-  const workspaceDir = path.resolve(args.cwd || process.cwd());
-  const artifactDir = args.artifactDir || null;
+function handleApplyTrustSettings(args = {}, context = {}) {
+  const dataDir = context.dataDir ?? null;
   const conversationId = resolveToolConversationId(args);
-  const resolvedDataDir = resolvePluginDataDir({ dataDir });
-  const stage = typeof args.stage === "string" && args.stage.trim() ? args.stage.trim() : null;
-  const tab = typeof args.tab === "string" && WORKBENCH_TABS.has(args.tab.trim()) ? args.tab.trim() : null;
+  const { repo, policy } = resolveEnrolledRepoStrict(args.repoId, { dataDir });
 
-  const scope = resolveWorkspaceScope(workspaceDir);
-  const repoRoot = scope.repoRoot || workspaceDir;
-  const trustDir = resolveTrustDir({ workspaceDir, artifactDir });
-  const storeDir = scope.repoId ? resolveTrustStoreDir(scope.repoId, { dataDir }) : null;
-  const sessionPath = scope.repoId
-    ? resolveConversationModePath(scope.repoId, conversationId || "default", { dataDir })?.modePath
-    : null;
-  const headSha = readHeadShaFast(workspaceDir) || "no-head";
-  const dirtyHash = getDirtyHash(workspaceDir);
-  const trustStamps = collectTrustDirStamps(trustDir);
-  const storeStamps = storeDir
-    ? ["settings.json", "ledger.jsonl", "settings-audit.jsonl"].map((f) => `${f}:${statStamp(path.join(storeDir, f))}`).join("|")
-    : "no-store";
-  const catalogStamps = COMMAND_CATALOG_PATHS.map((p) => `${path.basename(p)}:${statStamp(p)}`).join("|");
-  const cacheKey = `${resolvedDataDir}::${repoRoot}::${artifactDir || "no-artifact"}::${trustDir || "no-trust-dir"}::${headSha}::${dirtyHash}::${trustStamps}::${storeStamps}::${statStamp(sessionPath)}::${catalogStamps}::${conversationId || "default"}`;
-
-  let cached = workbenchCache.get(cacheKey);
-  const cacheHit = Boolean(cached);
-  if (!cached) {
-    const isGitRepo = scope.kind !== "non_repo";
-    const dossier = isGitRepo
-      ? buildDossierPayload({ cwd: workspaceDir, artifactDir, dataDir, conversationId, writeEvidence: false }).payload
-      : { evidence: null, viewModel: null };
-    const audit = buildAuditPayload({ cwd: workspaceDir, includeUris: true }).payload;
-    const doctor = runWorkspaceDoctor({ cwd: workspaceDir });
-    const trustStatus = handleGetTrustStatus({ cwd: workspaceDir, artifactDir, conversationId }, { dataDir }).structuredContent;
-    const intent = trustDir ? readIntentCard(trustDir, conversationId || "default") : null;
-    const commands = buildCommandLauncherPayload({ stage: null });
-    cached = {
-      workspaceDir,
-      artifactDir,
-      conversationId,
-      dossier,
-      audit,
-      doctor,
-      trustStatus,
-      intent: intent ? { intent } : {},
-      commands,
-    };
-    if (workbenchCache.size > 16) {
-      const oldest = workbenchCache.keys().next().value;
-      workbenchCache.delete(oldest);
+  const action = {};
+  if (args.promotionMode !== undefined) {
+    action.promotionMode = args.promotionMode;
+  }
+  if (args.setCeiling !== undefined) {
+    if (!args.setCeiling || typeof args.setCeiling !== "object" || Array.isArray(args.setCeiling)) {
+      throw new Error("setCeiling must be an object with { category, ceiling }");
     }
-    workbenchCache.set(cacheKey, cached);
+    const extraKeys = Object.keys(args.setCeiling).filter((k) => k !== "category" && k !== "ceiling");
+    if (extraKeys.length > 0) {
+      throw new Error(`Unexpected setCeiling field(s): ${extraKeys.join(", ")}`);
+    }
+    const { category, ceiling } = args.setCeiling;
+    if (typeof category !== "string" || !TRUST_CATEGORIES.includes(category)) {
+      throw new Error(`Invalid setCeiling.category: ${String(category)}`);
+    }
+    if (typeof ceiling !== "number" || !Number.isInteger(ceiling) || ceiling < 1 || ceiling > 3) {
+      throw new Error("setCeiling.ceiling must be an integer 1, 2, or 3");
+    }
+    if (category === "governance" && ceiling > 2) {
+      throw new Error("governance ceiling cannot exceed L2");
+    }
+    action.setCeiling = { category, ceiling };
+  }
+  if (args.promoteCategory !== undefined) {
+    if (typeof args.promoteCategory !== "string" || !TRUST_CATEGORIES.includes(args.promoteCategory)) {
+      throw new Error(`Invalid promoteCategory: ${String(args.promoteCategory)}`);
+    }
+    action.promoteCategory = args.promoteCategory;
+  }
+  if (args.undoAutoPromo === true) {
+    action.undoAutoPromo = true;
+  }
+  if (typeof args.beastOn === "boolean") {
+    action.beastOn = args.beastOn;
+  }
+  if (Object.keys(action).length === 0) {
+    throw new Error("At least one trust settings mutation field is required.");
   }
 
-  const latencyMs = Number((performance.now() - t0).toFixed(2));
-  if (logStderr) {
-    process.stderr.write(
-      `[astack-mcp] get_workbench_state cache=${cacheHit ? "warm" : "cold"} latencyMs=${latencyMs} stage=${stage || "none"}\n`,
-    );
-  }
+  const res = applyTrustSettingsAction({
+    repoId: repo.repoId,
+    conversationId,
+    policy,
+    action,
+    source: "control_tower",
+    dataDir,
+  });
+  invalidateTrustAndWorkbenchCaches();
 
+  const refreshed = handleGetControlTowerState({ repoId: repo.repoId, conversationId: conversationId ?? undefined }, context);
   return {
-    ...cached,
-    commands: {
-      ...cached.commands,
-      activeStageId: mapWorkbenchStageToCatalogId(stage),
+    content: [{ type: "text", text: `Applied Control Tower trust settings for ${repo.name} (${repo.repoId}).` }],
+    structuredContent: {
+      ok: true,
+      repoId: repo.repoId,
+      source: "control_tower",
+      settings: res.settings,
+      trust: res.trust,
+      controlTower: refreshed.structuredContent,
     },
-    stage,
-    tab,
-    cacheHit,
-    latencyMs,
+  };
+}
+
+function handleRecordTrustOutcome(args = {}, context = {}) {
+  const dataDir = context.dataDir ?? null;
+  const conversationId = resolveToolConversationId(args);
+  const { repo, scope, policy, baseRef } = resolveEnrolledRepoStrict(args.repoId, { dataDir });
+
+  if (typeof args.category !== "string" || !TRUST_CATEGORIES.includes(args.category)) {
+    throw new Error(`Invalid category: ${String(args.category)}`);
+  }
+  if (typeof args.outcome !== "string" || !Object.hasOwn(OUTCOME_SCORES, args.outcome)) {
+    throw new Error(`Invalid outcome: ${String(args.outcome)}`);
+  }
+  const headSha =
+    (typeof args.headSha === "string" && args.headSha.trim()) || readHeadShaFast(repo.activeRoot);
+  if (!headSha) {
+    throw new Error(`Cannot record outcome for "${repo.repoId}": unable to resolve commit headSha.`);
+  }
+  const predictedR = args.predictedR === undefined ? 0 : Number(args.predictedR);
+  if (!Number.isFinite(predictedR) || predictedR < 0 || predictedR > 1) {
+    throw new Error("predictedR must be a number in [0, 1]");
+  }
+  let prNumber = null;
+  if (args.prNumber !== undefined) {
+    if (typeof args.prNumber !== "number" || !Number.isInteger(args.prNumber) || args.prNumber < 1) {
+      throw new Error("prNumber must be a positive integer");
+    }
+    prNumber = args.prNumber;
+  }
+
+  const res = recordOutcomeWithTrustSync({
+    workspaceDir: repo.activeRoot,
+    scope,
+    policy,
+    category: args.category,
+    outcome: args.outcome,
+    headSha,
+    predictedR,
+    prNumber,
+    source: "control_tower",
+    note: typeof args.note === "string" ? args.note : "",
+    dataDir,
+    baseRef,
+    conversationId,
+  });
+  invalidateTrustAndWorkbenchCaches();
+
+  const refreshed = handleGetControlTowerState({ repoId: repo.repoId, conversationId: conversationId ?? undefined }, context);
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Recorded ${args.outcome} for ${repo.name} (${args.category}) via Control Tower.`,
+      },
+    ],
+    structuredContent: {
+      ok: true,
+      repoId: repo.repoId,
+      source: "control_tower",
+      duplicate: Boolean(res.duplicate),
+      entry: res.entry,
+      trust: res.trust,
+      controlTower: refreshed.structuredContent,
+    },
   };
 }
 
@@ -1091,6 +1104,10 @@ export function dispatchToolCall(name, args = {}, context = {}) {
       case "open_astack_control_tower":
       case "get_control_tower_state":
         return handleGetControlTowerState(args, context);
+      case "apply_trust_settings":
+        return handleApplyTrustSettings(args, context);
+      case "record_trust_outcome":
+        return handleRecordTrustOutcome(args, context);
       case "open_astack_workbench":
       case "get_workbench_state":
         return handleGetWorkbenchState(args, context);

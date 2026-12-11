@@ -2,7 +2,7 @@
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "astack",
   "displayName": "AStack",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Turn Google Antigravity into a disciplined engineering loop: 70 skills, 26 playbooks, 6 agents, split trust hooks, and multi-axis visual PR reviews that prove code works before merge.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
