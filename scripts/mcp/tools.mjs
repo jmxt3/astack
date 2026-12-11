@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+  OUTCOME_SCORES,
+  TRUST_CATEGORIES,
+  applyTrustSettingsAction,
   buildAuditPayload,
   buildDossierPayload,
   evaluateIntentScope,
@@ -10,7 +14,9 @@ import {
   persistReviewReport,
   readHeadShaFast,
   recordIntentCard,
+  recordOutcomeWithTrustSync,
   recordRollbackReceipt,
+  resolveBaseRef,
   resolveConversationModePath,
   resolvePluginDataDir,
   resolveTrustDir,
@@ -31,6 +37,7 @@ import {
 
 export { getWorkbenchState };
 
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const MAX_TEXT_CHARS = 120_000;
 
 function truncateText(text, limit = MAX_TEXT_CHARS) {
@@ -444,6 +451,65 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: "apply_trust_settings",
+    title: "Apply Control Tower Trust Settings",
+    description:
+      "App-only mutation tool updating human trust settings (promotion mode, category ceilings, manual promotions, auto undo, or per-conversation Auto Mode) with settings-audit logging.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["repoId"],
+      properties: {
+        repoId: { type: "string", description: "Enrolled repository ID." },
+        conversationId: { type: "string", description: "Optional conversation identifier for Auto Mode toggles." },
+        promotionMode: { type: "string", enum: ["manual", "auto"] },
+        setCeiling: {
+          type: "object",
+          additionalProperties: false,
+          required: ["category", "ceiling"],
+          properties: {
+            category: { type: "string", enum: [...TRUST_CATEGORIES] },
+            ceiling: { type: "integer", minimum: 1, maximum: 3 },
+          },
+        },
+        promoteCategory: { type: "string", enum: [...TRUST_CATEGORIES] },
+        undoAutoPromo: { type: "boolean" },
+        beastOn: { type: "boolean" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
+  {
+    name: "record_trust_outcome",
+    title: "Record Control Tower Trust Outcome",
+    description:
+      "App-only mutation tool appending a verified outcome into the repository hash chain and syncing Earned Trust settings.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["repoId", "category", "outcome"],
+      properties: {
+        repoId: { type: "string", description: "Enrolled repository ID." },
+        category: { type: "string", enum: [...TRUST_CATEGORIES] },
+        outcome: { type: "string", enum: Object.keys(OUTCOME_SCORES) },
+        headSha: { type: "string", description: "Optional 40-hex commit SHA (defaults to current HEAD of activeRoot)." },
+        predictedR: { type: "number", minimum: 0, maximum: 1 },
+        prNumber: { type: "integer", minimum: 1 },
+        note: { type: "string" },
+        conversationId: { type: "string" },
+      },
+    },
+    _meta: {
+      ui: {
+        visibility: ["app"],
+      },
+    },
+  },
 ];
 
 function handleCompilePrDossier(args = {}, context = {}) {
@@ -657,11 +723,22 @@ function handleOpenProofViewer(args = {}) {
 
 const controlTowerEvalCache = new Map();
 
+function readTrustGateEnabled() {
+  try {
+    const hooksPath = path.join(PLUGIN_ROOT, "hooks.json");
+    const parsed = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
+    return parsed?.["astack-trust-gate"]?.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
 function handleGetControlTowerState(args = {}, context = {}) {
   const t0 = performance.now();
   const dataDir = context.dataDir ?? null;
   const conversationId = resolveToolConversationId(args);
   const resolvedDataDir = resolvePluginDataDir({ dataDir });
+  const trustGateEnabled = readTrustGateEnabled();
   const rawRepos = listEnrolledRepos({ dataDir });
   let allWarm = rawRepos.length > 0;
 
@@ -714,7 +791,173 @@ function handleGetControlTowerState(args = {}, context = {}) {
       selectedRepoId,
       latencyMs,
       cacheHit: allWarm,
+      trustGateEnabled,
       repos,
+    },
+  };
+}
+
+function resolveEnrolledRepoStrict(repoId, { dataDir = null } = {}) {
+  if (typeof repoId !== "string" || !repoId.trim()) {
+    throw new Error("repoId is required");
+  }
+  const normalizedId = repoId.trim().toLowerCase();
+  const repo = listEnrolledRepos({ dataDir }).find((r) => r.repoId === normalizedId);
+  if (!repo) {
+    throw new Error(`Enrolled repository "${normalizedId}" not found in trust store.`);
+  }
+  if (!repo.activeRoot) {
+    throw new Error(`Enrolled repository "${normalizedId}" has no accessible activeRoot; refusing mutation.`);
+  }
+  const baseRef = repo.baseRef || resolveBaseRef(repo.activeRoot);
+  const policyRes = loadRiskPolicy(repo.activeRoot, { baseRef });
+  if (!policyRes.present || policyRes.error) {
+    throw new Error(
+      `Failed to load base-branch .agents/risk-policy.json for "${normalizedId}": ${policyRes.error || "policy absent on base ref"}`,
+    );
+  }
+  const scope = resolveWorkspaceScope(repo.activeRoot, { baseRef });
+  if (scope.kind !== "enrolled_repo") {
+    throw new Error(`Repository "${normalizedId}" is not currently enrolled on base branch "${baseRef || "unknown"}".`);
+  }
+  return { repo, scope, policy: policyRes.policy, baseRef };
+}
+
+function invalidateTrustAndWorkbenchCaches() {
+  controlTowerEvalCache.clear();
+  invalidateWorkbenchCache();
+}
+
+function handleApplyTrustSettings(args = {}, context = {}) {
+  const dataDir = context.dataDir ?? null;
+  const conversationId = resolveToolConversationId(args);
+  const { repo, policy } = resolveEnrolledRepoStrict(args.repoId, { dataDir });
+
+  const action = {};
+  if (args.promotionMode !== undefined) {
+    action.promotionMode = args.promotionMode;
+  }
+  if (args.setCeiling !== undefined) {
+    if (!args.setCeiling || typeof args.setCeiling !== "object" || Array.isArray(args.setCeiling)) {
+      throw new Error("setCeiling must be an object with { category, ceiling }");
+    }
+    const extraKeys = Object.keys(args.setCeiling).filter((k) => k !== "category" && k !== "ceiling");
+    if (extraKeys.length > 0) {
+      throw new Error(`Unexpected setCeiling field(s): ${extraKeys.join(", ")}`);
+    }
+    const { category, ceiling } = args.setCeiling;
+    if (typeof category !== "string" || !TRUST_CATEGORIES.includes(category)) {
+      throw new Error(`Invalid setCeiling.category: ${String(category)}`);
+    }
+    if (typeof ceiling !== "number" || !Number.isInteger(ceiling) || ceiling < 1 || ceiling > 3) {
+      throw new Error("setCeiling.ceiling must be an integer 1, 2, or 3");
+    }
+    if (category === "governance" && ceiling > 2) {
+      throw new Error("governance ceiling cannot exceed L2");
+    }
+    action.setCeiling = { category, ceiling };
+  }
+  if (args.promoteCategory !== undefined) {
+    if (typeof args.promoteCategory !== "string" || !TRUST_CATEGORIES.includes(args.promoteCategory)) {
+      throw new Error(`Invalid promoteCategory: ${String(args.promoteCategory)}`);
+    }
+    action.promoteCategory = args.promoteCategory;
+  }
+  if (args.undoAutoPromo === true) {
+    action.undoAutoPromo = true;
+  }
+  if (typeof args.beastOn === "boolean") {
+    action.beastOn = args.beastOn;
+  }
+  if (Object.keys(action).length === 0) {
+    throw new Error("At least one trust settings mutation field is required.");
+  }
+
+  const res = applyTrustSettingsAction({
+    repoId: repo.repoId,
+    conversationId,
+    policy,
+    action,
+    source: "control_tower",
+    dataDir,
+  });
+  invalidateTrustAndWorkbenchCaches();
+
+  const refreshed = handleGetControlTowerState({ repoId: repo.repoId, conversationId: conversationId ?? undefined }, context);
+  return {
+    content: [{ type: "text", text: `Applied Control Tower trust settings for ${repo.name} (${repo.repoId}).` }],
+    structuredContent: {
+      ok: true,
+      repoId: repo.repoId,
+      source: "control_tower",
+      settings: res.settings,
+      trust: res.trust,
+      controlTower: refreshed.structuredContent,
+    },
+  };
+}
+
+function handleRecordTrustOutcome(args = {}, context = {}) {
+  const dataDir = context.dataDir ?? null;
+  const conversationId = resolveToolConversationId(args);
+  const { repo, scope, policy, baseRef } = resolveEnrolledRepoStrict(args.repoId, { dataDir });
+
+  if (typeof args.category !== "string" || !TRUST_CATEGORIES.includes(args.category)) {
+    throw new Error(`Invalid category: ${String(args.category)}`);
+  }
+  if (typeof args.outcome !== "string" || !Object.hasOwn(OUTCOME_SCORES, args.outcome)) {
+    throw new Error(`Invalid outcome: ${String(args.outcome)}`);
+  }
+  const headSha =
+    (typeof args.headSha === "string" && args.headSha.trim()) || readHeadShaFast(repo.activeRoot);
+  if (!headSha) {
+    throw new Error(`Cannot record outcome for "${repo.repoId}": unable to resolve commit headSha.`);
+  }
+  const predictedR = args.predictedR === undefined ? 0 : Number(args.predictedR);
+  if (!Number.isFinite(predictedR) || predictedR < 0 || predictedR > 1) {
+    throw new Error("predictedR must be a number in [0, 1]");
+  }
+  let prNumber = null;
+  if (args.prNumber !== undefined) {
+    if (typeof args.prNumber !== "number" || !Number.isInteger(args.prNumber) || args.prNumber < 1) {
+      throw new Error("prNumber must be a positive integer");
+    }
+    prNumber = args.prNumber;
+  }
+
+  const res = recordOutcomeWithTrustSync({
+    workspaceDir: repo.activeRoot,
+    scope,
+    policy,
+    category: args.category,
+    outcome: args.outcome,
+    headSha,
+    predictedR,
+    prNumber,
+    source: "control_tower",
+    note: typeof args.note === "string" ? args.note : "",
+    dataDir,
+    baseRef,
+    conversationId,
+  });
+  invalidateTrustAndWorkbenchCaches();
+
+  const refreshed = handleGetControlTowerState({ repoId: repo.repoId, conversationId: conversationId ?? undefined }, context);
+  return {
+    content: [
+      {
+        type: "text",
+        text: `Recorded ${args.outcome} for ${repo.name} (${args.category}) via Control Tower.`,
+      },
+    ],
+    structuredContent: {
+      ok: true,
+      repoId: repo.repoId,
+      source: "control_tower",
+      duplicate: Boolean(res.duplicate),
+      entry: res.entry,
+      trust: res.trust,
+      controlTower: refreshed.structuredContent,
     },
   };
 }
@@ -860,6 +1103,10 @@ export function dispatchToolCall(name, args = {}, context = {}) {
       case "open_astack_control_tower":
       case "get_control_tower_state":
         return handleGetControlTowerState(args, context);
+      case "apply_trust_settings":
+        return handleApplyTrustSettings(args, context);
+      case "record_trust_outcome":
+        return handleRecordTrustOutcome(args, context);
       case "open_astack_workbench":
       case "get_workbench_state":
         return handleGetWorkbenchState(args, context);
