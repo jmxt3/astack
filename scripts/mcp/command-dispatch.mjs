@@ -52,7 +52,7 @@ function getDefaultManualOnlySet() {
 
 function extractSlashCommandRoots(text) {
   const roots = [];
-  const re = /(?:^|\s)\/([a-z][a-z0-9-]*)/gi;
+  const re = /(?:^|\s)\/([a-z][a-z0-9_-]*)/gi;
   let match;
   while ((match = re.exec(String(text || ""))) !== null) {
     roots.push(match[1].toLowerCase());
@@ -192,14 +192,13 @@ export function classifyCommandDispatch(entry, context) {
 
   const hasPlaceholder = PLACEHOLDER_RE.test(defaultPrompt);
   const normalizedPolicy = normalizeH2Policy(context?.h2Policy);
-  const policyRule = manualOnly
-    ? normalizedPolicy.manualOnlySkills
-    : entry.kind === "native"
-      ? normalizedPolicy.nativeHarness
-      : normalizedPolicy.autoSkills;
+  const isCopyOnly =
+    (manualOnly && normalizedPolicy.manualOnlySkills === "copy_only") ||
+    (entry.kind === "native" && normalizedPolicy.nativeHarness === "copy_only") ||
+    (!manualOnly && entry.kind !== "native" && normalizedPolicy.autoSkills === "copy_only");
 
   let dispatchMode;
-  if (policyRule === "copy_only") {
+  if (isCopyOnly) {
     dispatchMode = "copy_only";
   } else if (hasPlaceholder) {
     dispatchMode = "compose";

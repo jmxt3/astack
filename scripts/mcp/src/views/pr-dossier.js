@@ -1,4 +1,5 @@
 import { copyText, domEl, renderErrorCard, renderStatus, tierClass, toneClass } from "../dom.js";
+import { dispatchSlashPrompt } from "./commands.js";
 
 function pluralFiles(count) {
   return `${count} ${count === 1 ? "file" : "files"}`;
@@ -32,13 +33,14 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     return;
   }
 
-  let uiState = dossierRootState.get(targetRoot);
+  const stateKey = actions?.stateKey || targetRoot;
+  let uiState = dossierRootState.get(stateKey);
   if (!uiState) {
     uiState = {
       activeAxis: "all",
       blockingOnly: false,
     };
-    dossierRootState.set(targetRoot, uiState);
+    dossierRootState.set(stateKey, uiState);
   }
 
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
@@ -441,32 +443,30 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     openBtn.addEventListener("click", () => actions.openFile(vm.actions.prReviewUri, "pr-review.md"));
     actionRow.appendChild(openBtn);
   }
-  if (hostCaps?.message && vm.actions.canFixImportant && typeof actions?.sendMessage === "function") {
+  if (vm.actions.canFixImportant) {
     const fixBtn = domEl("button", "btn primary", `Fix ${ver.counts.important} important`);
     fixBtn.type = "button";
-    fixBtn.addEventListener("click", async () => {
-      setStatus("Sending fix request to conversation...");
-      try {
-        await actions.sendMessage("/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.");
-        setStatus("Sent fix request.");
-      } catch (err) {
-        setStatus(`Could not send message: ${err.message}`);
-      }
-    });
+    fixBtn.addEventListener("click", () =>
+      dispatchSlashPrompt("/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.", {
+        actions,
+        setStatus,
+        label: "/astack-mode fix prompt",
+        manualOnly: true,
+      }),
+    );
     actionRow.appendChild(fixBtn);
   }
-  if (hostCaps?.message && vm.actions.needsRerun && typeof actions?.sendMessage === "function") {
+  if (vm.actions.needsRerun) {
     const rerunBtn = domEl("button", `btn ${!vm.actions.canFixImportant && !vm.actions.canOpenPrReview ? "primary" : ""}`, "Re-run /pre-pr");
     rerunBtn.type = "button";
-    rerunBtn.addEventListener("click", async () => {
-      setStatus("Sending /pre-pr request to conversation...");
-      try {
-        await actions.sendMessage("/pre-pr Re-compile PR dossier and verify HEAD.");
-        setStatus("Sent /pre-pr request.");
-      } catch (err) {
-        setStatus(`Could not send message: ${err.message}`);
-      }
-    });
+    rerunBtn.addEventListener("click", () =>
+      dispatchSlashPrompt("/pre-pr Re-compile PR dossier and verify HEAD.", {
+        actions,
+        setStatus,
+        label: "/pre-pr",
+        manualOnly: true,
+      }),
+    );
     actionRow.appendChild(rerunBtn);
   }
   if (hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function") {

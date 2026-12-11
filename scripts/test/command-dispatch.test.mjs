@@ -243,3 +243,29 @@ test("serialized buildCommandLauncherPayload stays strictly below 64 KB", () => 
   assert.ok(bytes > 2000 && bytes < 64 * 1024, `Expected payload size < 64 KB, got ${bytes} bytes`);
   assert.ok(fs.existsSync(path.join(REPO_ROOT, "scripts", "mcp", "command-dispatch.mjs")));
 });
+
+test("underscore slash roots (/generative_ui) and combined nativeHarness copy_only precedence resolve cleanly", () => {
+  const genUi = classifyCommandDispatch(
+    {
+      id: "gen-ui-test",
+      command: "/generative_ui",
+      kind: "native",
+      invocable: true,
+      defaultPrompt: "/generative_ui Show an interactive chart",
+    },
+    {
+      manualOnlySet: new Set(["audit-architecture"]),
+      nativeExamples: new Map(),
+      h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "copy_only" },
+    },
+  );
+  assert.equal(genUi?.dispatchMode, "copy_only");
+
+  const payload = buildCommandLauncherPayload({
+    h2Policy: { autoSkills: "send", manualOnlySkills: "send", nativeHarness: "copy_only" },
+  });
+  const delBoost = payload.delegateMenu.find((i) => i.id === "del-boost");
+  assert.equal(delBoost?.kind, "native");
+  assert.equal(delBoost?.manualOnly, true);
+  assert.equal(delBoost?.dispatchMode, "copy_only");
+});

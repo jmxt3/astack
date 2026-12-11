@@ -32,6 +32,36 @@ function itemMatchesQuery(item, q) {
 }
 
 /**
+ * Dispatches a slash prompt using H2 copy-only rules without bypassing manualOnlySkills.
+ */
+export async function dispatchSlashPrompt(
+  prompt,
+  { actions = {}, setStatus = renderStatus, label = "command", manualOnly = true } = {},
+) {
+  const trimmed = String(prompt || "").trim();
+  if (!trimmed) return { mode: "copy_only", ok: false };
+  const canSend = Boolean(actions?.hostCaps?.message && typeof actions?.sendMessage === "function");
+  const manualMode = actions?.h2Policy?.manualOnlySkills ?? "copy_only";
+  const copyOnly = !canSend || (manualOnly && manualMode === "copy_only");
+  if (copyOnly) {
+    copyText(trimmed, label, setStatus);
+    return { mode: "copy_only", ok: true };
+  }
+  setStatus(`Sending ${label} to chat...`);
+  try {
+    const res = await actions.sendMessage(trimmed);
+    if (res && res.isError === true) {
+      throw new Error(res.errorMessage || "Host rejected message");
+    }
+    setStatus(`Sent ${label} to chat.`);
+    return { mode: "sent", ok: true };
+  } catch (err) {
+    copyText(trimmed, label, (msg) => setStatus(`Could not send (${err?.message || "host error"}). ${msg}`));
+    return { mode: "copy_fallback", ok: false, error: err?.message || "host error" };
+  }
+}
+
+/**
  * Renders the SDK-free AStack direct-chat command launcher inside Workbench Rail (compact) or Commands tab (full).
  */
 export function render(root, commandData = {}, actions = {}, opts = {}) {
@@ -58,7 +88,7 @@ export function render(root, commandData = {}, actions = {}, opts = {}) {
   }
 
   const draftContainsCopyOnlyCommand = (text) => {
-    const re = /(?:^|\s)(\/[a-z][a-z0-9-]*)/gi;
+    const re = /(?:^|\s)(\/[a-z][a-z0-9_-]*)/gi;
     let match;
     while ((match = re.exec(String(text || ""))) !== null) {
       if (copyOnlyCommands.has(match[1].toLowerCase())) return true;
