@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/jmxt3/astack/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jmxt3/astack/ci.yml?branch=main&style=flat-square&label=ci" alt="CI status"></a>
-  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.5.0-38BDF8?style=flat-square" alt="Version 0.5.0"></a>
+  <a href="./plugin.json"><img src="https://img.shields.io/badge/version-0.5.1-38BDF8?style=flat-square" alt="Version 0.5.1"></a>
   <a href="https://antigravity.google"><img src="https://img.shields.io/badge/Google%20Antigravity-plugin-6366F1?style=flat-square" alt="Google Antigravity plugin"></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/badge/node-%3E%3D22.6-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js 22.6 or later"></a>
   <img src="https://img.shields.io/badge/runtime%20deps-0-22C55E?style=flat-square" alt="Zero runtime dependencies">
@@ -177,12 +177,12 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 | `declare_intent` | Record a pre-write Intent Card with scope, assumptions, edge cases, and a rollback plan |
 | `record_proof_manifest` | Validate and save a proof manifest bound to `HEAD` |
 | `record_review_report` | Validate and save verifier, critique, or security reports |
-| `open_astack_control_tower` | Open the read-only multi-repo Earned Trust Control Tower dashboard |
+| `open_astack_control_tower` | Open the interactive multi-repo Earned Trust Control Tower dashboard |
 | `open_astack_workbench` | Open or update the AStack Workbench (`Rail`, `Commands`, `PR Findings`, `Topology`, `Doctor & Trust`) |
 | `open_tla_viewer` | Open a `.tla` formal specification in the split-pane outline and editor viewer |
 | `open_proof_viewer` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot |
 
-`astack_trust` exposes `17` tools total: `9` always-visible core tools plus `8` UI-gated tools behind a fail-closed `io.modelcontextprotocol/ui` check (`2` file-viewer entrypoints shown above and `6` app-only UI helpers). See [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md).
+`astack_trust` exposes `19` tools total: `9` always-visible core tools plus `10` UI-gated tools behind a fail-closed `io.modelcontextprotocol/ui` check (`2` file-viewer entrypoints shown above and `8` app-only UI helpers). See [MCP Apps, Proof Exports, and Cloud Kit](./docs/mcp-apps-and-cloud.md).
 
 ### Skills by area
 

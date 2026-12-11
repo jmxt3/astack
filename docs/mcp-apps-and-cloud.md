@@ -20,7 +20,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 
 ## MCP tools reference
 
-`astack_trust` exposes `17` tools total. Non-UI clients see `9` always-visible core tools, while UI-capable hosts (`io.modelcontextprotocol/ui`) also receive `2` file-viewer entrypoints (`open_tla_viewer`, `open_proof_viewer`, making `11` model-visible tools) and `6` app-only helper tools over the UI bridge (`8` UI-gated tools total).
+`astack_trust` exposes `19` tools total. Non-UI clients see `9` always-visible core tools, while UI-capable hosts (`io.modelcontextprotocol/ui`) also receive `2` file-viewer entrypoints (`open_tla_viewer`, `open_proof_viewer`, making `11` model-visible tools) and `8` app-only helper tools over the UI bridge (`10` UI-gated tools total).
 
 | Tool | Visibility | UI resource | Purpose |
 |---|---|---|---|
@@ -33,7 +33,7 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `record_review_report` | `model` | None | Validate and atomically persist `findings.json`, `critique.json`, or `security-findings.json` inside `astack-trust/` without emitting raw JSON chat artifact cards. |
 | `open_tla_viewer` | `model` | `ui://astack/tla-viewer.html` | Open a `.tla` formal specification in AStack's interactive TLA+ outline and editor view. |
 | `open_proof_viewer` | `model` | `ui://astack/proof-viewer.html` | Verify SHA-256 integrity and open a portable `.astack-proof` snapshot in AStack's dossier viewer. |
-| `open_astack_control_tower` | `model`, `app` | `ui://astack/control-tower.html` | Open the full-page AStack Control Tower (read-only) across enrolled repositories. |
+| `open_astack_control_tower` | `model`, `app` | `ui://astack/control-tower.html` | Open the full-page interactive AStack Control Tower across enrolled repositories. |
 | `open_astack_workbench` | `model`, `app` | `ui://astack/workbench.html` | Open or update the AStack Workbench (Rail, Commands, PR Findings, Topology, Doctor & Trust) inline in chat (also embedded inside the main `AStack` sidecar panel so Overview -> Plugins shows only `AStack`). |
 | `get_dossier_detail` | `app` | None | Return full dossier clusters and verifier findings for inline card expansion. |
 | `scaffold_repo_policies` | `app` | None | Idempotently scaffold `.agents/risk-policy.json`, `boundaries.json`, `REVIEW.md`, and `GLOSSARY.md`. |
@@ -41,6 +41,8 @@ AStack renders interactive UI across Antigravity surfaces from a three-layer arc
 | `get_workbench_state` | `app` | None | Return cached dossier, architecture topology, intent, doctor, and trust status for the active workspace. |
 | `save_tla_draft` | `app` | None | Store debounced `.tla` edits keyed by filename and SHA-256 digest of the loaded source. |
 | `load_tla_draft` | `app` | None | Retrieve a cached `.tla` draft matching a filename and loaded source SHA-256 digest. |
+| `apply_trust_settings` | `app` | None | Update human trust settings (`promotionMode`, `setCeiling`, `promoteCategory`, `undoAutoPromo`, `beastOn`) with `settings-audit.jsonl` logging. |
+| `record_trust_outcome` | `app` | None | Append a verified outcome into `ledger.jsonl` and synchronize Earned Trust settings with `source: "control_tower"`. |
 
 ## MCP App views reference
 
