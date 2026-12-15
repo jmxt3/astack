@@ -34,7 +34,7 @@ export function render(root, data = {}, actions = {}) {
     summaryCard.appendChild(domEl("h3", "card-title", "Repository Trust Summary"));
     if (trust) {
       summaryCard.appendChild(domEl("div", "row", `Repo ID: ${scope.repoId || "unknown"}`));
-      summaryCard.appendChild(domEl("div", "row", `Auto Mode (Beast): ${trust.beastOn ? "ON" : "OFF"} · Promotion: ${trust.promotionMode || "manual"}`));
+      summaryCard.appendChild(domEl("div", "row", `Auto Mode: ${trust.beastOn ? "ON" : "OFF"} · Promotion: ${trust.promotionMode || "manual"}`));
       summaryCard.appendChild(domEl("div", "row", `Chain Valid: ${trust.chainValid ? "valid" : "BROKEN"}${trust.frozen ? " (FROZEN at L0)" : ""}`));
     } else {
       summaryCard.appendChild(domEl("div", "row muted", `Git repository (${scope.repoId || "unregistered"}) · Policy present: ${data.policyPresent ? "yes" : "no"}`));

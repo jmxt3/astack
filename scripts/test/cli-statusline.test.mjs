@@ -202,12 +202,12 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
 
     const enrolledWide = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
     assert.match(enrolledWide, /R 0\.22/);
-    assert.match(enrolledWide, /Beast ui L2/);
+    assert.match(enrolledWide, /Auto ui L2/);
 
     const enrolledNarrow = stripAnsi(
       runScript(statuslineScript, JSON.stringify({ ...basePayload, terminal_width: 55 }), env).stdout,
     );
-    assert.match(enrolledNarrow, /Beast L2/);
+    assert.match(enrolledNarrow, /Auto L2/);
     assert.match(enrolledNarrow, /R 0\.22/);
 
     applyTrustSettingsAction({
@@ -218,7 +218,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
       dataDir,
     });
     const beastOffWide = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
-    assert.doesNotMatch(beastOffWide, /\bBeast\b/);
+    assert.doesNotMatch(beastOffWide, /\bAuto\b/);
     assert.match(beastOffWide, /ui L2/);
     assert.match(beastOffWide, /R 0\.22/);
 
@@ -239,7 +239,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
     const staleWide = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
     assert.doesNotMatch(staleWide, /R 0\.88/);
     assert.doesNotMatch(staleWide, /\bdocs L/);
-    assert.match(staleWide, /Beast ui L2/);
+    assert.match(staleWide, /Auto ui L2/);
 
     writeEvidenceSnapshotAtomic(trustDir, {
       schemaVersion: 1,
@@ -251,7 +251,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
     const innerMismatch = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
     assert.doesNotMatch(innerMismatch, /R 0\.77/);
     assert.doesNotMatch(innerMismatch, /\bdocs L/);
-    assert.match(innerMismatch, /Beast ui L2/);
+    assert.match(innerMismatch, /Auto ui L2/);
 
     writeEvidenceSnapshotAtomic(trustDir, {
       schemaVersion: 1,
@@ -262,7 +262,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
     });
     const unanchoredEv = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
     assert.doesNotMatch(unanchoredEv, /R 0\.66/);
-    assert.match(unanchoredEv, /Beast ui L2/);
+    assert.match(unanchoredEv, /Auto ui L2/);
 
     writeEvidenceSnapshotAtomic(trustDir, {
       schemaVersion: 1,
@@ -272,7 +272,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
       riskAssessment: { headSha, category: "unknown_cat", score: 0.18, residual: "medium" },
     });
     const badCatWide = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
-    assert.match(badCatWide, /Beast ui L2/);
+    assert.match(badCatWide, /Auto ui L2/);
     assert.match(badCatWide, /R 0\.18/);
 
     const subDir = path.join(enrolledRepo, "nested", "pkg");
@@ -284,18 +284,18 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
         env,
       ).stdout,
     );
-    assert.match(subWide, /Beast ui L2/);
+    assert.match(subWide, /Auto ui L2/);
     assert.match(subWide, /R 0\.18/);
 
     fs.rmSync(path.join(enrolledRepo, ".agents", "risk-policy.json"));
     const deletedPolicyWide = stripAnsi(runScript(statuslineScript, JSON.stringify(basePayload), env).stdout);
-    assert.match(deletedPolicyWide, /Beast ui L2/);
+    assert.match(deletedPolicyWide, /Auto ui L2/);
     assert.match(deletedPolicyWide, /R 0\.18/);
 
     const otherChatWide = stripAnsi(
       runScript(statuslineScript, JSON.stringify({ ...basePayload, conversation_id: "sl-other" }), env).stdout,
     );
-    assert.doesNotMatch(otherChatWide, /\bBeast\b/, "Statusline must keep Beast off for unrelated conversationId");
+    assert.doesNotMatch(otherChatWide, /\bAuto\b/, "Statusline must keep Auto Mode off for unrelated conversationId");
     assert.match(otherChatWide, /ui L2/);
 
     execFileSync("git", ["init", "-b", "main"], { cwd: unregRepo, stdio: "ignore" });
@@ -325,7 +325,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
         env,
       ).stdout,
     );
-    assert.doesNotMatch(unregWide, /\bBeast\b/);
+    assert.doesNotMatch(unregWide, /\bAuto\b/);
     assert.doesNotMatch(unregWide, /\bL[0-3]\b/);
     assert.doesNotMatch(unregWide, /\bR \d\.\d\d\b/);
 
@@ -337,7 +337,7 @@ test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards 
       ).stdout,
     );
     assert.match(nonGitWide, /no_git/);
-    assert.doesNotMatch(nonGitWide, /\bBeast\b/);
+    assert.doesNotMatch(nonGitWide, /\bAuto\b/);
     assert.doesNotMatch(nonGitWide, /\bL[0-3]\b/);
     assert.doesNotMatch(nonGitWide, /\bR \d\.\d\d\b/);
   } finally {

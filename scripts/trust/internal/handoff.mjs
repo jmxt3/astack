@@ -68,6 +68,7 @@ const READ_ONLY_VERBS = new Set([
 ]);
 
 const MUTATING_TRUST_CLI_CMDS = new Set([
+  "auto",
   "beast",
   "promotion",
   "ceiling",
@@ -1797,7 +1798,7 @@ export function evaluateStageHandoff(event, options = {}) {
       });
       if (mergeRes.decision === "auto_approve" && hasRollbackReady({ receipts, evidence, intent, headSha })) {
         transitionId = "stage3_to_stage4";
-        prompt = `Beast Mode Stage 3 -> Stage 4 (Ship): HEAD ${(headSha ?? "").slice(0, 7)} passed isolated pr-verifier with ${residual} residual risk (${category} L${catState.level}). Merge the verified PR, record the rollback receipt, and schedule post-merge watch.`;
+        prompt = `Auto Mode Stage 3 -> Stage 4 (Ship): HEAD ${(headSha ?? "").slice(0, 7)} passed isolated pr-verifier with ${residual} residual risk (${category} L${catState.level}). Merge the verified PR, record the rollback receipt, and schedule post-merge watch.`;
       } else {
         return { decision: "allow" };
       }
@@ -1816,7 +1817,7 @@ export function evaluateStageHandoff(event, options = {}) {
       });
       if (prRes.decision === "auto_approve") {
         transitionId = "stage2_to_stage3";
-        prompt = `Beast Mode Stage 2 -> Stage 3 (Pre-PR Check): HEAD ${(headSha ?? "").slice(0, 7)} verification receipts are fresh (${category} L${catState.level}, residual ${residual}). Run isolated pr-verifier and compile the PR dossier (pr-dossier.mjs --format github) before opening or updating the PR.`;
+        prompt = `Auto Mode Stage 2 -> Stage 3 (Pre-PR Check): HEAD ${(headSha ?? "").slice(0, 7)} verification receipts are fresh (${category} L${catState.level}, residual ${residual}). Run isolated pr-verifier and compile the PR dossier (pr-dossier.mjs --format github) before opening or updating the PR.`;
       } else {
         return { decision: "allow" };
       }
@@ -1835,7 +1836,7 @@ export function evaluateStageHandoff(event, options = {}) {
       });
       if (writeRes.decision === "auto_approve") {
         transitionId = "stage1_to_stage2";
-        prompt = `Beast Mode Stage 1 -> Stage 2 (Build & Verify): Intent Card is approved for ${category} (L${catState.level}). Implement the declared scope, run targeted tests on HEAD, and collect fresh verification receipts.`;
+        prompt = `Auto Mode Stage 1 -> Stage 2 (Build & Verify): Intent Card is approved for ${category} (L${catState.level}). Implement the declared scope, run targeted tests on HEAD, and collect fresh verification receipts.`;
       } else {
         return { decision: "allow" };
       }
@@ -1872,7 +1873,7 @@ export function evaluateStageHandoff(event, options = {}) {
 }
 
 /**
- * Injects one compact `PreInvocation` `ephemeralMessage` naming active stage, category level, residual risk, and missing receipts when Beast Mode is On.
+ * Injects one compact `PreInvocation` `ephemeralMessage` naming active stage, category level, residual risk, and missing receipts when Auto Mode is On.
  */
 export function evaluateStageContext(event, options = {}) {
   if (!event || event.kind !== "pre-invocation") return {};
@@ -1937,7 +1938,7 @@ export function evaluateStageContext(event, options = {}) {
       hintParts.push(`ceiling L${catState.ceiling}, promotion=${trust.promotionMode}`);
     }
 
-    const ephemeralMessage = `AStack Beast Mode active (stage=${stage}, category=${category}, L${catState.level} T=${catState.score.toFixed(2)}, residual=${residual} R=${riskScore}; ${hintParts.join("; ")}).`;
+    const ephemeralMessage = `AStack Auto Mode active (stage=${stage}, category=${category}, L${catState.level} T=${catState.score.toFixed(2)}, residual=${residual} R=${riskScore}; ${hintParts.join("; ")}).`;
     return {
       injectSteps: [{ ephemeralMessage }],
     };

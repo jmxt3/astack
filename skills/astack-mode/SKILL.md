@@ -18,7 +18,7 @@ At the start of any build, feature, bug-fix, or refactor run, display this fligh
 3. [AUTO]       Build & Guard            (astack-agent fresh per slice, /swarm, /tdd, TESTS_ARE_LOAD_BEARING, receipt hooks)
 4. [AUTO]       Clean & Harden           (/deslop, /no-comments via comment-sicko, re-verify tests)
 5. [AUTO]       Live Proof & AI Review   (verify-<app> / control-ui / control-cli, pr-verifier + worktree prove-test | design-critic | conditional security-auditor)
-6. [HUMAN GATE] Visual PR Review & Merge (multi-axis PR Dossier + Earned Trust Gate L0-L3 + pr-review.md RequestFeedback:true + ask_question; non-blocking RequestFeedback:false in Beast Mode / /goal / autopilot-* / Tier 0 auto)
+6. [HUMAN GATE] Visual PR Review & Merge (multi-axis PR Dossier + Earned Trust Gate L0-L3 + pr-review.md RequestFeedback:true + ask_question; non-blocking RequestFeedback:false in Auto Mode / /goal / autopilot-* / Tier 0 auto)
 ```
 
 When MCP Apps UI is available, users can open **Workbench** directly from the main `AStack` plugin panel, or ask to call `open_astack_workbench({ stage })` in chat.

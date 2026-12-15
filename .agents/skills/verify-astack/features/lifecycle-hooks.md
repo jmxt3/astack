@@ -37,7 +37,7 @@ Preconditions: `$ScratchDir` and `$EvidenceDir` exist from `Launch`. Pipe UTF-8 
   4. Dirty `index.js` with `"continuationActive":true` -> `{"decision":"allow"}`
   5. Dirty `index.js` with `$env:ASTACK_REQUIRE_VERIFY = "0"` -> `{"decision":"allow"}`
   Reset `$env:ASTACK_REQUIRE_VERIFY` afterward and save all outputs to `$EvidenceDir/verify-reminder-proof.txt`.
-- **`trust-gate.mjs` protected trust-store deny**: Pipe a `run_command` payload running `node scripts/trust/cli.mjs beast on --conversation c1` with `"workspacePaths":["<abs-non-git>"]` into `node scripts/hooks/trust-gate.mjs` -> expect `{"decision":"deny",...}`; append to `$EvidenceDir/hooks-proof.txt`.
+- **`trust-gate.mjs` protected trust-store deny**: Pipe a `run_command` payload running `node scripts/trust/cli.mjs auto on --conversation c1` with `"workspacePaths":["<abs-non-git>"]` into `node scripts/hooks/trust-gate.mjs` -> expect `{"decision":"deny",...}`; append to `$EvidenceDir/hooks-proof.txt`.
 
 ## Gotchas
 

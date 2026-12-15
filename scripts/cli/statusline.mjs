@@ -227,7 +227,7 @@ export function renderStatusLine(rawPayload, { ansi = true } = {}) {
   const riskPart = s.riskScore !== null ? `R ${s.riskScore.toFixed(2)}` : null;
   const trustPart =
     s.trustLevel !== null
-      ? `${s.beastOn ? "Beast " : ""}${s.activeCategory ? `${s.activeCategory} ` : ""}L${s.trustLevel}`
+      ? `${s.beastOn ? "Auto " : ""}${s.activeCategory ? `${s.activeCategory} ` : ""}L${s.trustLevel}`
       : null;
   const ctxPart = s.ctxPct !== null ? `${s.ctxPct}% ctx` : null;
 
@@ -240,7 +240,7 @@ export function renderStatusLine(rawPayload, { ansi = true } = {}) {
     const parts = [
       `AStack [P${p} B${b} R${r} S${sh}]`,
       tierPart ? `T${s.tier}` : null,
-      s.trustLevel !== null ? `${s.beastOn ? "Beast " : ""}L${s.trustLevel}` : null,
+      s.trustLevel !== null ? `${s.beastOn ? "Auto " : ""}L${s.trustLevel}` : null,
       riskPart,
       ansi ? colorizeFreshness(shortFresh) : shortFresh,
       s.ctxPct !== null ? `${s.ctxPct}%` : null,

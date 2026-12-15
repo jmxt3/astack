@@ -13,7 +13,7 @@ AStack bundles standalone Node 22+ (`>=22.6.0`) workflow, trust, CLI statusline/
 - Fact-based PR review router (`skills/review-pr/scripts/route-pr-review.mjs`) inspecting PR metadata and diff signals to route between single PR, `/swarm` stack, `/fanout` small queue, and `/run-workflow` large queue (`--cwd`, `--prs`, `--prompt`, `--base`, `--discover-queue`, `--no-gh`, `--json`, `-h`/`--help`)
 - Architecture boundary & workaround-comment auditor (`skills/audit-architecture/scripts/arch-audit.mjs`) checking `.agents/boundaries.json` import zones, banned patterns, and shallow modules (`--cwd`, `--strict`, `--json`, `-h`/`--help`)
 - Repo trust policy scaffolder (`skills/setup-astack/scripts/init-repo-policy.mjs`) idempotently generating `.agents/risk-policy.json`, `.agents/boundaries.json`, `REVIEW.md`, `GLOSSARY.md`, optional `pr-template`, and `out-of-scope` (`--cwd`, `--preset default|factory`, `--targets`, `--force`, `--dry-run`, `--json`, `-h`/`--help`)
-- Out-of-band human Earned Trust CLI (`scripts/trust/cli.mjs`) supporting `status`, `beast <on|off> --conversation <id>`, `promotion <manual|auto>`, `ceiling <cat> <1|2|3>`, `promote <cat>`, `undo`, and `record-outcome` (`--cwd`, `--data-dir`, `--base`, `--conversation`, `--sha`, `--risk`, `--pr`, `--note`, `--json`, `-h`/`--help`)
+- Out-of-band human Earned Trust CLI (`scripts/trust/cli.mjs`) supporting `status`, `auto <on|off> --conversation <id>` (alias: `beast`), `promotion <manual|auto>`, `ceiling <cat> <1|2|3>`, `promote <cat>`, `undo`, and `record-outcome` (`--cwd`, `--data-dir`, `--base`, `--conversation`, `--sha`, `--risk`, `--pr`, `--note`, `--json`, `-h`/`--help`)
 - Antigravity CLI statusline & terminal title formatters (`scripts/cli/statusline.mjs`, `scripts/cli/title.mjs`) reading stdin session JSON to render width-adaptive ANSI pipeline/trust state or plain terminal titles (`-h`/`--help`)
 - Stdio JSON-RPC `astack_trust` MCP server (`scripts/mcp/server.mjs`, backed by `scripts/mcp/tools.mjs`) exposing 10 tools (`compile_pr_dossier`, `audit_architecture`, `doctor_workspace`, `get_trust_status`, `record_proof_manifest`, `record_review_report`, `declare_intent`, `open_tla_viewer`, plus app-only `get_dossier_detail` and `scaffold_repo_policies`, with `conversationId` scoping) and 3 `ui://astack/*.html` resources (`--data-dir`, `-h`/`--help`)
 - AStack Timeline sidecar server (`sidecars/astack_timeline/main.mjs`) running via `sidecar_sdk` or standalone HTTP (`--standalone`, `--port`, `--workspace`, `--brain-dir`, `--conversation`, `--allow-fixture-ids`, `-h`/`--help`)
@@ -34,7 +34,7 @@ Invoke each script from the repository root with `node`:
 - `node skills/review-pr/scripts/route-pr-review.mjs [--cwd <dir>] [--prs <list>] [--prompt <text>] [--no-gh] [--json]`
 - `node skills/audit-architecture/scripts/arch-audit.mjs [--cwd <dir>] [--strict] [--json]`
 - `node skills/setup-astack/scripts/init-repo-policy.mjs [--cwd <dir>] [--preset default|factory] [--targets <list>] [--dry-run] [--force] [--json]`
-- `node scripts/trust/cli.mjs <status|beast|promotion|ceiling|promote|undo|record-outcome> [--cwd <dir>] [--data-dir <dir>] [--conversation <id>] [--json]`
+- `node scripts/trust/cli.mjs <status|auto|beast|promotion|ceiling|promote|undo|record-outcome> [--cwd <dir>] [--data-dir <dir>] [--conversation <id>] [--json]`
 - `node scripts/cli/statusline.mjs` / `node scripts/cli/title.mjs` (stdin JSON)
 - `node scripts/mcp/server.mjs [--data-dir <dir>]` (stdio JSON-RPC)
 - `node sidecars/astack_timeline/main.mjs --standalone [--port <n>] [--workspace <dir>]`

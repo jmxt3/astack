@@ -104,7 +104,7 @@ export function getTrustStatusSnapshot(args = {}, { dataDir = null } = {}) {
       ? "Scope: non_repo (AStack trust inactive)"
       : scope.kind === "git_unregistered"
         ? `Scope: git_unregistered (repoId=${scope.repoId}, Trust OFF)${scope.enrollment?.hint ? ` — ${scope.enrollment.hint}` : ""}`
-        : `Scope: enrolled_repo (repoId=${scope.repoId}, beast=${trust.beastOn ? "on" : "off"}, promotion=${trust.promotionMode}, chain=${trust.chainValid ? "valid" : "BROKEN"})`;
+        : `Scope: enrolled_repo (repoId=${scope.repoId}, autoMode=${trust.beastOn ? "on" : "off"}, promotion=${trust.promotionMode}, chain=${trust.chainValid ? "valid" : "BROKEN"})`;
 
   const text = [
     `HEAD: ${headSha ?? "none"} | Freshness: ${freshness} | Receipts: ${receipts.length} | TrustDir: ${trustDir ?? "none"}`,

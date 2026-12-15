@@ -77,7 +77,7 @@ Scan this chronological table to see every main AStack command, native Antigravi
 | 29 | Stage 5 | `/goal` (`autonomous-run.md`) | Drive unattended iterations until a pass or fail predicate holds | [Goal](#goal-autonomous-runmd) |
 | 30 | Stage 5 | `/schedule` | Set in-session one-shot timers or recurring cron triggers | [Schedule](#schedule) |
 | 31 | Stage 5 | `/automation` and `docs/automations/beacon/` | Configure App persistent background triggers (`sidecar.json`) | [Automation](#automation-and-docsautomationsbeacon) |
-| 32 | Stage 5 | `/make-bot-ui` and `/beast-mode` | Build a local Tailscale button UI waking automation webhooks and configure earned autonomy inside Ceilings | [Make Bot UI](#make-bot-ui) |
+| 32 | Stage 5 | `/make-bot-ui` and `/auto-mode` | Build a local Tailscale button UI waking automation webhooks and configure earned autonomy inside Ceilings | [Make Bot UI](#make-bot-ui) |
 | 33 | Stage 5 | `/show-me-your-work` and `log.mjs` | Log append-only TSV decisions and audit against transcripts | [Show Me Your Work](#show-me-your-work-logmjs) |
 | 34 | Stage 5 | `/ketchup` and `/ketchup-video` | Summarize changes and open human decisions in plain text or MP4 | [Ketchup and Ketchup Video](#ketchup-and-ketchup-video) |
 | 35 | Stage 5 | `/bro`, `/btw`, and `pause-safely.md` | Restate replies plainly, ask side questions, or checkpoint WIP | [Bro, Btw, and Pause safely](#bro-and-btw) |

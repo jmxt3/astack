@@ -3074,14 +3074,14 @@
             "hasPlaceholder": false
           },
           {
-            "id": "setup-more-beast-mode",
-            "command": "/beast-mode",
-            "label": "/beast-mode",
-            "description": "Configure earned autonomy and Beast Mode settings inside human-set Ceilings.",
+            "id": "setup-more-auto-mode",
+            "command": "/auto-mode",
+            "label": "/auto-mode",
+            "description": "Configure earned autonomy and Auto Mode settings inside human-set Ceilings.",
             "kind": "skill",
             "manualOnly": true,
             "dispatchMode": "copy_only",
-            "defaultPrompt": "/beast-mode ",
+            "defaultPrompt": "/auto-mode ",
             "hasPlaceholder": false
           }
         ],
