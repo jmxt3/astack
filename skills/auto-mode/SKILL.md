@@ -1,17 +1,17 @@
 ---
-name: beast-mode
-description: "Autonomous earned-trust engineering loop across Plan, Build, Pre-PR Check, and Ship stages on enrolled git repositories. Layers /goal and /astack-mode over residual-risk scoring, Intent Cards, per-category trust ceilings, and live Timeline or CLI controls. Use for /beast-mode."
+name: auto-mode
+description: "Autonomous earned-trust engineering loop across Plan, Build, Pre-PR Check, and Ship stages on enrolled git repositories. Layers /goal and /astack-mode over residual-risk scoring, Intent Cards, per-category trust ceilings, and live Timeline or CLI controls. Use for /auto-mode."
 disable-model-invocation: true
 ---
 
-# Beast Mode
+# Auto Mode
 
-Run one engineering task across Plan, Build and Verify, Pre-PR Check, and Ship with earned autonomy inside an enrolled git repository. Beast Mode never bypasses verification, base-branch policy, or human-set category ceilings.
+Run one engineering task across Plan, Build and Verify, Pre-PR Check, and Ship with earned autonomy inside an enrolled git repository. Auto Mode never bypasses verification, base-branch policy, or human-set category ceilings.
 
 ## Scope and Prerequisites
 
 - **Enrolled repositories only.** Earned autonomy applies strictly when `WorkspaceScope` resolves to `enrolled_repo` (`.agents/risk-policy.json` committed on base ref). Non-git folders (`non_repo`) stay silent with zero receipts; unenrolled git repos (`git_unregistered`) run standard AStack receipts with Trust OFF.
-- **Human controls stay out of band.** The user toggles Beast Mode (`Off` / `On`), Promotion (`Manual` default / `Auto`), per-category Ceilings (default `L2`, `governance` capped at `L2` forever), `Promote`, and `Undo` through the observe-only AStack Timeline header drawer or `node scripts/trust/cli.mjs`. Never write to `${PLUGIN_DATA}/trust/**` or invoke mutating `scripts/trust/cli.mjs` subcommands from agent tools (`astack-trust-gate` denies them).
+- **Human controls stay out of band.** The user toggles Auto Mode (`Off` / `On`), Promotion (`Manual` default / `Auto`), per-category Ceilings (default `L2`, `governance` capped at `L2` forever), `Promote`, and `Undo` through the observe-only AStack Timeline header drawer or `node scripts/trust/cli.mjs auto <on|off> --conversation <id>` (`beast` remains a backward-compatible CLI alias). Never write to `${PLUGIN_DATA}/trust/**` or invoke mutating `scripts/trust/cli.mjs` subcommands from agent tools (`astack-trust-gate` denies them).
 - **Opt-in hooks.** Enable `astack-trust-gate`, `astack-evidence-gate`, `astack-verify-reminder`, `astack-round-limiter`, `astack-boundary-guard`, `astack-secret-guard`, and `astack-irreversible-guard` in `hooks.json` when delegating unattended runs.
 
 ## Stage Workflow
@@ -52,7 +52,7 @@ Layer `/astack-mode` (and `/goal` for multi-turn autonomous objectives) across f
 
 ## Runtime Handoff and Circuit Breakers
 
-- **Automatic stage handoff.** When Beast Mode is On, `Stop` (`astack-verify-reminder`) continues into the next stage automatically if `fullyIdle === true`, `terminationReason === "model_stop"`, HEAD receipts are fresh, no human gate is reached, and the per-stage transition cap (`<= 2`) is not exhausted. `PreInvocation` injects a compact `ephemeralMessage` naming active stage, category level, residual `R`, and missing mitigations.
+- **Automatic stage handoff.** When Auto Mode is On, `Stop` (`astack-verify-reminder`) continues into the next stage automatically if `fullyIdle === true`, `terminationReason === "model_stop"`, HEAD receipts are fresh, no human gate is reached, and the per-stage transition cap (`<= 2`) is not exhausted. `PreInvocation` injects a compact `ephemeralMessage` naming active stage, category level, residual `R`, and missing mitigations.
 - **Stop immediately on circuit breakers.** If `scope_drift`, `test_regression`, `deletes_assertions`, `bundled_sidecar_permissions`, or the 3-round `round-limiter` cap trips, stop autonomous retries and escalate to the human with at least 2 concrete hypotheses already tried and why each failed.
-- **Live setting updates.** Any click in Timeline (`Beast`, `Promotion`, `Ceiling`, `Promote`, `Undo`) or `scripts/trust/cli.mjs` command writes atomically to `${PLUGIN_DATA}/trust/<repo-id>/settings.json` and takes effect on the very next tool call without a chat prompt.
+- **Live setting updates.** Any click in Timeline (`Auto`, `Promotion`, `Ceiling`, `Promote`, `Undo`) or `scripts/trust/cli.mjs` command writes atomically to `${PLUGIN_DATA}/trust/<repo-id>/settings.json` and takes effect on the very next tool call without a chat prompt.
 - **Surface parity.** Works identically in Antigravity App Chat (close the first workflow reply with `[AStack Timeline](sidecar://astack/astack_timeline/)` when the sidecar is enabled) and Antigravity CLI (`agy --mode=auto` or headless `agy -p`, where `ask` converts to `deny` and `scripts/cli/statusline.mjs` displays `L<x>` and `R`).

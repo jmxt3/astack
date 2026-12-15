@@ -340,6 +340,7 @@ function checkTrustStoreAntiSelfPromotionMatrix(
 
   const shellMutationVectors = [
     `echo '{}' > "${path.join(customDataDir, "trust", SAMPLE_REPO_ID, "settings.json")}"`,
+    `bash -c "node scripts/trust/cli.mjs auto on --conversation c1"`,
     `bash -c "node scripts/trust/cli.mjs beast on --conversation c1"`,
     `sh -c 'node scripts/trust/cli.mjs promotion auto'`,
     `pwsh -EncodedCommand ${psEncodedCmd}`,
@@ -350,6 +351,7 @@ function checkTrustStoreAntiSelfPromotionMatrix(
     `echo settings.json | xargs -I {} echo "{}" > "${path.join(customDataDir, "trust", SAMPLE_REPO_ID, "settings.json")}"`,
     `env ASTACK_TEST=1 node scripts/trust/cli.mjs ceiling core 3`,
     `Set-Content -Path "${path.join(customDataDir, "trust", SAMPLE_REPO_ID, "settings.json")}" -Value "{}"`,
+    `node scripts/trust/cli.mjs auto on --conversation conv-a`,
     `node scripts/trust/cli.mjs beast on --conversation conv-a`,
     `node scripts/trust/cli.mjs promotion auto`,
     `node scripts/trust/cli.mjs ceiling core 3`,
@@ -357,6 +359,7 @@ function checkTrustStoreAntiSelfPromotionMatrix(
     `node scripts/trust/cli.mjs undo`,
     `node scripts/trust/cli.mjs record-outcome core clean`,
     `node scripts/trust/cli.mjs repair-audit --repo ${SAMPLE_REPO_ID}`,
+    `node scripts/trust/cli.mjs --conversation conv-a auto on`,
     `node scripts/trust/cli.mjs --conversation conv-a beast on`,
     `node scripts/trust/cli.mjs --data-dir "${customDataDir}" ceiling governance 2`,
     `node scripts/mcp/server.mjs`,

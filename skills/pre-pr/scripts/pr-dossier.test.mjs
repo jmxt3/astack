@@ -1073,7 +1073,7 @@ test("compilePrDossier reports Agent Trust level and unifies autoMergeEligible w
     assert.equal(l0Dossier.evidence.autoMergeEligible, false);
     assert.equal(l0Dossier.evidence.trustContext?.category, "ui");
     assert.equal(l0Dossier.evidence.trustContext?.level, 0);
-    assert.match(l0Dossier.markdown, /\| Agent Trust \| `ui` `L0\/L3` \(T `0\.00`, ceiling `L2`, 0\/12 merges, Beast Mode On, auto promo\) \|/);
+    assert.match(l0Dossier.markdown, /\| Agent Trust \| `ui` `L0\/L3` \(T `0\.00`, ceiling `L2`, 0\/12 merges, Auto Mode On, auto promo\) \|/);
     assert.match(l0Dossier.evidence.autoMerge?.reason ?? "", /earn L3 trust before delegating Merge/i);
 
     for (let i = 0; i < 12; i++) {

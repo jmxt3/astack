@@ -378,8 +378,8 @@ export function renderDossierMarkdown({
     const tc = evidence.trustContext;
     const trustRow =
       tc.category === "governance"
-        ? `| Agent Trust | \`governance\` \`L${tc.level}\` (T \`${Number(tc.score ?? 0).toFixed(2)}\`, capped at \`L2\` forever, ${tc.merges} merges, Beast Mode ${tc.beastOn ? "On" : "Off"}) |`
-        : `| Agent Trust | \`${tc.category}\` \`L${tc.level}/L3\` (T \`${Number(tc.score ?? 0).toFixed(2)}\`, ceiling \`L${tc.ceiling}\`, ${tc.merges}/${tc.minMergesForL3} merges, Beast Mode ${tc.beastOn ? "On" : "Off"}, ${tc.promotionMode} promo) |`;
+        ? `| Agent Trust | \`governance\` \`L${tc.level}\` (T \`${Number(tc.score ?? 0).toFixed(2)}\`, capped at \`L2\` forever, ${tc.merges} merges, Auto Mode ${tc.beastOn ? "On" : "Off"}) |`
+        : `| Agent Trust | \`${tc.category}\` \`L${tc.level}/L3\` (T \`${Number(tc.score ?? 0).toFixed(2)}\`, ceiling \`L${tc.ceiling}\`, ${tc.merges}/${tc.minMergesForL3} merges, Auto Mode ${tc.beastOn ? "On" : "Off"}, ${tc.promotionMode} promo) |`;
     lines.push(trustRow);
   }
 
@@ -702,14 +702,14 @@ function evaluateAutoMergeEligibility({
         eligible: true,
         mode: "tier0_opt_in",
         label: `Yes (Tier 0 opt-in satisfied for ${category})`,
-        reason: `Legacy Tier 0 auto-merge policy satisfied for ${category} with Beast Mode On and low residual risk (R ${mergeAssessment.score.toFixed(2)}).`,
+        reason: `Legacy Tier 0 auto-merge policy satisfied for ${category} with Auto Mode On and low residual risk (R ${mergeAssessment.score.toFixed(2)}).`,
       };
     }
     return {
       eligible: true,
       mode: "earned_trust_l3",
       label: `Yes (Earned Trust L${trustContext.level} for ${category}, residual low)`,
-      reason: `Earned Trust L${trustContext.level} (T ${trustContext.score.toFixed(2)}) with Beast Mode On and low residual risk (R ${mergeAssessment.score.toFixed(2)}).`,
+      reason: `Earned Trust L${trustContext.level} (T ${trustContext.score.toFixed(2)}) with Auto Mode On and low residual risk (R ${mergeAssessment.score.toFixed(2)}).`,
     };
   }
 
@@ -764,7 +764,7 @@ function evaluateAutoMergeEligibility({
   } else if (mergeAssessment.residual !== "low") {
     reason = `residual risk is ${mergeAssessment.residual} (R ${mergeAssessment.score.toFixed(2)}, requires low < 0.15)`;
   } else if (!repoTrust.beastOn) {
-    reason = `Beast Mode is Off (${category} is at L${trustContext.level}, T ${trustContext.score.toFixed(2)}; enable Beast Mode and reach L3 to delegate Merge)`;
+    reason = `Auto Mode is Off (${category} is at L${trustContext.level}, T ${trustContext.score.toFixed(2)}; enable Auto Mode and reach L3 to delegate Merge)`;
   } else if (trustContext.level < 3) {
     if (trustContext.ceiling < 3) {
       reason = `${category} trust is L${trustContext.level} (T ${trustContext.score.toFixed(2)}, ${trustContext.merges}/${trustContext.minMergesForL3} merges) with ceiling L${trustContext.ceiling}; raise ceiling to L3 and earn L3 trust before delegating Merge`;

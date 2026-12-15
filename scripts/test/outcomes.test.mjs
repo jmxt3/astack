@@ -206,7 +206,9 @@ test("scripts/trust/cli.mjs and Timeline POST /api/trust/settings manage setting
     assert.equal(after5.trust.categories.docs.promoReady, true);
     assert.equal(after5.trust.categories.docs.eligibleNextLevel, 1);
 
-    assert.equal(runCli("beast", "on").status, 1, "beast toggle without --conversation must fail");
+    assert.equal(runCli("auto", "on").status, 1, "auto toggle without --conversation must fail");
+    assert.equal(runCli("auto", "on", "--conversation", convId).status, 0);
+    assert.equal(runCli("beast", "off", "--conversation", convId).status, 0);
     assert.equal(runCli("beast", "on", "--conversation", convId).status, 0);
     assert.equal(runCli("ceiling", "docs", "3").status, 0);
     assert.equal(runCli("ceiling", "governance", "3").status, 1, "governance ceiling must reject L3");

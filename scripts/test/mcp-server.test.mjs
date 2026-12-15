@@ -528,8 +528,8 @@ test("MCP get_trust_status isolates Auto Mode per conversationId on the same enr
 
     assert.equal(autoRes.result.structuredContent.trust.beastOn, true);
     assert.equal(manualRes.result.structuredContent.trust.beastOn, false);
-    assert.match(autoRes.result.content[0].text, /beast=on/);
-    assert.match(manualRes.result.content[0].text, /beast=off/);
+    assert.match(autoRes.result.content[0].text, /autoMode=on/);
+    assert.match(manualRes.result.content[0].text, /autoMode=off/);
   } finally {
     await client.close();
     fs.rmSync(tmpRepo, { recursive: true, force: true });

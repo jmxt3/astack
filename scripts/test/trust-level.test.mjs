@@ -700,7 +700,7 @@ test("Stop stage-handoff and PreInvocation stage context via control-cli respect
       env,
     );
     assert.equal(preRes.injectSteps?.length, 1);
-    assert.match(preRes.injectSteps[0].ephemeralMessage, /AStack Beast Mode active/);
+    assert.match(preRes.injectSteps[0].ephemeralMessage, /AStack Auto Mode active/);
     assert.match(preRes.injectSteps[0].ephemeralMessage, /category=ui, L2/);
 
     const stop1 = runHookCli(
@@ -1119,6 +1119,7 @@ test("security regressions: trust-gate blocks flag-prefixed cli.mjs, cd+cli.mjs,
     const scope = resolveWorkspaceScope(dir, { baseRef: "main" });
     const policy = DEFAULT_RISK_POLICY;
 
+    assert.equal(isProtectedTrustShellCommand("node scripts/trust/cli.mjs --cwd . auto on", { dataDir }), true);
     assert.equal(isProtectedTrustShellCommand("node scripts/trust/cli.mjs --cwd . beast on", { dataDir }), true);
     assert.equal(isProtectedTrustShellCommand("node scripts/trust/cli.mjs --data-dir /tmp/x promote core", { dataDir }), true);
     assert.equal(isProtectedTrustShellCommand("cd scripts/trust && node cli.mjs beast on", { dataDir }), true);
@@ -1712,7 +1713,7 @@ test("per-conversation Auto mode and shared-trustDir receipt filtering isolate h
       { dataDir },
     );
     assert.equal(stageAuto.injectSteps?.length, 1);
-    assert.match(stageAuto.injectSteps[0].ephemeralMessage, /AStack Beast Mode active/);
+    assert.match(stageAuto.injectSteps[0].ephemeralMessage, /AStack Auto Mode active/);
     assert.deepEqual(stageManual, {});
 
     const gateAuto = evaluateTrustGate(
@@ -1798,6 +1799,14 @@ test("per-conversation Auto mode and shared-trustDir receipt filtering isolate h
     );
     assert.deepEqual(stopAfterForeign, { decision: "allow" });
 
+    assert.equal(
+      isProtectedTrustShellCommand("node scripts/trust/cli.mjs --conversation conv-1 auto on", { dataDir, workspaceDir: dir }),
+      true,
+    );
+    assert.equal(
+      isProtectedTrustShellCommand("node scripts/trust/cli.mjs auto on --conversation conv-1", { dataDir, workspaceDir: dir }),
+      true,
+    );
     assert.equal(
       isProtectedTrustShellCommand("node scripts/trust/cli.mjs --conversation conv-1 beast on", { dataDir, workspaceDir: dir }),
       true,

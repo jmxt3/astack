@@ -20,7 +20,7 @@ Human out-of-band CLI for Earned Trust settings and outcome ledger inside \${PLU
 
 Commands:
   status                                    Show WorkspaceScope, settings, and per-category trust levels
-  beast <on|off> --conversation <id>        Toggle Auto Mode per conversation (run up to earned level)
+  auto <on|off> --conversation <id>         Toggle Auto Mode per conversation (alias: beast)
   promotion <manual|auto>                   Set promotion mode (Manual default or Auto up to Ceiling)
   ceiling <category> <1|2|3>                Set human ceiling for one category (governance max L2)
   promote <category>                        Confirm an eligible Manual promotion
@@ -53,7 +53,7 @@ function formatStatusReport({ scope, trust }) {
   }
   const lines = [
     `WorkspaceScope: enrolled_repo (repoId=${scope.repoId}, base=${scope.baseRef})`,
-    `Beast: ${trust.beastOn ? "On" : "Off"} | Promotion: ${trust.promotionMode}${trust.promotionLockedByPolicy ? " (locked by base policy)" : ""} | Ledger: ${trust.chainValid ? "valid" : `BROKEN at line ${trust.brokenAtLine}`} (${trust.totalOutcomes} outcomes)`,
+    `Auto Mode: ${trust.beastOn ? "On" : "Off"} | Promotion: ${trust.promotionMode}${trust.promotionLockedByPolicy ? " (locked by base policy)" : ""} | Ledger: ${trust.chainValid ? "valid" : `BROKEN at line ${trust.brokenAtLine}`} (${trust.totalOutcomes} outcomes)`,
     "",
     "| Category | Level | Ceiling | T | Brier | Clean/Edit/Rev | Status |",
     "|---|---|---|---|---|---|---|",
@@ -179,10 +179,10 @@ export function runTrustCli(argv = []) {
   const { policy } = loadRiskPolicy(scope.repoRoot, { baseRef: scope.baseRef });
 
   try {
-    if (cmd === "beast") {
+    if (cmd === "auto" || cmd === "beast") {
       const arg = String(positionals[1] || "").toLowerCase();
       if ((arg !== "on" && arg !== "off") || !conversationId) {
-        throw new Error("Usage: beast <on|off> --conversation <id>");
+        throw new Error("Usage: auto <on|off> --conversation <id>");
       }
       const res = applyTrustSettingsAction({
         repoId: scope.repoId,
@@ -196,7 +196,7 @@ export function runTrustCli(argv = []) {
         ok: true,
         exitCode: 0,
         payload,
-        text: values.json ? JSON.stringify(payload, null, 2) : `Beast Mode set to ${res.trust.beastOn ? "On" : "Off"}.`,
+        text: values.json ? JSON.stringify(payload, null, 2) : `Auto Mode set to ${res.trust.beastOn ? "On" : "Off"}.`,
       };
     }
 

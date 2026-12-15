@@ -189,7 +189,7 @@ AStack ships `70` skills (`19` auto-invocable and `51` manual-only), `6` custom 
 <details>
 <summary><strong>Start and route</strong></summary>
 
-[`/astack-mode`](./skills/astack-mode/SKILL.md) · [`/astack-help`](./skills/astack-help/SKILL.md) · [`/setup-astack`](./skills/setup-astack/SKILL.md) · [`/beast-mode`](./skills/beast-mode/SKILL.md) · [`/triage`](./skills/triage/SKILL.md) · [`/in-your-own-words`](./skills/in-your-own-words/SKILL.md) · [`/sharpen`](./skills/sharpen/SKILL.md) · [`/bro`](./skills/bro/SKILL.md)
+[`/astack-mode`](./skills/astack-mode/SKILL.md) · [`/astack-help`](./skills/astack-help/SKILL.md) · [`/setup-astack`](./skills/setup-astack/SKILL.md) · [`/auto-mode`](./skills/auto-mode/SKILL.md) · [`/triage`](./skills/triage/SKILL.md) · [`/in-your-own-words`](./skills/in-your-own-words/SKILL.md) · [`/sharpen`](./skills/sharpen/SKILL.md) · [`/bro`](./skills/bro/SKILL.md)
 
 </details>
 

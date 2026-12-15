@@ -93,7 +93,7 @@ const INSTANT_COMMANDS = new Set([
 
 const EXTRA_STAGE_FALLBACK = {
   "/review-pr": "review",
-  "/beast-mode": "setup",
+  "/auto-mode": "setup",
   "/agy-customizations": "anytime",
   "/antigravity-guide": "anytime",
   "/generative_ui": "anytime",
