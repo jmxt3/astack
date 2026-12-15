@@ -433,7 +433,7 @@ function appendSystemAuditAndWriteSettings(repoId, patch, { action, detail, data
 }
 
 /**
- * Applies a validated human settings mutation (Beast toggle, Promotion mode, Ceiling, Manual Promote, or Auto Undo).
+ * Applies a validated human settings mutation (Auto Mode toggle, Promotion mode, Ceiling, Manual Promote, or Auto Undo).
  */
 export function applyTrustSettingsAction({
   repoId,

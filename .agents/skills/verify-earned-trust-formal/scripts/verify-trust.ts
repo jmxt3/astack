@@ -264,7 +264,7 @@ function verifyDecisionTableSafetyMatrix(): {
                   }
                 }
                 if (!beastOn && d === "auto_approve") {
-                  fail("Auto-approve returned while Beast Mode was Off", { action, residual, trustLevel, category, beastOn, headless }, d);
+                  fail("Auto-approve returned while Auto Mode was Off", { action, residual, trustLevel, category, beastOn, headless }, d);
                 }
                 if (residual === "high" && d === "auto_approve") {
                   fail("High residual risk auto-approved", { action, residual, trustLevel, category, beastOn, headless }, d);

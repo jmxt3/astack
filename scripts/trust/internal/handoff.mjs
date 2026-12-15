@@ -1676,7 +1676,7 @@ function hasRollbackReady({ receipts, evidence, intent, headSha }) {
 }
 
 /**
- * Evaluates Beast Mode stage-to-stage `Stop` continuation with strict idle, receipt, breaker, human-gate, and transition-cap guards.
+ * Evaluates Auto Mode stage-to-stage `Stop` continuation with strict idle, receipt, breaker, human-gate, and transition-cap guards.
  */
 export function evaluateStageHandoff(event, options = {}) {
   if (!event || event.kind !== "stop") return { decision: "allow" };

@@ -212,7 +212,7 @@ export function isTestFilePath(relPath) {
 }
 
 /**
- * Resolves unattended execution mode consistently from explicit override, headless mode, Beast Mode, or env.
+ * Resolves unattended execution mode consistently from explicit override, headless mode, Auto Mode, or env.
  */
 export function resolveUnattended({ unattended, headless = isHeadless(), trust = null } = {}) {
   if (typeof unattended === "boolean") return unattended;

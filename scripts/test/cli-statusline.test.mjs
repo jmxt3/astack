@@ -127,7 +127,7 @@ test("statusline.mjs and title.mjs reflect fresh/stale receipts, narrow widths, 
   }
 });
 
-test("statusline.mjs renders L<x>, Beast, and fresh R on enrolled repos, guards stale evidence.headSha, and omits trust on non-git and unregistered repos", () => {
+test("statusline.mjs renders L<x>, Auto, and fresh R on enrolled repos, guards stale evidence.headSha, and omits trust on non-git and unregistered repos", () => {
   const enrolledRepo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sl-enrolled-"));
   const unregRepo = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sl-unreg-"));
   const nonGitDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-sl-nongit-"));
