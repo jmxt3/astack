@@ -143,15 +143,55 @@ export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
           if (!repo) {
             result = { isError: true, content: [{ type: "text", text: "Unknown repository" }] };
           } else {
+            const catId = args.category || "docs";
+            const outcome = args.outcome || "clean";
+            const yMap = {
+              clean: 1,
+              plan_accepted: 1,
+              approved_with_edits: 0.5,
+              plan_revised: 0.5,
+              follow_up_fix: 0.5,
+              human_override: 0,
+              reverted: 0,
+              trunk_broken: 0,
+            };
+            const y = yMap[outcome] ?? 1;
             repo.outcomeCount = Number(repo.outcomeCount || 0) + 1;
+            const cat = repo.evaluation?.categories?.[catId];
+            if (cat) {
+              const prev = Number(cat.score || 0);
+              const nextScore = y >= 0.5 ? prev + 0.18 * (y - prev) : prev / 2;
+              cat.score = Number(Math.max(0, Math.min(1, nextScore)).toFixed(4));
+              cat.totalOutcomes = Number(cat.totalOutcomes || 0) + 1;
+              if (outcome === "clean" || outcome === "approved_with_edits" || outcome === "follow_up_fix" || outcome === "reverted" || outcome === "trunk_broken") {
+                cat.merges = Number(cat.merges || 0) + 1;
+              }
+              if (y === 1) cat.clean = Number(cat.clean || 0) + 1;
+              else if (y === 0.5) cat.edited = Number(cat.edited || 0) + 1;
+              else {
+                cat.reverted = Number(cat.reverted || 0) + 1;
+                cat.revertCooldownDaysRemaining = 14;
+                cat.level = Math.max(0, Number(cat.level || 0) - 1);
+              }
+              if (!Array.isArray(cat.history)) cat.history = [];
+              cat.history.push({
+                ts: new Date().toISOString(),
+                outcome,
+                y,
+                score: cat.score,
+                note: typeof args.note === "string" ? args.note : "",
+                prNumber: null,
+              });
+              cat.weeklyDelta = Number((Number(cat.weeklyDelta || 0) + (cat.score - prev)).toFixed(4));
+            }
             repo.ledgerChainValid = true;
             repo.chainValid = Boolean(repo.ledgerChainValid && repo.settingsAuditChainValid !== false);
             result = {
-              content: [{ type: "text", text: `Recorded ${args.outcome || "clean"} for ${args.category || "docs"}` }],
+              content: [{ type: "text", text: `Recorded ${outcome} for ${catId}` }],
               structuredContent: {
                 ok: true,
                 repoId: repo.repoId,
-                entry: { category: args.category || "docs", outcome: args.outcome || "clean", source: "control_tower" },
+                entry: { category: catId, outcome, source: "control_tower" },
                 controlTower: ct,
               },
             };

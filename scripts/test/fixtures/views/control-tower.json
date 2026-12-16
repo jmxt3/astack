@@ -2,6 +2,7 @@
   "selectedRepoId": "a1b2c3d4e5f60001",
   "latencyMs": 3.4,
   "cacheHit": false,
+  "trustGateEnabled": false,
   "repos": [
     {
       "repoId": "a1b2c3d4e5f60001",
@@ -12,24 +13,202 @@
       "activeRoot": ".",
       "rootMissing": false,
       "baseRef": "main",
-      "updatedAt": "2026-12-06T12:00:00Z",
-      "promotionMode": "manual",
-      "outcomeCount": 14,
+      "updatedAt": "2026-12-14T18:00:00Z",
+      "promotionMode": "auto",
+      "outcomeCount": 37,
       "ledgerChainValid": true,
-      "settingsAuditPresent": false,
+      "settingsAuditPresent": true,
       "settingsAuditChainValid": true,
       "chainValid": true,
-      "ceilings": { "docs": 3, "tests": 3, "ui": 2, "skills": 2, "tooling": 2, "core": 2, "governance": 2 },
-      "confirmedLevels": { "docs": 3, "tests": 2, "ui": 1, "skills": 1, "tooling": 1, "core": 1, "governance": 0 },
+      "ceilings": { "docs": 2, "tests": 2, "ui": 3, "skills": 2, "tooling": 2, "core": 2, "governance": 2 },
+      "confirmedLevels": { "docs": 2, "tests": 1, "ui": 2, "skills": 1, "tooling": 0, "core": 0, "governance": 0 },
       "evaluation": {
+        "promotionMode": "auto",
+        "promotionLockedByPolicy": false,
+        "maxBrierScore": 0.12,
+        "totalOutcomes": 37,
+        "recurringPatterns": [
+          {
+            "phrase": "weakened assertions",
+            "count": 2,
+            "categories": ["tests", "core"],
+            "sampleNotes": [
+              "Weakened assertion in hook test",
+              "Weakened assertions in core parser"
+            ]
+          }
+        ],
         "categories": {
-          "docs": { "level": 3, "ceiling": 3, "maxCeiling": 3, "score": 0.91 },
-          "tests": { "level": 2, "ceiling": 3, "maxCeiling": 3, "score": 0.78 },
-          "ui": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.56 },
-          "skills": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.52 },
-          "tooling": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.49 },
-          "core": { "level": 1, "ceiling": 2, "maxCeiling": 3, "score": 0.45 },
-          "governance": { "level": 0, "ceiling": 2, "maxCeiling": 2, "score": 0.0 }
+          "docs": {
+            "id": "docs",
+            "label": "Docs & Guides",
+            "level": 2,
+            "earnedLevel": 2,
+            "ceiling": 2,
+            "maxCeiling": 3,
+            "score": 0.83,
+            "weeklyDelta": 0.06,
+            "brier": 0.04,
+            "clean": 9,
+            "edited": 1,
+            "reverted": 0,
+            "merges": 10,
+            "totalOutcomes": 10,
+            "revertCooldownDaysRemaining": 0,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-11-24T14:00:00Z", "outcome": "clean", "y": 1, "score": 0.62, "note": "Updated README install flow", "prNumber": 58 },
+              { "ts": "2026-12-01T16:00:00Z", "outcome": "clean", "y": 1, "score": 0.71, "note": "Added ADR 0001", "prNumber": 64 },
+              { "ts": "2026-12-07T15:00:00Z", "outcome": "approved_with_edits", "y": 0.5, "score": 0.67, "note": "Trimmed duplicate banner copy", "prNumber": 71 },
+              { "ts": "2026-12-10T18:00:00Z", "outcome": "clean", "y": 1, "score": 0.77, "note": "Documented 19 MCP tools", "prNumber": 73 },
+              { "ts": "2026-12-14T16:00:00Z", "outcome": "clean", "y": 1, "score": 0.83, "note": "Aligned /auto-mode guide", "prNumber": 74 }
+            ]
+          },
+          "tests": {
+            "id": "tests",
+            "label": "Unit & Integration Tests",
+            "level": 1,
+            "earnedLevel": 1,
+            "ceiling": 2,
+            "maxCeiling": 3,
+            "score": 0.52,
+            "weeklyDelta": 0.23,
+            "brier": 0.07,
+            "clean": 6,
+            "edited": 1,
+            "reverted": 1,
+            "merges": 8,
+            "totalOutcomes": 8,
+            "revertCooldownDaysRemaining": 5,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-11-18T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.18, "note": "Added scope boundary unit tests", "prNumber": 52 },
+              { "ts": "2026-11-22T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.33, "note": "Verified receipt deduplication", "prNumber": 56 },
+              { "ts": "2026-11-26T12:00:00Z", "outcome": "approved_with_edits", "y": 0.5, "score": 0.36, "note": "Tightened temp dir cleanup", "prNumber": 60 },
+              { "ts": "2026-11-29T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.48, "note": "Added formal matrix case", "prNumber": 63 },
+              { "ts": "2026-12-01T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.57, "note": "Covered idle-decay edge case", "prNumber": 66 },
+              { "ts": "2026-12-06T12:00:00Z", "outcome": "reverted", "y": 0, "score": 0.29, "note": "Weakened assertion in hook test", "prNumber": 70 },
+              { "ts": "2026-12-12T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.41, "note": "", "prNumber": 73 },
+              { "ts": "2026-12-14T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.52, "note": "Added chain-break fixture", "prNumber": 74 }
+            ]
+          },
+          "ui": {
+            "id": "ui",
+            "label": "UI & Timeline Sidecar",
+            "level": 2,
+            "earnedLevel": 2,
+            "ceiling": 3,
+            "maxCeiling": 3,
+            "score": 0.8,
+            "weeklyDelta": 0.09,
+            "brier": 0.05,
+            "clean": 8,
+            "edited": 1,
+            "reverted": 0,
+            "merges": 9,
+            "totalOutcomes": 9,
+            "revertCooldownDaysRemaining": 0,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-12-02T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.64, "note": "Embedded Workbench Shadow DOM", "prNumber": 69 },
+              { "ts": "2026-12-08T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.71, "note": "Calibrated copy_only pills", "prNumber": 72 },
+              { "ts": "2026-12-13T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.8, "note": "WCAG AA pill contrast pass", "prNumber": 73 }
+            ]
+          },
+          "skills": {
+            "id": "skills",
+            "label": "Skills & Playbooks",
+            "level": 1,
+            "earnedLevel": 1,
+            "ceiling": 2,
+            "maxCeiling": 3,
+            "score": 0.49,
+            "weeklyDelta": 0.11,
+            "brier": 0.06,
+            "clean": 4,
+            "edited": 1,
+            "reverted": 0,
+            "merges": 5,
+            "totalOutcomes": 5,
+            "revertCooldownDaysRemaining": 0,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-12-04T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.38, "note": "Updated /review-pr routing", "prNumber": 66 },
+              { "ts": "2026-12-11T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.49, "note": "Renamed /auto-mode trigger", "prNumber": 74 }
+            ]
+          },
+          "tooling": {
+            "id": "tooling",
+            "label": "CLI & Eval Scripts",
+            "level": 0,
+            "earnedLevel": 0,
+            "ceiling": 2,
+            "maxCeiling": 3,
+            "score": 0.33,
+            "weeklyDelta": 0.15,
+            "brier": 0.08,
+            "clean": 2,
+            "edited": 0,
+            "reverted": 0,
+            "merges": 2,
+            "totalOutcomes": 2,
+            "revertCooldownDaysRemaining": 0,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-12-05T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.18, "note": "Added repair-audit CLI", "prNumber": 73 },
+              { "ts": "2026-12-13T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.33, "note": "Added Dev Host stateful mocks", "prNumber": 73 }
+            ]
+          },
+          "core": {
+            "id": "core",
+            "label": "Trust Core & MCP",
+            "level": 0,
+            "earnedLevel": 0,
+            "ceiling": 2,
+            "maxCeiling": 3,
+            "score": 0.16,
+            "weeklyDelta": -0.08,
+            "brier": 0.09,
+            "clean": 1,
+            "edited": 0,
+            "reverted": 1,
+            "merges": 2,
+            "totalOutcomes": 2,
+            "revertCooldownDaysRemaining": 6,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-12-04T12:00:00Z", "outcome": "clean", "y": 1, "score": 0.32, "note": "Added settings-audit hash chain", "prNumber": 73 },
+              { "ts": "2026-12-09T12:00:00Z", "outcome": "reverted", "y": 0, "score": 0.16, "note": "Weakened assertions in core parser", "prNumber": 73 }
+            ]
+          },
+          "governance": {
+            "id": "governance",
+            "label": "Policy, Hooks & REVIEW.md",
+            "level": 0,
+            "earnedLevel": 0,
+            "ceiling": 2,
+            "maxCeiling": 2,
+            "score": 0.09,
+            "weeklyDelta": 0.09,
+            "brier": 0.04,
+            "clean": 0,
+            "edited": 1,
+            "reverted": 0,
+            "merges": 1,
+            "totalOutcomes": 1,
+            "revertCooldownDaysRemaining": 0,
+            "promoReady": false,
+            "eligibleNextLevel": null,
+            "history": [
+              { "ts": "2026-12-10T12:00:00Z", "outcome": "approved_with_edits", "y": 0.5, "score": 0.09, "note": "Hardened trust-gate regex", "prNumber": 73 }
+            ]
+          }
         }
       }
     }

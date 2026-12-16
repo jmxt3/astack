@@ -193,6 +193,11 @@ function mountSelectedView() {
 
   const currentActions = (app) => ({
     ...buildActions(app, latestCaps, latestCtx, root),
+    onDataUpdate: (nextData) => {
+      if (nextData && typeof nextData === "object") {
+        latestData = nextData;
+      }
+    },
     onEdit: (nextSource) => {
       if (latestData && typeof latestData === "object") {
         latestData = { ...latestData, source: nextSource };
