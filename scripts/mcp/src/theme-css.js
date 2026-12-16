@@ -164,6 +164,9 @@ export const BASE_THEME_CSS = `
   .cmd-preset-cmd { font-size: 11px; color: var(--fg-muted); }
   .cmd-preset-desc { font-size: 11.5px; color: var(--fg-muted); overflow-wrap: anywhere; }
   .cmd-preset-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+`;
+
+export const CONTROL_TOWER_CSS = `
   :root, :host {
     --ct-canvas: var(--bg-2);
     --ct-surface: var(--bg);
@@ -172,6 +175,7 @@ export const BASE_THEME_CSS = `
     --ct-field: var(--bg);
     --ct-modal-bg: var(--bg-2);
     --ct-nav-hover: var(--bg-3);
+    --ct-save-bg: var(--accent);
     --ct-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
   }
   :root[data-theme="dark"], :host([data-theme="dark"]), :host-context(:root[data-theme="dark"]) {
@@ -182,6 +186,7 @@ export const BASE_THEME_CSS = `
     --ct-field: var(--bg);
     --ct-modal-bg: var(--bg-2);
     --ct-nav-hover: var(--bg-2);
+    --ct-save-bg: color-mix(in srgb, var(--accent) 62%, #0f172a);
     --ct-card-shadow: none;
   }
   html:has(.ct-shell), body:has(.ct-shell) { background: var(--ct-canvas); min-height: 100%; }
@@ -227,7 +232,8 @@ export const BASE_THEME_CSS = `
   .ct-matrix-row { width: 100%; border: 0; border-top: 1px solid var(--border); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
   .ct-matrix-row:first-of-type { border-top: 0; }
   .ct-matrix-row:hover { background: var(--ct-surface-hover); }
-  .ct-matrix-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .ct-row-open-btn { appearance: none; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+  .ct-row-open-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
   .ct-area-cell { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
   .ct-area-name { font-size: 13px; font-weight: 600; color: var(--fg); }
   .ct-area-id { font-family: var(--mono); font-size: 11px; color: var(--fg-faint); }
@@ -325,8 +331,8 @@ export const BASE_THEME_CSS = `
   .ct-subtype-pill.active { background: color-mix(in srgb, var(--accent) 12%, var(--ct-field)); border-color: var(--accent); color: var(--fg); font-weight: 600; }
   .ct-hint { font-size: 11.5px; color: var(--fg-faint); margin: 0; }
   .ct-modal-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--border); }
-  .ct-save-btn { appearance: none; border: 1px solid #2563eb; background: #2563eb; color: #ffffff; font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 15px; border-radius: 8px; cursor: pointer; }
-  .ct-save-btn:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+  .ct-save-btn { appearance: none; border: 1px solid var(--ct-save-bg); background: var(--ct-save-bg); color: #ffffff; font: inherit; font-size: 12.5px; font-weight: 600; padding: 7px 15px; border-radius: 8px; cursor: pointer; }
+  .ct-save-btn:hover:not(:disabled) { filter: brightness(1.08); }
   .ct-save-btn:disabled { opacity: 0.5; cursor: not-allowed; }
   @media (max-width: 760px) {
     .ct-shell { padding: 14px 12px 20px; }

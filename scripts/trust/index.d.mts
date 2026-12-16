@@ -335,12 +335,6 @@ export function evaluateRepoTrust(args: {
   readonly frozen: boolean;
   readonly beastOn: boolean;
   readonly totalOutcomes: number;
-  readonly recurringPatterns?: readonly {
-    readonly phrase: string;
-    readonly count: number;
-    readonly categories: readonly TrustCategory[];
-    readonly sampleNotes: readonly string[];
-  }[];
   readonly categories: Readonly<
     Record<
       TrustCategory,

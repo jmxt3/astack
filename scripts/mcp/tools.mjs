@@ -13,6 +13,8 @@ import {
   loadRiskPolicy,
   persistReviewReport,
   readHeadShaFast,
+  readOutcomeLedger,
+  readTrustSettings,
   recordIntentCard,
   recordOutcomeWithTrustSync,
   recordRollbackReceipt,
@@ -24,6 +26,7 @@ import {
   resolveWorkspaceScope,
   validateProofManifest,
 } from "../trust/index.mjs";
+import { attachControlTowerInsights } from "./control-tower-insights.mjs";
 import { scaffoldRepoPolicies } from "../../skills/setup-astack/scripts/init-repo-policy.mjs";
 import { runWorkspaceDoctor } from "../../skills/setup-astack/scripts/setup-banner.mjs";
 import { buildUiResourcesFromViews } from "./views.mjs";
@@ -742,12 +745,13 @@ function handleGetControlTowerState(args = {}, context = {}) {
   const rawRepos = listEnrolledRepos({ dataDir });
   let allWarm = rawRepos.length > 0;
 
+  const utcDay = new Date().toISOString().slice(0, 10);
   const repos = rawRepos.map((repo) => {
     const storeDir = resolveTrustStoreDir(repo.repoId, { dataDir });
     const policyPath = repo.activeRoot ? path.join(repo.activeRoot, ".agents", "risk-policy.json") : null;
     const sessionPath = resolveConversationModePath(repo.repoId, conversationId || "default", { dataDir })?.modePath;
     const repoHead = repo.activeRoot ? readHeadShaFast(repo.activeRoot) || "no-head" : "no-root";
-    const cacheKey = `${resolvedDataDir}::${repo.repoId}::${conversationId || "default"}::${repoHead}::${statStamp(path.join(storeDir || "", "settings.json"))}::${statStamp(path.join(storeDir || "", "ledger.jsonl"))}::${statStamp(path.join(storeDir || "", "settings-audit.jsonl"))}::${statStamp(sessionPath)}::${statStamp(policyPath)}`;
+    const cacheKey = `${utcDay}::${resolvedDataDir}::${repo.repoId}::${conversationId || "default"}::${repoHead}::${statStamp(path.join(storeDir || "", "settings.json"))}::${statStamp(path.join(storeDir || "", "ledger.jsonl"))}::${statStamp(path.join(storeDir || "", "settings-audit.jsonl"))}::${statStamp(sessionPath)}::${statStamp(policyPath)}`;
     let evaluation = controlTowerEvalCache.get(cacheKey);
     if (!evaluation) {
       allWarm = false;
@@ -755,13 +759,18 @@ function handleGetControlTowerState(args = {}, context = {}) {
       const { policy } = repo.activeRoot
         ? loadRiskPolicy(repo.activeRoot, { baseRef })
         : { policy: undefined };
-      evaluation = evaluateRepoTrust({
+      const nowMs = Date.now();
+      const baseEval = evaluateRepoTrust({
         repoId: repo.repoId,
         conversationId,
         policy,
         dataDir,
         includeHistory: true,
+        nowMs,
       });
+      const ledger = readOutcomeLedger(repo.repoId, { dataDir });
+      const settingsRes = readTrustSettings(repo.repoId, { dataDir });
+      evaluation = attachControlTowerInsights(baseEval, ledger.entries, settingsRes.settings, nowMs);
       if (controlTowerEvalCache.size > 64) {
         const firstKey = controlTowerEvalCache.keys().next().value;
         controlTowerEvalCache.delete(firstKey);

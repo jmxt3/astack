@@ -4,6 +4,12 @@ import http from "node:http";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath } from "node:url";
+import {
+  OUTCOME_SCORES,
+  TRUST_CATEGORIES,
+  evaluateCategoryState,
+} from "../trust/index.mjs";
+import { attachControlTowerInsights } from "./control-tower-insights.mjs";
 import { renderStaticHtml } from "./render-static.mjs";
 import { VIEWS, getViewById } from "./views.mjs";
 
@@ -32,11 +38,82 @@ function readFixture(viewId) {
 
 export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
   let mockControlTowerState = null;
+  const mockLedgerByRepo = new Map();
+
+  const recomputeMockRepo = (repo) => {
+    const entries = mockLedgerByRepo.get(repo.repoId) || [];
+    const nowMs = Date.now();
+    const promotionMode = repo.evaluation?.promotionLockedByPolicy
+      ? "manual"
+      : repo.promotionMode === "auto"
+        ? "auto"
+        : "manual";
+    const categories = {};
+    const categoryList = [];
+    for (const catId of TRUST_CATEGORIES) {
+      const prev = repo.evaluation?.categories?.[catId];
+      const ceiling = Number(repo.ceilings?.[catId] ?? prev?.ceiling ?? 2);
+      const maxCeiling = catId === "governance" ? 2 : Number(prev?.maxCeiling ?? 3);
+      const confirmedLevel = Number(repo.confirmedLevels?.[catId] ?? prev?.level ?? 0);
+      const st = evaluateCategoryState({
+        category: catId,
+        entries,
+        ceiling,
+        maxCeiling,
+        promotionMode,
+        confirmedLevel,
+        maxBrierScore: Number(repo.evaluation?.maxBrierScore ?? 0.12),
+        chainValid: repo.ledgerChainValid !== false,
+        includeHistory: true,
+        nowMs,
+      });
+      if (promotionMode === "auto" && catId !== "governance") {
+        repo.confirmedLevels[catId] = st.level;
+      }
+      categories[catId] = st;
+      categoryList.push(st);
+    }
+    const baseEval = {
+      ...(repo.evaluation || {}),
+      promotionMode,
+      totalOutcomes: entries.length,
+      categories,
+      categoryList,
+    };
+    repo.evaluation = attachControlTowerInsights(
+      baseEval,
+      entries,
+      { confirmedLevels: repo.confirmedLevels },
+      nowMs,
+    );
+    repo.outcomeCount = entries.length;
+  };
+
   const ensureMockControlTower = () => {
     if (!mockControlTowerState) {
       mockControlTowerState = structuredClone(readFixture("control-tower"));
       if (typeof mockControlTowerState.trustGateEnabled !== "boolean") {
         mockControlTowerState.trustGateEnabled = false;
+      }
+      for (const repo of mockControlTowerState.repos || []) {
+        const seeded = [];
+        for (const catId of TRUST_CATEGORIES) {
+          const hist = repo.evaluation?.categories?.[catId]?.history;
+          if (Array.isArray(hist)) {
+            for (const item of hist) {
+              seeded.push({
+                ts: item.ts,
+                category: catId,
+                outcome: item.outcome,
+                y: Number(item.y ?? OUTCOME_SCORES[item.outcome] ?? 1),
+                predictedR: 0.08,
+                note: typeof item.note === "string" ? item.note.slice(0, 200) : "",
+                prNumber: item.prNumber ?? null,
+              });
+            }
+          }
+        }
+        mockLedgerByRepo.set(repo.repoId, seeded);
       }
     }
     return mockControlTowerState;
@@ -115,18 +192,31 @@ export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
               if (args.promotionMode === "manual" || args.promotionMode === "auto") {
                 repo.promotionMode = args.promotionMode;
               }
-              if (args.setCeiling?.category && Number.isInteger(args.setCeiling.ceiling)) {
+              if (
+                args.setCeiling &&
+                typeof args.setCeiling === "object" &&
+                TRUST_CATEGORIES.includes(args.setCeiling.category) &&
+                Number.isInteger(args.setCeiling.ceiling)
+              ) {
                 const cat = args.setCeiling.category;
                 const val = Math.max(1, Math.min(cat === "governance" ? 2 : 3, args.setCeiling.ceiling));
                 repo.ceilings[cat] = val;
-                if (repo.evaluation?.categories?.[cat]) {
-                  repo.evaluation.categories[cat].ceiling = val;
+                if (repo.confirmedLevels[cat] > val) {
+                  repo.confirmedLevels[cat] = val;
+                }
+              }
+              if (typeof args.promoteCategory === "string" && TRUST_CATEGORIES.includes(args.promoteCategory)) {
+                const cat = args.promoteCategory;
+                const cur = repo.evaluation?.categories?.[cat];
+                if (cur?.promoReady && cur.eligibleNextLevel !== null) {
+                  repo.confirmedLevels[cat] = Math.min(cur.ceiling, cur.eligibleNextLevel);
                 }
               }
               if (args.undoAutoPromo === true) {
                 repo.promotionMode = "manual";
                 if (repo.evaluation) repo.evaluation.lastAutoPromo = null;
               }
+              recomputeMockRepo(repo);
               repo.settingsAuditPresent = true;
               repo.settingsAuditChainValid = true;
               repo.chainValid = Boolean(repo.ledgerChainValid && repo.settingsAuditChainValid);
@@ -140,50 +230,26 @@ export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
           const ct = ensureMockControlTower();
           const args = body.arguments || {};
           const repo = ct.repos.find((r) => r.repoId === args.repoId) || ct.repos[0];
+          const catId = typeof args.category === "string" ? args.category : "";
+          const outcome = typeof args.outcome === "string" ? args.outcome : "";
           if (!repo) {
             result = { isError: true, content: [{ type: "text", text: "Unknown repository" }] };
+          } else if (!TRUST_CATEGORIES.includes(catId) || !Object.hasOwn(OUTCOME_SCORES, outcome)) {
+            result = { isError: true, content: [{ type: "text", text: "Invalid category or outcome" }] };
           } else {
-            const catId = args.category || "docs";
-            const outcome = args.outcome || "clean";
-            const yMap = {
-              clean: 1,
-              plan_accepted: 1,
-              approved_with_edits: 0.5,
-              plan_revised: 0.5,
-              follow_up_fix: 0.5,
-              human_override: 0,
-              reverted: 0,
-              trunk_broken: 0,
-            };
-            const y = yMap[outcome] ?? 1;
-            repo.outcomeCount = Number(repo.outcomeCount || 0) + 1;
-            const cat = repo.evaluation?.categories?.[catId];
-            if (cat) {
-              const prev = Number(cat.score || 0);
-              const nextScore = y >= 0.5 ? prev + 0.18 * (y - prev) : prev / 2;
-              cat.score = Number(Math.max(0, Math.min(1, nextScore)).toFixed(4));
-              cat.totalOutcomes = Number(cat.totalOutcomes || 0) + 1;
-              if (outcome === "clean" || outcome === "approved_with_edits" || outcome === "follow_up_fix" || outcome === "reverted" || outcome === "trunk_broken") {
-                cat.merges = Number(cat.merges || 0) + 1;
-              }
-              if (y === 1) cat.clean = Number(cat.clean || 0) + 1;
-              else if (y === 0.5) cat.edited = Number(cat.edited || 0) + 1;
-              else {
-                cat.reverted = Number(cat.reverted || 0) + 1;
-                cat.revertCooldownDaysRemaining = 14;
-                cat.level = Math.max(0, Number(cat.level || 0) - 1);
-              }
-              if (!Array.isArray(cat.history)) cat.history = [];
-              cat.history.push({
-                ts: new Date().toISOString(),
-                outcome,
-                y,
-                score: cat.score,
-                note: typeof args.note === "string" ? args.note : "",
-                prNumber: null,
-              });
-              cat.weeklyDelta = Number((Number(cat.weeklyDelta || 0) + (cat.score - prev)).toFixed(4));
-            }
+            const entries = mockLedgerByRepo.get(repo.repoId) || [];
+            const note = typeof args.note === "string" ? args.note.trim().slice(0, 200) : "";
+            entries.push({
+              ts: new Date().toISOString(),
+              category: catId,
+              outcome,
+              y: OUTCOME_SCORES[outcome],
+              predictedR: 0,
+              note,
+              prNumber: null,
+            });
+            mockLedgerByRepo.set(repo.repoId, entries);
+            recomputeMockRepo(repo);
             repo.ledgerChainValid = true;
             repo.chainValid = Boolean(repo.ledgerChainValid && repo.settingsAuditChainValid !== false);
             result = {

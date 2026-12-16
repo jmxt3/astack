@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DATA_PLACEHOLDER, NOSCRIPT_PLACEHOLDER, TITLE_PLACEHOLDER } from "./render-static.mjs";
-import { BASE_THEME_CSS } from "./src/theme-css.js";
+import { BASE_THEME_CSS, CONTROL_TOWER_CSS } from "./src/theme-css.js";
 import { VIEWS } from "./views.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -118,7 +118,7 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`,
     `<meta name="astack-view" content="${VIEW_META_PLACEHOLDER}">`,
     `<title>AStack MCP App</title>`,
-    `<style>${BASE_THEME_CSS}</style>`,
+    `<style>${BASE_THEME_CSS}${CONTROL_TOWER_CSS}</style>`,
     `</head><body><main id="app"></main><script>${mcpJs}</script></body></html>`,
     "",
   ]
