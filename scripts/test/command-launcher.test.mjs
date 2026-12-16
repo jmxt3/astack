@@ -84,6 +84,7 @@ function installFakeDom() {
     setAttribute(k, v) {
       this.attributes.set(k, String(v));
       if (k === "id") this.id = String(v);
+      if (k === "class") this.className = String(v);
     }
 
     getAttribute(k) {
@@ -103,6 +104,7 @@ function installFakeDom() {
         preventDefault() {
           this.defaultPrevented = true;
         },
+        stopPropagation() {},
         ...event,
       };
       for (const fn of this.listeners.get(event.type) ?? []) {
@@ -154,6 +156,7 @@ function installFakeDom() {
 
   const fakeDoc = {
     createElement: (tag) => new FakeElement(tag),
+    createElementNS: (_ns, tag) => new FakeElement(tag),
     createDocumentFragment: () => new FakeElement("#FRAGMENT"),
     createTextNode: (txt) => {
       const n = new FakeElement("#TEXT");
@@ -554,20 +557,24 @@ test("default Gate H2-B policy renders manualOnlySkills as Copy for / and copies
   }
 });
 
-test("Control Tower interactive controls mutate only on gestures, display trust-gate off, and route all 4 manual buttons via copy_only", async () => {
+test("Control Tower interactive controls mutate only on gestures, show trust-gate banner/help, grade modal, area detail, and route manual buttons via copy_only", async () => {
   const dom = installFakeDom();
   try {
     const fixture = JSON.parse(
       fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "control-tower.json"), "utf8"),
     );
     const toolCalls = [];
+    const dataUpdates = [];
     let sendCalls = 0;
+    const sentTexts = [];
     const statuses = [];
     const actions = {
       hostCaps: { message: {} },
       setStatus: (m) => statuses.push(m),
-      sendMessage: async () => {
+      onDataUpdate: (next) => dataUpdates.push(next),
+      sendMessage: async (text) => {
         sendCalls += 1;
+        sentTexts.push(text);
         return { isError: false };
       },
       callTool: async (name, args) => {
@@ -575,35 +582,109 @@ test("Control Tower interactive controls mutate only on gestures, display trust-
         if (name === "apply_trust_settings" && args.promotionMode) {
           fixture.repos[0].promotionMode = args.promotionMode;
         }
+        if (name === "apply_trust_settings" && args.setCeiling) {
+          const { category, ceiling } = args.setCeiling;
+          fixture.repos[0].ceilings[category] = ceiling;
+          fixture.repos[0].evaluation.categories[category].ceiling = ceiling;
+        }
         return { structuredContent: { ok: true, controlTower: fixture } };
       },
     };
 
     renderControlTower(dom.root, { ...fixture, trustGateEnabled: false }, actions);
     assert.equal(toolCalls.length, 0, "Control Tower must not invoke write tools during initial render");
-    assert.match(dom.root.textContent, /trust-gate off/);
+    assert.match(dom.root.textContent, /Trust gate is off\./);
+
+    // Clicking "Turn on" reveals honest inline hook guide without calling any write tool
+    const turnOnBtn = dom.root.querySelector("#ct-trust-gate-help-btn");
+    assert.ok(turnOnBtn, "Expected Turn on button in trust-gate banner");
+    turnOnBtn.click();
+    assert.equal(toolCalls.length, 0, "Turn on help toggle must not invoke any write tool");
+    assert.ok(dom.root.querySelector("#ct-trust-gate-help"), "Expected inline trust-gate enablement instructions");
 
     const promoSel = dom.root.querySelectorAll("select").find((s) => s.id === "ct-promotion-mode");
     assert.ok(promoSel, "Expected #ct-promotion-mode select");
-    const govSel = dom.root.querySelectorAll("select").find((s) => s.id === "ct-ceiling-governance");
-    assert.equal(govSel, undefined, "governance ceiling must stay locked without an interactive selector");
-
-    promoSel.value = "auto";
+    const nextPromoMode = fixture.repos[0].promotionMode === "auto" ? "manual" : "auto";
+    promoSel.value = nextPromoMode;
     promoSel.dispatchEvent({ type: "change" });
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(toolCalls[0].name, "apply_trust_settings");
-    assert.equal(toolCalls[0].args.promotionMode, "auto");
+    assert.equal(toolCalls[0].args.promotionMode, nextPromoMode);
 
-    const recBtn = dom.root.querySelectorAll("button").find((b) => b.textContent === "Record Outcome");
-    assert.ok(recBtn, "Expected Record Outcome button");
-    recBtn.click();
+    // Open Grade a change modal, pick Edited -> Fixed after merge, enter note, and save
+    const openGradeBtn = dom.root.querySelector("#ct-open-grade-modal");
+    assert.ok(openGradeBtn, "Expected Grade a change CTA button");
+    openGradeBtn.click();
+    assert.match(dom.root.textContent, /trust 0\.52 → 0\.61/);
+
+    const editedCard = dom.root.querySelectorAll(".ct-outcome-card").find((b) => b.dataset.outcomeGroup === "edited");
+    assert.ok(editedCard, "Expected Edited outcome card");
+    editedCard.click();
+    const followUpPill = dom.root.querySelectorAll(".ct-subtype-pill").find((b) => b.dataset.outcomeValue === "follow_up_fix");
+    assert.ok(followUpPill, "Expected Fixed after merge sub-type pill");
+    followUpPill.click();
+    const noteIn = dom.root.querySelector("#ct-outcome-note");
+    noteIn.value = "Flaky wait in hook test";
+    noteIn.dispatchEvent({ type: "input" });
+
+    const saveBtn = dom.root.querySelector("#ct-save-grade-btn");
+    assert.ok(saveBtn, "Expected Save grade button");
+    saveBtn.click();
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(toolCalls[1].name, "record_trust_outcome");
+    assert.equal(toolCalls[1].args.outcome, "follow_up_fix");
+    assert.equal(toolCalls[1].args.note, "Flaky wait in hook test");
 
+    // Copy /pre-pr button on Overview must stay copy_only (0 sendMessage calls)
     const prePrBtn = dom.root.querySelectorAll("button").find((b) => b.textContent.includes("/pre-pr"));
     assert.ok(prePrBtn, "Expected /pre-pr button in Control Tower");
     prePrBtn.click();
     await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 0, "/pre-pr button in Control Tower must resolve copy_only with zero sendMessage calls");
+
+    // Drill down into Tests area detail via semantic button (no nested role=button), verify chart + Show all + Ceiling L3 + governance lock
+    const testsOpenBtn = dom.root.querySelectorAll("button").find((b) => b.dataset.openCategory === "tests");
+    assert.ok(testsOpenBtn, "Expected semantic open button for Tests overview row");
+    testsOpenBtn.click();
+    assert.match(dom.root.textContent, /Path to Ship with review/);
+    assert.match(dom.root.textContent, /5 days to go/);
+    assert.match(dom.root.textContent, /\+0\.23 this week/);
+    assert.ok(dom.root.querySelector(".ct-chart-svg"), "Expected Trust over time SVG chart");
+
+    const showAllBtn = dom.root.querySelector(".ct-show-all");
+    assert.ok(showAllBtn, "Expected Show all toggle for >4 grades");
+    showAllBtn.click();
+    assert.equal(dom.root.querySelectorAll(".ct-grade-row").length, 8);
+
+    const ceilL3Btn = dom.root.querySelectorAll(".ct-seg-btn").find((b) => b.dataset.ceilingLevel === "3");
+    assert.ok(ceilL3Btn, "Expected L3 ceiling button for tests");
+    ceilL3Btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(toolCalls[2].name, "apply_trust_settings");
+    assert.deepEqual(toolCalls[2].args.setCeiling, { category: "tests", ceiling: 3 });
+    assert.ok(dataUpdates.length >= 3, "Mutations must notify onDataUpdate so host theme changes preserve latest state");
+
+    // Unrelated clean category (docs) must not show recurring banner for tests/core
+    const docsNav = dom.root.querySelectorAll(".ct-nav-item").find((b) => b.dataset.navCategory === "docs");
+    docsNav.click();
+    assert.equal(dom.root.querySelector("#ct-fix-recurring-btn"), null, "Clean area must not inherit unrelated recurring banner");
+
+    // Switch to governance in sidebar and verify zero interactive ceiling controls
+    const govNav = dom.root.querySelectorAll(".ct-nav-item").find((b) => b.dataset.navCategory === "governance");
+    assert.ok(govNav, "Expected Governance sidebar item");
+    govNav.click();
+    assert.equal(dom.root.querySelectorAll(".ct-seg-btn").length, 0, "governance ceiling must stay locked without interactive controls");
+    assert.match(dom.root.textContent, /Fixed by policy/);
+
+    // Switch back to tests and test Fix with /correct (auto-invocable skill sends to chat)
+    const testsNav = dom.root.querySelectorAll(".ct-nav-item").find((b) => b.dataset.navCategory === "tests");
+    testsNav.click();
+    const fixRecurringBtn = dom.root.querySelector("#ct-fix-recurring-btn");
+    assert.ok(fixRecurringBtn, "Expected Fix with /correct button on recurring pattern banner");
+    fixRecurringBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 1, "/correct is auto-invocable and dispatches via sendMessage");
+    assert.match(sentTexts.at(-1) || "", /^\/correct /);
 
     const emptyRoot = document.createElement("div");
     renderControlTower(emptyRoot, { repos: [], trustGateEnabled: false }, actions);
@@ -611,6 +692,7 @@ test("Control Tower interactive controls mutate only on gestures, display trust-
     assert.ok(setupBtn, "Expected /setup-astack button on empty Control Tower");
     setupBtn.click();
     await new Promise((r) => setTimeout(r, 0));
+    assert.equal(sendCalls, 1, "/setup-astack button must resolve copy_only with zero additional sendMessage calls");
 
     const dossierData = JSON.parse(
       fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "pr-dossier.json"), "utf8"),
@@ -630,7 +712,7 @@ test("Control Tower interactive controls mutate only on gestures, display trust-
     fixBtn.click();
     rerunBtn.click();
     await new Promise((r) => setTimeout(r, 0));
-    assert.equal(sendCalls, 0, "All four manual-skill buttons must resolve copy_only with zero sendMessage calls");
+    assert.equal(sendCalls, 1, "All four manual-skill buttons must resolve copy_only with zero sendMessage calls");
     assert.equal(dom.copied.length, 4);
 
     // Toggle blockingOnly + activeAxis in panelA, then re-render into fresh panelB sharing stateKey
@@ -688,6 +770,86 @@ test("Control Tower error recovery re-enables disabled controls and reverts sele
     assert.equal(promoSelAfter.disabled, Boolean(initialRepo.evaluation?.promotionLockedByPolicy));
     assert.equal(promoSelAfter.value, persistedMode);
     assert.match(statuses.at(-1) || "", /Update failed: governance ceiling cannot exceed policy limit L2/);
+
+    // Failed Grade modal submission must render inline #ct-modal-error inside dialog
+    dom.root.querySelector("#ct-open-grade-modal").click();
+    dom.root.querySelector("#ct-save-grade-btn").click();
+    await new Promise((r) => setTimeout(r, 0));
+    const modalErr = dom.root.querySelector("#ct-modal-error");
+    assert.ok(modalErr, "Expected inline #ct-modal-error inside open Grade modal");
+    assert.match(modalErr.textContent, /Update failed: governance ceiling cannot exceed policy limit L2/);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("Control Tower handles sibling Promote buttons, policy-locked manual mode, cascading y=0 demotion preview, settings-audit banner, and repo switch sync", async () => {
+  const dom = installFakeDom();
+  try {
+    const ctData = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "control-tower.json"), "utf8"),
+    );
+    const repo0 = ctData.repos[0];
+    repo0.promotionMode = "auto";
+    repo0.evaluation.promotionMode = "manual";
+    repo0.evaluation.promotionLockedByPolicy = true;
+    repo0.settingsAuditChainValid = false;
+    repo0.chainValid = false;
+    repo0.ledgerChainValid = true;
+    repo0.evaluation.categories.tests.promoReady = true;
+    repo0.evaluation.categories.tests.eligibleNextLevel = 2;
+    repo0.evaluation.categories.docs.level = 2;
+    repo0.evaluation.categories.docs.earnedLevel = 2;
+    repo0.evaluation.categories.docs.score = 0.56;
+    const repo1 = structuredClone(repo0);
+    repo1.repoId = "b2c3d4e5f60002";
+    repo1.name = "astack-second";
+    ctData.repos.push(repo1);
+
+    const toolCalls = [];
+    const dataUpdates = [];
+    renderControlTower(dom.root, ctData, {
+      onDataUpdate: (next) => dataUpdates.push(next),
+      callTool: async (name, args) => {
+        toolCalls.push({ name, args });
+        return { structuredContent: { ok: true, controlTower: ctData } };
+      },
+    });
+
+    // Policy-locked manual displays "manual" and stays disabled even when raw repo.promotionMode is "auto"
+    const promoSel = dom.root.querySelector("#ct-promotion-mode");
+    assert.equal(promoSel.value, "manual");
+    assert.equal(promoSel.disabled, true);
+
+    // Broken settingsAuditChainValid shows repair banner immediately without freezing levels
+    assert.ok(dom.root.querySelector("#ct-repair-audit-btn"), "Expected visible repair-audit button on broken settings-audit chain");
+    assert.doesNotMatch(dom.root.textContent, /Trust ledger needs verification/);
+
+    // Overview matrix row is not role="button" and Promote is a sibling <button>
+    const testsRow = dom.root.querySelectorAll(".ct-matrix-row").find((r) => r.dataset.category === "tests");
+    assert.equal(testsRow.getAttribute("role"), null);
+    const promBtn = testsRow.querySelectorAll("button").find((b) => b.dataset.promoteCategory === "tests");
+    assert.ok(promBtn, "Expected sibling Promote button on promoReady category");
+    promBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(toolCalls[0].name, "apply_trust_settings");
+    assert.equal(toolCalls[0].args.promoteCategory, "tests");
+    assert.equal(dom.root.querySelector("#ct-back-overview"), null, "Clicking Promote must not navigate to Detail view");
+
+    // Switching repo calls onDataUpdate with selectedRepoId
+    const repoSel = dom.root.querySelector("#ct-repo-select");
+    repoSel.value = "b2c3d4e5f60002";
+    repoSel.dispatchEvent({ type: "change" });
+    assert.equal(dataUpdates.at(-1)?.selectedRepoId, "b2c3d4e5f60002");
+
+    // Grade modal cascading y=0 demotion preview: L2 at 0.56 halves to 0.28 < 0.30 -> Observe
+    dom.root.querySelector("#ct-open-grade-modal").click();
+    const catSel = dom.root.querySelector("#ct-outcome-category");
+    catSel.value = "docs";
+    catSel.dispatchEvent({ type: "change" });
+    const rejCard = dom.root.querySelectorAll(".ct-outcome-card").find((b) => b.dataset.outcomeGroup === "rejected");
+    rejCard.click();
+    assert.match(dom.root.textContent, /Docs drops to Observe\./);
   } finally {
     dom.cleanup();
   }

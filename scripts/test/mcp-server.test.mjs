@@ -16,6 +16,8 @@ import {
   verifyProofBundleDigest,
 } from "../trust/index.mjs";
 import { TOOL_DEFINITIONS, dispatchToolCall } from "../mcp/tools.mjs";
+import { detectRecurringNotes } from "../mcp/control-tower-insights.mjs";
+import { startDevHost } from "../mcp/dev-host.mjs";
 import { verifySnapshotIntegrity } from "../mcp/src/views/proof-viewer.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1166,6 +1168,12 @@ test("app-only Control Tower mutation tools fail closed without activeRoot/polic
       });
       assert.notEqual(recOk.result.isError, true);
       assert.equal(recOk.result.structuredContent.entry.source, "control_tower");
+      const ctRepoAfter = recOk.result.structuredContent.controlTower.repos.find((r) => r.repoId === scope.repoId);
+      assert.equal(ctRepoAfter.evaluation.categories.docs.history.length, 1);
+      assert.equal(ctRepoAfter.evaluation.categories.docs.history[0].note, "UI test");
+      assert.equal(Array.isArray(ctRepoAfter.evaluation.recurringPatterns), true);
+      assert.equal(typeof ctRepoAfter.evaluation.categories.docs.gradePreviews?.clean?.score, "number");
+      assert.equal(typeof ctRepoAfter.evaluation.categories.docs.gradePreviews?.reverted?.level, "number");
 
       const audit = readSettingsAudit(scope.repoId, { dataDir });
       assert.equal(audit.chainValid, true);
@@ -1190,5 +1198,51 @@ test("app-only Control Tower mutation tools fail closed without activeRoot/polic
   } finally {
     fs.rmSync(repo, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test("detectRecurringNotes ignores clean entries, bounds scan window, and dev-host rejects __proto__/toString mock inputs", async () => {
+  const staleOld = Array.from({ length: 205 }, (_, idx) => ({
+    category: "tooling",
+    y: 0.5,
+    note: idx < 2 ? "ancient stale motif" : `alpha${idx} beta${idx}`,
+  }));
+  const recent = [
+    ...staleOld,
+    { category: "tests", y: 0, note: "Weakened assertion in hook test" },
+    { category: "core", y: 0.5, note: "Weakened assertions in core parser" },
+    { category: "docs", y: 1, note: "Weakened assertions mention in clean doc" },
+  ];
+  const patterns = detectRecurringNotes(recent);
+  assert.ok(patterns.length >= 1);
+  assert.match(patterns[0].phrase, /weakened assertion/i);
+  assert.equal(patterns[0].count, 2);
+  assert.deepEqual(patterns[0].categories, ["tests", "core"]);
+  assert.equal(patterns.some((p) => /ancient stale/i.test(p.phrase)), false);
+
+  const started = await startDevHost({ port: 0, host: "127.0.0.1" });
+  try {
+    const protoRes = await fetch(`${started.url}api/mock-tool`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "record_trust_outcome",
+        arguments: { repoId: "a1b2c3d4e5f60001", category: "__proto__", outcome: "clean" },
+      }),
+    }).then((r) => r.json());
+    assert.equal(protoRes.isError, true);
+    assert.equal(({}).score, undefined);
+
+    const toStrRes = await fetch(`${started.url}api/mock-tool`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "record_trust_outcome",
+        arguments: { repoId: "a1b2c3d4e5f60001", category: "docs", outcome: "toString" },
+      }),
+    }).then((r) => r.json());
+    assert.equal(toStrRes.isError, true);
+  } finally {
+    await started.close();
   }
 });

@@ -136,6 +136,7 @@ export function evaluateCategoryState({
   policyReset = false,
   policyResetAtTs = null,
   chainValid = true,
+  includeHistory = false,
   nowMs = Date.now(),
 } = {}) {
   const isGov = category === "governance";
@@ -156,6 +157,10 @@ export function evaluateCategoryState({
   let missedAudit = false;
   let lastBadTsMs = null;
   const revertCooldownMs = REVERT_COOLDOWN_DAYS * 86400 * 1000;
+  const weekAgoMs = nowMs - 7 * 86400 * 1000;
+  let scoreBeforeWeekAgo = 0;
+  let lastTsBeforeWeekAgo = null;
+  const historyPoints = includeHistory ? [] : null;
   const resetAtMs =
     typeof policyResetAtTs === "string" && policyResetAtTs.trim()
       ? Date.parse(policyResetAtTs)
@@ -198,6 +203,20 @@ export function evaluateCategoryState({
     }
     if (MERGE_OUTCOMES.has(e.outcome)) {
       merges += 1;
+    }
+    if (tsMs <= weekAgoMs) {
+      scoreBeforeWeekAgo = score;
+      lastTsBeforeWeekAgo = tsMs;
+    }
+    if (historyPoints) {
+      historyPoints.push({
+        ts: String(e.ts ?? ""),
+        outcome: e.outcome,
+        y,
+        score: Number(Math.max(0, Math.min(1, score)).toFixed(4)),
+        note: typeof e.note === "string" ? e.note.slice(0, 200) : "",
+        prNumber: Number.isInteger(e.prNumber) ? e.prNumber : null,
+      });
     }
     if (e.sampledAudit === true && e.auditCompleted === false) {
       missedAudit = true;
@@ -270,6 +289,31 @@ export function evaluateCategoryState({
   }
 
   const roundedScore = Number(Math.max(0, Math.min(1, score)).toFixed(4));
+  let weekAgoScore = scoreBeforeWeekAgo;
+  let weekAgoCursorMs = lastTsBeforeWeekAgo;
+  const resetAfterLastBeforeWeek =
+    Number.isFinite(resetAtMs) &&
+    resetAtMs <= weekAgoMs &&
+    (weekAgoCursorMs === null || resetAtMs > weekAgoCursorMs);
+  if (resetAfterLastBeforeWeek) {
+    if (weekAgoCursorMs !== null) {
+      weekAgoScore = applyIdleDecay(weekAgoScore, resetAtMs - weekAgoCursorMs);
+    }
+    weekAgoScore = Math.min(weekAgoScore, CATEGORY_RESET_MAX_SCORE);
+    weekAgoCursorMs = resetAtMs;
+  }
+  if (weekAgoCursorMs !== null && weekAgoMs > weekAgoCursorMs) {
+    weekAgoScore = applyIdleDecay(weekAgoScore, weekAgoMs - weekAgoCursorMs);
+  }
+  const roundedWeekAgo = Number(Math.max(0, Math.min(1, weekAgoScore)).toFixed(4));
+  const weeklyDelta = catEntries.length > 0 ? Number((roundedScore - roundedWeekAgo).toFixed(4)) : 0;
+  const revertCooldownRemainingMs =
+    lastBadTsMs !== null && nowMs - lastBadTsMs < revertCooldownMs
+      ? revertCooldownMs - (nowMs - lastBadTsMs)
+      : 0;
+  const revertCooldownDaysRemaining =
+    revertCooldownRemainingMs > 0 ? Math.ceil(revertCooldownRemainingMs / (86400 * 1000)) : 0;
+  const lastRevertAt = lastBadTsMs !== null ? new Date(lastBadTsMs).toISOString() : null;
   const brier = computeBrierScore(catEntries, 20);
   const cappedEarned = Math.min(earnedLevel, effectiveCeiling);
   const boundedConfirmed = Math.max(0, Math.min(cappedEarned, Number(confirmedLevel) || 0));
@@ -298,6 +342,7 @@ export function evaluateCategoryState({
     ceiling: effectiveCeiling,
     maxCeiling: effectiveMax,
     score: roundedScore,
+    weeklyDelta,
     brier,
     clean,
     edited,
@@ -305,11 +350,14 @@ export function evaluateCategoryState({
     merges,
     totalOutcomes: clean + edited + reverted,
     idleDays,
+    lastRevertAt,
+    revertCooldownDaysRemaining,
     missedAudit,
     policyReset,
     promoReady: eligibleNextLevel !== null && eligibleNextLevel <= effectiveCeiling,
     eligibleNextLevel,
     frozen: !chainValid,
+    ...(historyPoints ? { history: historyPoints.slice(-60) } : {}),
   };
 }
 
@@ -321,6 +369,7 @@ export function evaluateRepoTrust({
   conversationId = null,
   policy = DEFAULT_RISK_POLICY,
   dataDir = null,
+  includeHistory = false,
   nowMs = Date.now(),
 } = {}) {
   const ledger = repoId
@@ -354,6 +403,7 @@ export function evaluateRepoTrust({
       policyReset,
       policyResetAtTs,
       chainValid: ledger.chainValid,
+      includeHistory,
       nowMs,
     });
     categories[cat] = catState;

@@ -2236,3 +2236,68 @@ test("recordOutcomeWithTrustSync refuses broken settings-audit.jsonl before muta
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("evaluateCategoryState and evaluateRepoTrust expose weeklyDelta, revertCooldownDaysRemaining, history, and handle historical policy resets accurately", () => {
+  const { dir, headSha, scope, policy } = makeEnrolledRepo("astack-ct-history-");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-ct-history-data-"));
+  try {
+    const day = 86400 * 1000;
+    const nowMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const add = (category, outcome, daysAgo, note) =>
+      recordOutcomeWithTrustSync({
+        workspaceDir: dir,
+        scope,
+        policy,
+        category,
+        outcome,
+        headSha,
+        note,
+        now: new Date(nowMs - daysAgo * day).toISOString(),
+        dataDir,
+      });
+
+    add("tests", "clean", 16, "Baseline test pass");
+    add("tests", "reverted", 9, "Weakened assertion in hook test");
+    add("tests", "clean", 3, "Restored strict assertion");
+    add("tests", "clean", 1, "Added chain-break fixture");
+
+    const trust = evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir, includeHistory: true, nowMs });
+    const testsCat = trust.categories.tests;
+    assert.equal(testsCat.revertCooldownDaysRemaining, 5);
+    assert.ok(testsCat.lastRevertAt);
+    assert.ok(testsCat.weeklyDelta > 0.15, `Expected positive weeklyDelta, got ${testsCat.weeklyDelta}`);
+    assert.equal(testsCat.history.length, 4);
+    assert.equal(testsCat.history.at(-1).note, "Added chain-break fixture");
+
+    const slim = evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir, nowMs });
+    assert.equal(slim.categories.tests.history, undefined);
+
+    // Regression V-01: historical policyResetAtTs before weekAgoMs must not fabricate a positive weeklyDelta after recovery
+    const day0 = Date.UTC(2026, 10, 1, 12, 0, 0);
+    const recoveredEntries = [];
+    for (let d = 1; d <= 8; d++) {
+      recoveredEntries.push({
+        ts: new Date(day0 + d * day).toISOString(),
+        category: "docs",
+        outcome: "clean",
+        y: 1,
+        predictedR: 0.05,
+        headSha,
+        note: `Clean ${d}`,
+      });
+    }
+    const steadyAfterReset = evaluateCategoryState({
+      category: "docs",
+      entries: recoveredEntries,
+      ceiling: 3,
+      promotionMode: "auto",
+      policyResetAtTs: new Date(day0).toISOString(),
+      nowMs: day0 + 25 * day,
+    });
+    assert.ok(steadyAfterReset.score > 0.75, `Expected recovered score > 0.75, got ${steadyAfterReset.score}`);
+    assert.equal(steadyAfterReset.weeklyDelta, 0, "Steady score weeks after a historical reset must report 0 weeklyDelta");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
