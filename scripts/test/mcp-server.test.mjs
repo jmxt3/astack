@@ -1166,6 +1166,10 @@ test("app-only Control Tower mutation tools fail closed without activeRoot/polic
       });
       assert.notEqual(recOk.result.isError, true);
       assert.equal(recOk.result.structuredContent.entry.source, "control_tower");
+      const ctRepoAfter = recOk.result.structuredContent.controlTower.repos.find((r) => r.repoId === scope.repoId);
+      assert.equal(ctRepoAfter.evaluation.categories.docs.history.length, 1);
+      assert.equal(ctRepoAfter.evaluation.categories.docs.history[0].note, "UI test");
+      assert.equal(Array.isArray(ctRepoAfter.evaluation.recurringPatterns), true);
 
       const audit = readSettingsAudit(scope.repoId, { dataDir });
       assert.equal(audit.chainValid, true);

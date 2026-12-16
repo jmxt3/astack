@@ -2236,3 +2236,52 @@ test("recordOutcomeWithTrustSync refuses broken settings-audit.jsonl before muta
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("evaluateCategoryState and evaluateRepoTrust expose weeklyDelta, revertCooldownDaysRemaining, history, and recurringPatterns", () => {
+  const { dir, headSha, scope, policy } = makeEnrolledRepo("astack-ct-history-");
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-ct-history-data-"));
+  try {
+    const day = 86400 * 1000;
+    const nowMs = Date.UTC(2026, 11, 15, 12, 0, 0);
+    const add = (category, outcome, daysAgo, note) =>
+      recordOutcomeWithTrustSync({
+        workspaceDir: dir,
+        scope,
+        policy,
+        category,
+        outcome,
+        headSha,
+        note,
+        now: new Date(nowMs - daysAgo * day).toISOString(),
+        dataDir,
+      });
+
+    add("tests", "clean", 16, "Baseline test pass");
+    add("tests", "reverted", 9, "Weakened assertion in hook test");
+    add("tests", "clean", 3, "Restored strict assertion");
+    add("tests", "clean", 1, "Added chain-break fixture");
+    add("core", "approved_with_edits", 4, "Weakened assertions in core parser");
+    add("docs", "clean", 2, "Weakened assertions doc mention should be ignored because clean");
+
+    const trust = evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir, includeHistory: true, nowMs });
+    const testsCat = trust.categories.tests;
+    assert.equal(testsCat.revertCooldownDaysRemaining, 5);
+    assert.ok(testsCat.lastRevertAt);
+    assert.ok(testsCat.weeklyDelta > 0.15, `Expected positive weeklyDelta, got ${testsCat.weeklyDelta}`);
+    assert.equal(testsCat.history.length, 4);
+    assert.equal(testsCat.history.at(-1).note, "Added chain-break fixture");
+
+    assert.ok(Array.isArray(trust.recurringPatterns));
+    assert.ok(trust.recurringPatterns.length >= 1);
+    assert.match(trust.recurringPatterns[0].phrase, /weakened assertion/i);
+    assert.equal(trust.recurringPatterns[0].count, 2);
+    assert.deepEqual(trust.recurringPatterns[0].categories, ["tests", "core"]);
+
+    const slim = evaluateRepoTrust({ repoId: scope.repoId, policy, dataDir, nowMs });
+    assert.equal(slim.categories.tests.history, undefined);
+    assert.equal(slim.recurringPatterns, undefined);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

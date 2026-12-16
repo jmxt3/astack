@@ -122,6 +122,117 @@ function applyIdleDecay(score, elapsedMs) {
   return score * IDLE_DECAY_RATE ** periods;
 }
 
+const NOTE_STOP_WORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "into", "onto", "were",
+  "was", "are", "been", "have", "has", "had", "did", "not", "but", "out", "off",
+  "too", "very", "just", "only", "also", "then", "than", "when", "where", "what",
+  "which", "while", "after", "before", "over", "under", "about", "some", "more",
+  "most", "other", "still", "again", "file", "files", "code", "change", "changes",
+  "fixed", "fix", "issue", "bug", "error", "test", "tests", "hook", "hooks",
+]);
+
+function stemNoteWord(word) {
+  if (word.length >= 5 && word.endsWith("ies")) {
+    return `${word.slice(0, -3)}y`;
+  }
+  if (word.length >= 5 && word.endsWith("s") && !/(?:ss|us|is)$/.test(word)) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+function detectRecurringNotes(entries = []) {
+  const nonClean = entries.filter(
+    (e) => Number(e?.y ?? 1) < 1 && typeof e?.note === "string" && e.note.trim().length > 0,
+  );
+  if (nonClean.length < 2) return [];
+
+  const buckets = new Map();
+  const recordTerm = (key, display, isBigram, category, note, entryIdx) => {
+    let bucket = buckets.get(key);
+    if (!bucket) {
+      bucket = {
+        key,
+        isBigram,
+        entryIndices: new Set(),
+        categories: new Set(),
+        displayCounts: new Map(),
+        sampleNotes: [],
+      };
+      buckets.set(key, bucket);
+    }
+    if (bucket.entryIndices.has(entryIdx)) return;
+    bucket.entryIndices.add(entryIdx);
+    if (category) bucket.categories.add(category);
+    bucket.displayCounts.set(display, (bucket.displayCounts.get(display) ?? 0) + 1);
+    if (bucket.sampleNotes.length < 3) bucket.sampleNotes.push(note);
+  };
+
+  nonClean.forEach((entry, idx) => {
+    const rawNote = entry.note.trim();
+    const rawWords = rawNote.toLowerCase().match(/[a-z0-9][a-z0-9_-]*/g) ?? [];
+    const kept = [];
+    for (const w of rawWords) {
+      if (w.length < 3 || NOTE_STOP_WORDS.has(w)) continue;
+      const stem = stemNoteWord(w);
+      if (NOTE_STOP_WORDS.has(stem)) continue;
+      kept.push({ raw: w, stem });
+    }
+    for (let i = 0; i < kept.length; i++) {
+      if (kept[i].stem.length >= 5) {
+        recordTerm(kept[i].stem, kept[i].raw, false, entry.category, rawNote, idx);
+      }
+      if (i + 1 < kept.length) {
+        const biKey = `${kept[i].stem} ${kept[i + 1].stem}`;
+        const biDisplay = `${kept[i].raw} ${kept[i + 1].raw}`;
+        recordTerm(biKey, biDisplay, true, entry.category, rawNote, idx);
+      }
+    }
+  });
+
+  const repeated = [...buckets.values()].filter((b) => b.entryIndices.size >= 2);
+  if (repeated.length === 0) return [];
+
+  const matchedBigramWords = new Set();
+  for (const b of repeated) {
+    if (b.isBigram) {
+      for (const part of b.key.split(" ")) matchedBigramWords.add(part);
+    }
+  }
+
+  const filtered = repeated.filter((b) => b.isBigram || !matchedBigramWords.has(b.key));
+  filtered.sort((a, b) => {
+    if (b.entryIndices.size !== a.entryIndices.size) return b.entryIndices.size - a.entryIndices.size;
+    if (a.isBigram !== b.isBigram) return a.isBigram ? -1 : 1;
+    if (b.categories.size !== a.categories.size) return b.categories.size - a.categories.size;
+    return a.key.localeCompare(b.key);
+  });
+
+  const picked = [];
+  const coveredWords = new Set();
+  for (const b of filtered) {
+    const words = b.key.split(" ");
+    if (picked.length > 0 && words.every((w) => coveredWords.has(w))) continue;
+    let bestDisplay = b.key;
+    let bestCount = -1;
+    for (const [disp, cnt] of b.displayCounts.entries()) {
+      if (cnt > bestCount || (cnt === bestCount && disp.length > bestDisplay.length)) {
+        bestCount = cnt;
+        bestDisplay = disp;
+      }
+    }
+    picked.push({
+      phrase: bestDisplay,
+      count: b.entryIndices.size,
+      categories: TRUST_CATEGORIES.filter((c) => b.categories.has(c)),
+      sampleNotes: b.sampleNotes,
+    });
+    for (const w of words) coveredWords.add(w);
+    if (picked.length >= 3) break;
+  }
+  return picked;
+}
+
 /**
  * Evaluates a single category's EMA score, Brier calibration, promotion eligibility, and current level from ledger outcomes.
  */
@@ -136,6 +247,7 @@ export function evaluateCategoryState({
   policyReset = false,
   policyResetAtTs = null,
   chainValid = true,
+  includeHistory = false,
   nowMs = Date.now(),
 } = {}) {
   const isGov = category === "governance";
@@ -156,6 +268,10 @@ export function evaluateCategoryState({
   let missedAudit = false;
   let lastBadTsMs = null;
   const revertCooldownMs = REVERT_COOLDOWN_DAYS * 86400 * 1000;
+  const weekAgoMs = nowMs - 7 * 86400 * 1000;
+  let scoreBeforeWeekAgo = 0;
+  let lastTsBeforeWeekAgo = null;
+  const historyPoints = includeHistory ? [] : null;
   const resetAtMs =
     typeof policyResetAtTs === "string" && policyResetAtTs.trim()
       ? Date.parse(policyResetAtTs)
@@ -198,6 +314,20 @@ export function evaluateCategoryState({
     }
     if (MERGE_OUTCOMES.has(e.outcome)) {
       merges += 1;
+    }
+    if (tsMs <= weekAgoMs) {
+      scoreBeforeWeekAgo = score;
+      lastTsBeforeWeekAgo = tsMs;
+    }
+    if (historyPoints) {
+      historyPoints.push({
+        ts: String(e.ts ?? ""),
+        outcome: e.outcome,
+        y,
+        score: Number(Math.max(0, Math.min(1, score)).toFixed(4)),
+        note: typeof e.note === "string" ? e.note : "",
+        prNumber: Number.isInteger(e.prNumber) ? e.prNumber : null,
+      });
     }
     if (e.sampledAudit === true && e.auditCompleted === false) {
       missedAudit = true;
@@ -270,6 +400,22 @@ export function evaluateCategoryState({
   }
 
   const roundedScore = Number(Math.max(0, Math.min(1, score)).toFixed(4));
+  let weekAgoScore = scoreBeforeWeekAgo;
+  if (lastTsBeforeWeekAgo !== null && weekAgoMs > lastTsBeforeWeekAgo) {
+    weekAgoScore = applyIdleDecay(weekAgoScore, weekAgoMs - lastTsBeforeWeekAgo);
+  }
+  if ((Number.isFinite(resetAtMs) && resetAtMs <= weekAgoMs) || (policyReset && lastTsBeforeWeekAgo !== null)) {
+    weekAgoScore = Math.min(weekAgoScore, CATEGORY_RESET_MAX_SCORE);
+  }
+  const roundedWeekAgo = Number(Math.max(0, Math.min(1, weekAgoScore)).toFixed(4));
+  const weeklyDelta = catEntries.length > 0 ? Number((roundedScore - roundedWeekAgo).toFixed(4)) : 0;
+  const revertCooldownRemainingMs =
+    lastBadTsMs !== null && nowMs - lastBadTsMs < revertCooldownMs
+      ? revertCooldownMs - (nowMs - lastBadTsMs)
+      : 0;
+  const revertCooldownDaysRemaining =
+    revertCooldownRemainingMs > 0 ? Math.ceil(revertCooldownRemainingMs / (86400 * 1000)) : 0;
+  const lastRevertAt = lastBadTsMs !== null ? new Date(lastBadTsMs).toISOString() : null;
   const brier = computeBrierScore(catEntries, 20);
   const cappedEarned = Math.min(earnedLevel, effectiveCeiling);
   const boundedConfirmed = Math.max(0, Math.min(cappedEarned, Number(confirmedLevel) || 0));
@@ -298,6 +444,7 @@ export function evaluateCategoryState({
     ceiling: effectiveCeiling,
     maxCeiling: effectiveMax,
     score: roundedScore,
+    weeklyDelta,
     brier,
     clean,
     edited,
@@ -305,11 +452,14 @@ export function evaluateCategoryState({
     merges,
     totalOutcomes: clean + edited + reverted,
     idleDays,
+    lastRevertAt,
+    revertCooldownDaysRemaining,
     missedAudit,
     policyReset,
     promoReady: eligibleNextLevel !== null && eligibleNextLevel <= effectiveCeiling,
     eligibleNextLevel,
     frozen: !chainValid,
+    ...(historyPoints ? { history: historyPoints.slice(-60) } : {}),
   };
 }
 
@@ -321,6 +471,7 @@ export function evaluateRepoTrust({
   conversationId = null,
   policy = DEFAULT_RISK_POLICY,
   dataDir = null,
+  includeHistory = false,
   nowMs = Date.now(),
 } = {}) {
   const ledger = repoId
@@ -354,6 +505,7 @@ export function evaluateRepoTrust({
       policyReset,
       policyResetAtTs,
       chainValid: ledger.chainValid,
+      includeHistory,
       nowMs,
     });
     categories[cat] = catState;
@@ -379,6 +531,7 @@ export function evaluateRepoTrust({
     totalOutcomes: ledger.entries.length,
     categories,
     categoryList,
+    ...(includeHistory ? { recurringPatterns: detectRecurringNotes(ledger.entries) } : {}),
   };
 }
 

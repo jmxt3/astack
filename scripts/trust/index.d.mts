@@ -326,6 +326,7 @@ export function evaluateRepoTrust(args: {
   readonly conversationId?: string | null;
   readonly policy?: Record<string, unknown>;
   readonly dataDir?: string | null;
+  readonly includeHistory?: boolean;
   readonly nowMs?: number;
 }): {
   readonly conversationId: string | null;
@@ -334,6 +335,12 @@ export function evaluateRepoTrust(args: {
   readonly frozen: boolean;
   readonly beastOn: boolean;
   readonly totalOutcomes: number;
+  readonly recurringPatterns?: readonly {
+    readonly phrase: string;
+    readonly count: number;
+    readonly categories: readonly TrustCategory[];
+    readonly sampleNotes: readonly string[];
+  }[];
   readonly categories: Readonly<
     Record<
       TrustCategory,
@@ -342,9 +349,20 @@ export function evaluateRepoTrust(args: {
         readonly level: number;
         readonly earnedLevel: number;
         readonly score: number;
+        readonly weeklyDelta: number;
         readonly clean: number;
         readonly edited: number;
         readonly reverted: number;
+        readonly lastRevertAt: string | null;
+        readonly revertCooldownDaysRemaining: number;
+        readonly history?: readonly {
+          readonly ts: string;
+          readonly outcome: TrustOutcome;
+          readonly y: number;
+          readonly score: number;
+          readonly note: string;
+          readonly prNumber: number | null;
+        }[];
       }
     >
   >;
@@ -367,6 +385,7 @@ export interface CategoryTrustState {
   readonly ceiling: number;
   readonly maxCeiling: number;
   readonly score: number;
+  readonly weeklyDelta: number;
   readonly brier: number;
   readonly clean: number;
   readonly edited: number;
@@ -374,11 +393,21 @@ export interface CategoryTrustState {
   readonly merges: number;
   readonly totalOutcomes: number;
   readonly idleDays: number;
+  readonly lastRevertAt: string | null;
+  readonly revertCooldownDaysRemaining: number;
   readonly missedAudit: boolean;
   readonly policyReset: boolean;
   readonly promoReady: boolean;
   readonly eligibleNextLevel: number | null;
   readonly frozen: boolean;
+  readonly history?: readonly {
+    readonly ts: string;
+    readonly outcome: TrustOutcome;
+    readonly y: number;
+    readonly score: number;
+    readonly note: string;
+    readonly prNumber: number | null;
+  }[];
 }
 
 export function resolveEffectiveAutonomy(
@@ -407,6 +436,7 @@ export function evaluateCategoryState(args?: {
   readonly policyReset?: boolean;
   readonly policyResetAtTs?: string | number | null;
   readonly chainValid?: boolean;
+  readonly includeHistory?: boolean;
   readonly nowMs?: number;
 }): CategoryTrustState;
 

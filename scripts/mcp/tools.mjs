@@ -760,6 +760,7 @@ function handleGetControlTowerState(args = {}, context = {}) {
         conversationId,
         policy,
         dataDir,
+        includeHistory: true,
       });
       if (controlTowerEvalCache.size > 64) {
         const firstKey = controlTowerEvalCache.keys().next().value;
