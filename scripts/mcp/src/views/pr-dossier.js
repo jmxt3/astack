@@ -106,6 +106,10 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
 
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
+  uiState.shown = { targetRoot, data, actions };
+  /** False once the host drew another dossier here, so late async work must not bring this one back. */
+  const isStillShown = () =>
+    uiState.shown.targetRoot === targetRoot && uiState.shown.data === data && uiState.shown.actions === actions;
   const hostCaps = actions?.hostCaps || {};
 
   let scrollTargetPanel = null;
@@ -137,8 +141,10 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     const copied = await copy((msg) => {
       lastStatus = msg;
     });
-    uiState.copiedKey = copied ? copyKey : null;
-    rerender();
+    if (isStillShown()) {
+      uiState.copiedKey = copied ? copyKey : null;
+      rerender();
+    }
     if (lastStatus) setStatus(lastStatus);
   };
 
@@ -167,6 +173,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       label,
       manualOnly: true,
     });
+    if (!isStillShown()) return;
     if (res?.mode === "sent" && res?.ok) {
       uiState.working = true;
       uiState.panel = null;
@@ -635,9 +642,11 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
         async () => {
           try {
             await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
-            uiState.copiedKey = "ctx";
+            if (isStillShown()) {
+              uiState.copiedKey = "ctx";
+              rerender();
+            }
             setStatus("Attached dossier summary to your next message.");
-            rerender();
           } catch (err) {
             setStatus(`Could not attach context: ${err.message}`);
           }
