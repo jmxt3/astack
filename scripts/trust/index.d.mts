@@ -460,6 +460,7 @@ export interface DossierViewModel {
     readonly freshness: string;
     readonly freshnessTone: "ok" | "warn" | "err";
     readonly shortHead: string;
+    readonly branchName?: string | null;
     readonly reviewRound: number;
     readonly maxReviewRounds: number;
     readonly roundState: string;
