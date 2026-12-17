@@ -1826,3 +1826,88 @@ test("renderGitHubPrProof auto-redacts Windows/POSIX home paths and validatePrBo
   }
 });
 
+
+test("plain-language report fields validate by type, never by length, and reach the dossier view model", () => {
+  const headSha = "a".repeat(40);
+  const finding = {
+    id: "V1",
+    severity: "important",
+    category: "correctness",
+    file: "src/a.mjs",
+    line: 3,
+    claim: "parse() drops =value flags",
+    evidence: "Observed on --dir=x",
+    suggestedFix: "Split on =",
+    symbol: "parse",
+    plain: { problem: "Some commands run in the wrong folder.", fix: "Read the folder option wherever it appears." },
+  };
+  const findingsDoc = {
+    schemaVersion: 1,
+    headSha,
+    baseSha: headSha,
+    round: 3,
+    verdict: "FAIL",
+    summary: "FAIL",
+    plainSummary: "Long summaries must never cost us a FAIL verdict. ".repeat(40),
+    findings: [finding],
+    dropped: [],
+    reviewMdCompliance: { checked: true, violations: [] },
+  };
+  const critiqueDoc = {
+    schemaVersion: 1,
+    headSha,
+    baseSha: headSha,
+    position: "oppose",
+    strongestObjection: "Two parsers",
+    plainSummary: "Two parts read the same command in different ways.",
+    assumptionsIntroduced: [],
+    maintainabilityCost: "high",
+    simplerAlternative: "Share one parser",
+    wouldStrangerUnderstand: false,
+    smells: [{ kind: "dup", file: "src/a.mjs", line: 9, detail: "Second parser", symbol: "parse", plain: finding.plain }],
+  };
+  assert.deepEqual(validateFindingsDocument(findingsDoc, { requireHeadSha: true }), []);
+  assert.deepEqual(validateCritiqueDocument(critiqueDoc), []);
+
+  const badFindings = validateFindingsDocument({ ...findingsDoc, plainSummary: " ", findings: [{ ...finding, symbol: "", plain: { problem: "x" } }] });
+  assert.deepEqual(badFindings, [
+    "plainSummary must be a non-empty string when present",
+    "findings[0].symbol must be a non-empty string when present",
+    "findings[0].plain.fix must be a non-empty string",
+  ]);
+  assert.deepEqual(validateCritiqueDocument({ ...critiqueDoc, smells: [{ ...critiqueDoc.smells[0], plain: "text" }] }), [
+    "smells[0].plain must be an object when present",
+  ]);
+
+  const evidence = {
+    headSha,
+    freshness: "fresh",
+    riskTier: 2,
+    reviewRound: 3,
+    maxReviewRounds: 3,
+    roundState: "escalated",
+    riskAssessment: { missingMitigations: ["prove_test_proven"] },
+    critic: { attached: true, position: "oppose", stale: false },
+    clusters: [],
+  };
+  const vm = buildDossierViewModel({ evidence, findingsDoc, critiqueDoc });
+  assert.deepEqual(vm.reviewSummary.items.map((item) => [item.axis, item.symbol, item.plain.problem]), [
+    ["verifier", "parse", finding.plain.problem],
+    ["critic", "parse", finding.plain.problem],
+  ]);
+  assert.equal(vm.reviewSummary.axes.verifier.plainSummary, findingsDoc.plainSummary);
+  assert.equal(vm.reviewSummary.axes.critic.plainSummary, critiqueDoc.plainSummary);
+  assert.deepEqual(vm.missingMitigations, ["prove_test_proven"]);
+  assert.match(vm.decision.next, /Review round limit reached \(3\/3\)\. Stop and ask a human/);
+  assert.match(
+    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1 }, findingsDoc, critiqueDoc }).decision.next,
+    /Fix the verified important findings/,
+  );
+
+  for (const [name, list] of [["findings", "findings"], ["critique", "smells"]]) {
+    const schema = JSON.parse(fs.readFileSync(new URL(`./${name}-schema.json`, import.meta.url), "utf8"));
+    assert.ok(schema.properties.plainSummary, `${name}-schema.json must allow plainSummary`);
+    assert.deepEqual(schema.properties[list].items.properties.plain.required, ["problem", "fix"]);
+    assert.equal(schema.required.includes("plainSummary"), false, "Older reports must stay valid");
+  }
+});

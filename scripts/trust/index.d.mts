@@ -517,6 +517,7 @@ export interface DossierViewModel {
     readonly axes: Record<string, Record<string, unknown>>;
     readonly items: readonly Record<string, unknown>[];
   };
+  readonly missingMitigations: readonly string[];
   readonly backPressure: {
     readonly factoryEnabled: boolean;
     readonly pendingHumanReviews: number | null;

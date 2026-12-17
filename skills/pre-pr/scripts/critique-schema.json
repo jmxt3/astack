@@ -36,6 +36,11 @@
       "type": "string",
       "minLength": 1
     },
+    "plainSummary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One or two short sentences, about 200 characters, for a reader who has not seen the code: what this change does, then what its design would cost the team (skip that part when there is no objection)."
+    },
     "assumptionsIntroduced": {
       "type": "array",
       "items": {
@@ -64,7 +69,30 @@
           "kind": { "type": "string", "minLength": 1 },
           "file": { "type": "string", "minLength": 1 },
           "line": { "type": "integer", "minimum": 1 },
-          "detail": { "type": "string", "minLength": 1 }
+          "detail": { "type": "string", "minLength": 1 },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the one function, class, or constant that must change, exactly as written in the file. The PR dossier lists a problem once when different reviewers name the same symbol in the same file."
+          },
+          "plain": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["problem", "fix"],
+            "description": "The same smell for a reader who has not seen the code. No file names, symbols, or IDs.",
+            "properties": {
+              "problem": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One sentence, about 90 characters: what goes wrong for a person."
+              },
+              "fix": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One sentence, about 90 characters, starting with a verb."
+              }
+            }
+          }
         }
       }
     }

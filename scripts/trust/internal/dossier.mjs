@@ -228,6 +228,32 @@ function parseNumstatAndFirstLines(numstatText, diffText) {
 }
 
 /**
+ * Checks the optional display fields shared by every reviewer report. Length is guidance in the schemas,
+ * never a reason to reject (and lose) a report that found a defect.
+ */
+function validateDisplayFields(item, at, errors) {
+  if (item.symbol !== undefined && (typeof item.symbol !== "string" || !item.symbol.trim())) {
+    errors.push(`${at}.symbol must be a non-empty string when present`);
+  }
+  if (item.plain === undefined) return;
+  if (!item.plain || typeof item.plain !== "object" || Array.isArray(item.plain)) {
+    errors.push(`${at}.plain must be an object when present`);
+    return;
+  }
+  for (const key of ["problem", "fix"]) {
+    if (typeof item.plain[key] !== "string" || !item.plain[key].trim()) {
+      errors.push(`${at}.plain.${key} must be a non-empty string`);
+    }
+  }
+}
+
+function validatePlainSummary(doc, errors) {
+  if (doc.plainSummary !== undefined && (typeof doc.plainSummary !== "string" || !doc.plainSummary.trim())) {
+    errors.push("plainSummary must be a non-empty string when present");
+  }
+}
+
+/**
  * Validates a `findings.json` document emitted by `pr-verifier` or incident-replay evals.
  */
 export function validateFindingsDocument(doc, { requireHeadSha = false } = {}) {
@@ -249,6 +275,7 @@ export function validateFindingsDocument(doc, { requireHeadSha = false } = {}) {
   if (typeof doc.summary !== "string" || !doc.summary.trim()) {
     errors.push("summary must be a non-empty string");
   }
+  validatePlainSummary(doc, errors);
   if (!Array.isArray(doc.findings)) {
     errors.push("findings must be an array");
   } else {
@@ -271,6 +298,7 @@ export function validateFindingsDocument(doc, { requireHeadSha = false } = {}) {
       if (!Number.isInteger(f.line) || f.line < 1) {
         errors.push(`findings[${idx}].line must be integer >= 1`);
       }
+      validateDisplayFields(f, `findings[${idx}]`, errors);
     });
   }
   if (!Array.isArray(doc.dropped)) {
@@ -303,6 +331,7 @@ export function validateCritiqueDocument(doc) {
   if (typeof doc.strongestObjection !== "string" || !doc.strongestObjection.trim()) {
     errors.push("strongestObjection must be a non-empty string");
   }
+  validatePlainSummary(doc, errors);
   if (!Array.isArray(doc.assumptionsIntroduced)) {
     errors.push("assumptionsIntroduced must be an array");
   } else {
@@ -337,6 +366,7 @@ export function validateCritiqueDocument(doc) {
       if (s.line !== undefined && (!Number.isInteger(s.line) || s.line < 1)) {
         errors.push(`smells[${idx}].line must be integer >= 1 when present`);
       }
+      validateDisplayFields(s, `smells[${idx}]`, errors);
     });
   }
   return errors;
@@ -1592,13 +1622,19 @@ function buildGuardrailRows({
 
   const capPct = Math.round((assertionSummary.maxAllowedRatio ?? 0.25) * 100);
   const ratioPct = Math.round((assertionSummary.weakeningRatio ?? 0) * 100);
+  // One file can trip this check while the total ratio stays under the cap.
+  const weakenedFiles = assertionSummary.flaggedFiles?.length ?? 0;
+  const weakeningReason =
+    ratioPct > capPct || weakenedFiles === 0
+      ? `ratio ${ratioPct}% > ${capPct}% cap`
+      : `${weakenedFiles} test ${weakenedFiles === 1 ? "file" : "files"} over the ${capPct}% cap`;
   const testIntegrityRow = assertionSummary.flagged
     ? {
         id: "test_integrity",
         label: "Test integrity",
         tone: "err",
         status: "FAIL",
-        detail: `+${assertionSummary.added}/-${assertionSummary.removed} (ratio ${ratioPct}% > ${capPct}% cap)`,
+        detail: `+${assertionSummary.added}/-${assertionSummary.removed} (${weakeningReason})`,
       }
     : {
         id: "test_integrity",
@@ -1701,6 +1737,8 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: f.file || null,
       line: f.line || 1,
       uri: f.uri || null,
+      symbol: f.symbol ?? null,
+      plain: f.plain ?? null,
     });
   }
   const criticItems = [];
@@ -1722,6 +1760,8 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: sm.file || null,
       line: sm.line ?? null,
       uri: sm.uri || null,
+      symbol: sm.symbol ?? null,
+      plain: sm.plain ?? null,
     });
   }
   if (
@@ -1766,6 +1806,8 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: f.file || null,
       line: f.line || 1,
       uri: f.uri || null,
+      symbol: f.symbol ?? null,
+      plain: f.plain ?? null,
     });
   }
 
@@ -1785,6 +1827,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
         (verifierObj.attached
           ? `${verifierObj.counts.important} important · ${verifierObj.counts.nit} nit`
           : "Not run yet"),
+      plainSummary: verifierObj.plainSummary,
     },
     critic: {
       key: "critic",
@@ -1801,6 +1844,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
         (criticObj.attached
           ? `Cost ${criticObj.maintainabilityCost || "n/a"} · ${criticObj.smells.length} smell(s)`
           : "Adversarial design audit"),
+      plainSummary: criticObj.plainSummary,
     },
     security: {
       key: "security",
@@ -1817,6 +1861,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
         (securityObj.attached
           ? `${securityObj.importantCount} important · ${securityObj.counts.all} total`
           : "Conditional trust audit"),
+      plainSummary: securityObj.plainSummary,
     },
   };
 
@@ -2108,10 +2153,14 @@ export function buildDossierViewModel({
                   : basePolicy.riskPolicyModifiedInPr
                     ? ".agents/risk-policy.json was modified inside this PR."
                     : "A blocking risk signal fired on this diff.");
+    const round = Number(evidence.reviewRound ?? 0);
+    const maxRounds = Number(evidence.maxReviewRounds ?? 3);
     next =
-      importantCount > 0 || securityBlocked
-        ? "Fix the verified important findings and re-run /pre-pr on HEAD."
-        : "Resolve the failing guardrail above and re-run verification on HEAD.";
+      round >= maxRounds
+        ? `Review round limit reached (${round}/${maxRounds}). Stop and ask a human to approve another fix round.`
+        : importantCount > 0 || securityBlocked
+          ? "Fix the verified important findings and re-run /pre-pr on HEAD."
+          : "Resolve the failing guardrail above and re-run verification on HEAD.";
     primaryAction =
       importantCount > 0
         ? { id: "fix_important", label: `Fix ${importantCount} important` }
@@ -2206,6 +2255,7 @@ export function buildDossierViewModel({
     verdict,
     verdictTone,
     summary: findingsDoc?.summary ?? null,
+    plainSummary: findingsDoc?.plainSummary ?? null,
     stale: verifierStale,
     verifiedHead: evidence.verifier?.headSha
       ? String(evidence.verifier.headSha).slice(0, 7)
@@ -2228,6 +2278,7 @@ export function buildDossierViewModel({
     stale: criticStale,
     headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
     strongestObjection: evCritic?.strongestObjection ?? null,
+    plainSummary: evCritic?.plainSummary ?? null,
     assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
       ? evCritic.assumptionsIntroduced
       : [],
@@ -2248,6 +2299,7 @@ export function buildDossierViewModel({
     stale: securityStale,
     headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
     summary: evSec?.summary ?? null,
+    plainSummary: evSec?.plainSummary ?? null,
     importantCount: securityImportantCount,
     counts: {
       all: securityFindingsDoc ? securityAllFindings.length : Number(evidence.security?.totalFindings ?? 0),
@@ -2313,6 +2365,7 @@ export function buildDossierViewModel({
     critic: criticObj,
     security: securityObj,
     reviewSummary,
+    missingMitigations: Array.isArray(ra?.missingMitigations) ? ra.missingMitigations : [],
     backPressure,
     actions: {
       canOpenPrReview: Boolean(prReviewUri),
