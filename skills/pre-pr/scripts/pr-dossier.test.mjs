@@ -1931,9 +1931,9 @@ test("plain-language report fields never decide if a report is valid, and reach 
 test("sanitizePortableData drops report locations whatever their folder, and keeps fingerprints", () => {
   for (const localPath of ["/data/secret team/round-one.json", "C:\\my reviews\\round-one.json", "/work/round-one.json"]) {
     const out = sanitizePortableData(
-      { evidence: { verifier: { verdict: "PASS", findingsPath: localPath }, reportFiles: { verifier: { localPath, sha256: "a".repeat(64) } } } },
+      { evidence: { verifier: { verdict: "PASS", findingsPath: localPath }, critic: { position: "oppose", critiquePath: localPath }, reportFiles: { verifier: { localPath, sha256: "a".repeat(64) } } } },
       "/repo",
     );
-    assert.deepEqual(out, { evidence: { verifier: { verdict: "PASS" }, reportFiles: { verifier: { sha256: "a".repeat(64) } } } });
+    assert.deepEqual(out, { evidence: { verifier: { verdict: "PASS" }, critic: { position: "oppose" }, reportFiles: { verifier: { sha256: "a".repeat(64) } } } });
   }
 });

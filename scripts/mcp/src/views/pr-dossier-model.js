@@ -149,10 +149,10 @@ function classifyReviewerState(spec, axis, { mode, freshness, hasGovOrSecTrigger
   const blockingCount = Number(axis.blockingCount ?? 0);
   const totalCount = Number(axis.totalCount ?? 0);
   const outOfDate = Boolean(axis.stale) || (mode === "stale_evidence" && freshness === "dirty_after_verify");
-  const told = (answer, ringState, statusText) => ({ answer, ringState, statusText, attached: true, outOfDate });
-
   // An escalation stays a question for a person even when it lists blockers. The problem list shows those.
   const escalated = status === "ESCALATE_HUMAN";
+  const told = (answer, ringState, statusText) => ({ answer, ringState, statusText, attached: true, outOfDate, escalated });
+
   if (!escalated && (axis.tone === "err" || blockingCount > 0 || status === "FAIL" || status === "oppose")) {
     return told("no", "blocked", outOfDate ? "Said no on old code" : "Says no");
   }
@@ -497,11 +497,12 @@ function keepUntoldParts(check, vm) {
   return { ...check, ...describeFailedGuardrail(row, narrow(left)) };
 }
 
-function describeCheckProblem(check) {
+function describeCheckProblem(check, axes) {
   const spec = REVIEWER_SPECS.find((sp) => sp.key === check.axis);
+  const axis = spec ? axes?.[spec.key] : null;
   const ref = check.ref ?? `${check.id} check`;
-  // No report backs this check, so the prompt carries the result the person saw.
-  const recorded = spec ? "" : promptQuote(check.tech);
+  // Without an attached report, the prompt carries the result the person saw.
+  const recorded = axis?.attached ? "" : promptQuote(check.tech);
   const location = { uri: check.uri || null, ...describeLocation(normalizePath(check.file), check.line) };
   return {
     id: check.id,
@@ -511,7 +512,7 @@ function describeCheckProblem(check) {
     ...location,
     sources: [{ label: null, text: check.tech, ...location }],
     refs: [recorded ? `${ref} (recorded result: "${recorded}")` : ref],
-    reportKeys: spec ? [spec.key] : [],
+    reportKeys: axis?.attached || axis?.reportFile ? [spec.key] : [],
     reviewers: spec ? [spec.label] : [],
     reviewerKeys: spec ? [spec.key] : [],
     blocking: true,
@@ -520,22 +521,26 @@ function describeCheckProblem(check) {
 
 /** Blocking problems that no finding describes: failed checks, and a reviewer who says no but lists no blocker. */
 function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
+  const axes = vm.reviewSummary?.axes;
   const unlisted = failedChecks
     .map((check) => keepUntoldParts(check, vm))
     .filter(Boolean)
-    .map(describeCheckProblem);
+    .map((check) => describeCheckProblem(check, axes));
   const isListed = (key) => [...problems, ...unlisted].some((p) => p.blocking && p.reportKeys.includes(key));
   for (const rev of reviewers) {
     if (rev.answer !== "no" || isListed(rev.key)) continue;
     unlisted.push(
-      describeCheckProblem({
-        id: `${rev.key}_says_no`,
-        ref: `${REPORT_FILES[rev.key]} verdict`,
-        axis: rev.key,
-        title: ensureSentence(trimWords(rev.plainSummary || rev.summary || `${rev.label} says no`, 160)),
-        fix: "Read what this reviewer wrote in the full report.",
-        tech: ensureSentence(rev.summary || "The report lists no blocking findings."),
-      }),
+      describeCheckProblem(
+        {
+          id: `${rev.key}_says_no`,
+          ref: `${REPORT_FILES[rev.key]} verdict`,
+          axis: rev.key,
+          title: ensureSentence(trimWords(rev.plainSummary || rev.summary || `${rev.label} says no`, 160)),
+          fix: "Read what this reviewer wrote in the full report.",
+          tech: ensureSentence(rev.summary || "The report lists no blocking findings."),
+        },
+        axes,
+      ),
     );
   }
   if (unlisted.length === 0 && !problems.some((p) => p.blocking)) {
@@ -557,14 +562,16 @@ function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
  * report. Otherwise uses the position, so two entries never share a reference.
  */
 /**
- * Writes a path into a prompt. Paths with spaces or other scripts are quoted, so they read as one name.
- * Returns "" for a path with quotes, backticks, line breaks, or hidden characters, which could read as instructions.
+ * Writes a path into a prompt. Any path beyond plain characters becomes a JSON string, with backticks and
+ * hidden characters escaped, so it reads as one name and cannot end its own quotes.
  */
-function promptPath(value, maxLength = 160) {
+function promptPath(value) {
   const text = String(value ?? "");
-  if (!text || text.length > maxLength) return "";
+  if (!text || text.length > 400) return "";
   if (/^[\w./:@+-]+$/.test(text)) return text;
-  return /^[\p{L}\p{N}\p{M} \w./:@+\-()[\]{}~,=&#$%!']+$/u.test(text) ? `"${text}"` : "";
+  const escapeUnits = (char) =>
+    Array.from({ length: char.length }, (_, i) => `\\u${char.charCodeAt(i).toString(16).padStart(4, "0")}`).join("");
+  return JSON.stringify(text).replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S} ]|`/gu, escapeUnits);
 }
 
 /** Quotes a recorded check result in a prompt, without characters that could end the quote or hide text. */
@@ -880,7 +887,9 @@ function describeReports(problems, axes) {
     .map(([key, file]) => {
       const commit = String(axes?.[key]?.verifiedHead ?? "");
       const digest = String(axes?.[key]?.reportFile?.sha256 ?? "");
-      const filePath = promptPath(String(axes?.[key]?.reportFile?.localPath ?? "").replace(/\\/g, "/"), 400);
+      const localPath = String(axes?.[key]?.reportFile?.localPath ?? "");
+      const isWindowsPath = /^(?:[A-Za-z]:\\|\\\\)/.test(localPath);
+      const filePath = promptPath(isWindowsPath ? localPath.replace(/\\/g, "/") : localPath);
       const facts = [
         filePath ? `file ${filePath}` : "",
         /^[0-9a-f]{7,40}$/i.test(commit) ? `reviewed commit ${commit}` : "",
@@ -906,7 +915,8 @@ function buildFixPrompt(problems, { needsApproval, reviewRound, axes }) {
 function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds, roundState, axes }) {
   const count = blockingProblems.length;
   const outOfTries = reviewRound >= maxReviewRounds;
-  const asker = reviewers.find((r) => r.answer === "ask");
+  // An out-of-date escalation still needs a person. Only a new review can withdraw it.
+  const asker = reviewers.find((r) => r.escalated);
   const needsApproval = outOfTries || Boolean(asker) || roundState === "escalated";
   let sub = reviewRound > 0 ? `Review try ${reviewRound} of ${maxReviewRounds}.` : "";
   if (outOfTries) {

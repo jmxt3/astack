@@ -219,7 +219,7 @@ function normalizeWorkspaceRoot(workspaceDir) {
 }
 
 /** Fields that only make sense on this machine. Dropped by name, because a path can have any prefix or contain spaces. */
-const MACHINE_LOCAL_KEYS = new Set(["localPath", "findingsPath"]);
+const MACHINE_LOCAL_KEYS = new Set(["localPath", "findingsPath", "critiquePath"]);
 
 /**
  * Recursively strips machine-local absolute paths and `file://` URIs from an exported payload.

@@ -9,9 +9,22 @@ import {
 
 const dossierRootState = new WeakMap();
 
-/** A refresh delivers the same dossier as a new object, so compare what the card shows. */
-function isSameDossier(a, b) {
-  return a === b || JSON.stringify(a?.viewModel) === JSON.stringify(b?.viewModel);
+/**
+ * Identifies a dossier by what a person acts on: the commit, the review, its problems, and the prompt.
+ * Counts such as the number of changed files can differ after a refresh without making it another dossier.
+ */
+function dossierIdentity(data, pres) {
+  const { header, reviewSummary } = data.viewModel;
+  const reports = Object.values(reviewSummary?.axes ?? {}).map((axis) => [axis?.status, axis?.verifiedHead, axis?.reportFile?.sha256]);
+  return JSON.stringify([
+    data.workspaceDir,
+    header?.shortHead,
+    header?.reviewRound,
+    pres.mode,
+    reports,
+    pres.problems,
+    pres.whatNext?.primary?.prompt,
+  ]);
 }
 
 const VALID_AXES = new Set(["verifier", "critic", "security"]);
@@ -78,7 +91,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       animatedHero: false,
       lastDataStamp: null,
       keyCleanup: null,
-      sentFor: null,
+      late: null,
     };
     dossierRootState.set(stateKey, uiState);
   }
@@ -92,9 +105,13 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     uiState.who = null;
   }
   uiState.lastDataStamp = dataStamp;
-  if (uiState.sentFor) {
-    uiState.working = isSameDossier(uiState.sentFor, data);
-    uiState.sentFor = null;
+  const identity = dossierIdentity(data, pres);
+  const late = uiState.late?.identity === identity ? uiState.late : null;
+  uiState.late = null;
+  if (late) {
+    Object.assign(uiState, late.change);
+    // A host may build its status line only after this render.
+    if (late.status) queueMicrotask(() => currentView()?.setStatus(late.status));
   }
 
   const canDispatchChat = !actions?.readOnly && !snapshotBadge && actions?.mode !== "static";
@@ -117,7 +134,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
   const card = domEl("section", "pd-card");
-  uiState.view = { data, card, targetRoot, rerender, setStatus };
+  uiState.view = { identity, card, targetRoot, rerender, setStatus };
   /**
    * The view that shows this dossier now, for async work that finishes late. The host may have redrawn it
    * with new actions or in a new panel. Null when another dossier, tab, or error replaced it.
@@ -125,7 +142,18 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   const currentView = () => {
     const { view } = uiState;
     const isShown = view.card.parentNode === view.targetRoot && view.targetRoot.isConnected !== false;
-    return isShown && isSameDossier(view.data, data) ? view : null;
+    return isShown && view.identity === identity ? view : null;
+  };
+  /** Shows the result of async work now, or when the person comes back to this dossier. */
+  const settle = (change, status) => {
+    const view = currentView();
+    if (!view) {
+      uiState.late = { identity, change, status };
+      return;
+    }
+    Object.assign(uiState, change);
+    view.rerender();
+    if (status) view.setStatus(status);
   };
   const hostCaps = actions?.hostCaps || {};
 
@@ -158,11 +186,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     const copied = await copy((msg) => {
       lastStatus = msg;
     });
-    const view = currentView();
-    if (!view) return;
-    uiState.copiedKey = copied ? copyKey : null;
-    view.rerender();
-    if (lastStatus) view.setStatus(lastStatus);
+    settle({ copiedKey: copied ? copyKey : null }, lastStatus);
   };
 
   const openReviewerProblems = (axisKey) => {
@@ -190,24 +214,11 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       label,
       manualOnly: true,
     });
-    const view = currentView();
-    if (!view) {
-      // The chat already has the prompt, so the card must say so when the person comes back to it.
-      if (res?.mode === "sent" && res?.ok && isSameDossier(uiState.view.data, data)) uiState.sentFor = data;
-      return;
-    }
     if (res?.mode === "sent" && res?.ok) {
-      uiState.working = true;
-      uiState.panel = null;
-      uiState.who = null;
-      uiState.pick = -1;
-      uiState.copiedKey = null;
-      view.rerender();
+      settle({ working: true, panel: null, who: null, pick: -1, copiedKey: null }, lastStatus);
       return;
     }
-    uiState.copiedKey = res?.copied ? copyKey : null;
-    view.rerender();
-    if (lastStatus) view.setStatus(lastStatus);
+    settle({ copiedKey: res?.copied ? copyKey : null }, lastStatus);
   };
 
   const openFileOrCopy = (uri, filePath, line, copyKey) => {
@@ -663,11 +674,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
         async () => {
           try {
             await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
-            const view = currentView();
-            if (!view) return;
-            uiState.copiedKey = "ctx";
-            view.rerender();
-            view.setStatus("Attached dossier summary to your next message.");
+            settle({ copiedKey: "ctx" }, "Attached dossier summary to your next message.");
           } catch (err) {
             currentView()?.setStatus(`Could not attach context: ${err.message}`);
           }
