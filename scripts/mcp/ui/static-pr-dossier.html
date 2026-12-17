@@ -168,6 +168,377 @@
   .cmd-preset-cmd { font-size: 11px; color: var(--fg-muted); }
   .cmd-preset-desc { font-size: 11.5px; color: var(--fg-muted); overflow-wrap: anywhere; }
   .cmd-preset-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+
+  :root, :host {
+    --pd-bg: var(--color-background-primary, #FFFFFF);
+    --pd-fg: var(--color-text-primary, #17181C);
+    --pd-fg-2: var(--color-text-secondary, #555B66);
+    --pd-fg-3: var(--color-text-tertiary, #646A76);
+    --pd-border: #E6E8EC;
+    --pd-btn-border: #C6CAD3;
+    --pd-code-bg: #F3F4F6;
+    --pd-hover: rgba(20, 22, 28, 0.05);
+    --pd-link: #1D56D8;
+    --pd-link-hover: #163FA0;
+    --pd-primary: #2563EB;
+    --pd-primary-hover: #1D4FD0;
+    --pd-err: #D93A2B;
+    --pd-warn: #B4690E;
+    --pd-ok: #15804B;
+    --pd-ring-muted: #D5D8DE;
+    --pd-ring-skip: #7A808C;
+    --pd-ring-pass: #555B66;
+    --pd-font: var(--font-sans, "Google Sans", "Segoe UI", system-ui, -apple-system, sans-serif);
+    --pd-mono: var(--font-mono, "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  }
+  :root[data-theme="dark"], :host([data-theme="dark"]), :host-context(:root[data-theme="dark"]) {
+    --pd-bg: var(--color-background-primary, #0F1013);
+    --pd-fg: var(--color-text-primary, #F2F3F5);
+    --pd-fg-2: var(--color-text-secondary, #A9AEB9);
+    --pd-fg-3: var(--color-text-tertiary, #949AA6);
+    --pd-border: #24262C;
+    --pd-btn-border: #34373F;
+    --pd-code-bg: #191B20;
+    --pd-hover: rgba(255, 255, 255, 0.06);
+    --pd-link: #8DB4FF;
+    --pd-link-hover: #B5CDFF;
+    --pd-primary: #2563EB;
+    --pd-primary-hover: #1D4FD0;
+    --pd-err: #FF7A6B;
+    --pd-warn: #F5BC4A;
+    --pd-ok: #62D49C;
+    --pd-ring-muted: #3A3D45;
+    --pd-ring-skip: #7A808C;
+    --pd-ring-pass: #C9CDD6;
+  }
+  html:has(> body > #app > .pd-card), body:has(> #app > .pd-card) { background: var(--pd-bg); }
+  .pd-card {
+    width: 100%;
+    max-width: 680px;
+    margin: 0 auto;
+    box-sizing: border-box;
+    padding: 28px 28px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+    background: var(--pd-bg);
+    color: var(--pd-fg);
+    font-family: var(--pd-font);
+    font-size: 15px;
+    line-height: 22px;
+    font-variant-numeric: tabular-nums;
+    container-type: inline-size;
+    container-name: pd;
+  }
+  .pd-card button { font-family: inherit; }
+  .pd-card button:focus-visible { outline: 2px solid var(--pd-link); outline-offset: 2px; border-radius: 6px; }
+  .pd-card button:active:not(:disabled) { transform: scale(0.98); }
+  .pd-soft { transition: background-color 0.14s ease, transform 0.1s ease; }
+  .pd-soft:hover { background: var(--pd-hover); }
+  .pd-quiet { transition: color 0.14s ease, transform 0.1s ease; }
+  .pd-quiet:hover { color: var(--pd-fg); }
+  .pd-go { transition: background-color 0.14s ease, transform 0.1s ease; }
+  .pd-go:hover { background: var(--pd-primary-hover); }
+  .pd-row {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    column-gap: 28px;
+    align-items: start;
+  }
+  .pd-header { align-items: center; }
+  .pd-hero-rings { display: block; flex: none; }
+  .pd-title-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .pd-title {
+    margin: 0;
+    font-size: 32px;
+    line-height: 36px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: var(--pd-fg);
+    text-wrap: balance;
+  }
+  .pd-subtitle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--pd-fg-3);
+  }
+  .pd-sub-mono { font-family: var(--pd-mono); overflow-wrap: anywhere; }
+  .pd-sub-text { overflow-wrap: anywhere; }
+  .pd-snapshot-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--pd-btn-border);
+    color: var(--pd-fg-2);
+  }
+  .pd-snapshot-pill.ok { color: var(--pd-ok); border-color: color-mix(in srgb, var(--pd-ok) 45%, transparent); }
+  .pd-snapshot-pill.warn { color: var(--pd-warn); border-color: color-mix(in srgb, var(--pd-warn) 45%, transparent); }
+  .pd-label {
+    margin: 0;
+    font-size: 14px;
+    line-height: 22px;
+    font-weight: 500;
+    color: var(--pd-fg-3);
+  }
+  .pd-label-why { padding-top: 3px; }
+  .pd-label-next { padding-top: 2px; }
+  .pd-lead {
+    margin: 0;
+    font-size: 18px;
+    line-height: 27px;
+    color: var(--pd-fg);
+    text-wrap: pretty;
+  }
+  .pd-how-body { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .pd-how-lead { margin: 0; color: var(--pd-fg); }
+  .pd-reviewers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 -10px;
+  }
+  .pd-rev-btn, .pd-rev-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--pd-fg);
+    text-align: left;
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  .pd-rev-btn { cursor: pointer; }
+  .pd-rev-btn.is-active { background: var(--pd-hover); }
+  .pd-mini-ring { flex: none; }
+  .pd-rev-text { display: flex; flex-direction: column; min-width: 0; }
+  .pd-rev-name { font-size: 15px; line-height: 20px; font-weight: 500; color: var(--pd-fg); }
+  .pd-rev-status { font-size: 13px; line-height: 18px; color: var(--pd-fg-2); }
+  .pd-next-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .pd-next-copy { display: flex; flex-direction: column; gap: 4px; }
+  .pd-next-lead { margin: 0; font-size: 18px; line-height: 25px; color: var(--pd-fg); }
+  .pd-next-sub { margin: 0; color: var(--pd-fg-2); text-wrap: pretty; }
+  .pd-btn-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .pd-btn {
+    appearance: none;
+    min-height: 44px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .pd-go {
+    background: var(--pd-primary);
+    color: #FFFFFF;
+    font-weight: 600;
+    padding: 0 22px;
+  }
+  .pd-btn-outline {
+    border: 1px solid var(--pd-btn-border);
+    background: transparent;
+    color: var(--pd-fg);
+    padding: 0 18px;
+  }
+  .pd-btn-sm { min-height: 44px; padding: 0 14px; font-size: 14px; align-self: flex-start; }
+  .pd-problems { display: flex; flex-direction: column; }
+  .pd-filter-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 6px;
+  }
+  .pd-filter-text { margin: 0; color: var(--pd-fg-2); font-size: 14px; }
+  .pd-inline-btn {
+    appearance: none;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--pd-link);
+    font-size: 14px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .pd-inline-btn:hover { color: var(--pd-link-hover); }
+  .pd-prob-item { border-top: 1px solid var(--pd-border); }
+  .pd-prob-btn {
+    appearance: none;
+    width: calc(100% + 20px);
+    margin: 0 -10px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 14px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--pd-fg);
+    text-align: left;
+    cursor: pointer;
+  }
+  .pd-prob-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .pd-prob-title { font-size: 15px; line-height: 22px; font-weight: 500; text-wrap: pretty; color: var(--pd-fg); }
+  .pd-prob-by { font-size: 13px; line-height: 18px; color: var(--pd-fg-3); }
+  .pd-chev { flex: none; color: var(--pd-fg-3); transition: transform 0.18s ease; }
+  .pd-chev-open { transform: rotate(90deg); }
+  .pd-prob-detail {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    column-gap: 28px;
+    row-gap: 12px;
+    padding: 4px 0 14px;
+  }
+  .pd-detail-key { font-size: 14px; color: var(--pd-fg-3); }
+  .pd-detail-val { color: var(--pd-fg); text-wrap: pretty; }
+  .pd-detail-code-col { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .pd-detail-tech { font-size: 14px; line-height: 21px; color: var(--pd-fg-2); overflow-wrap: anywhere; }
+  .pd-where-btn {
+    appearance: none;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--pd-link);
+    font-family: var(--pd-mono);
+    font-size: 13px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .pd-where-btn:hover { color: var(--pd-link-hover); }
+  .pd-empty { margin: 8px 0; color: var(--pd-fg-2); font-size: 14px; }
+  .pd-footer {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--pd-border);
+  }
+  .pd-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 22px;
+    min-height: 50px;
+  }
+  .pd-nav-btn {
+    appearance: none;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--pd-fg-2);
+    font-size: 14px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .pd-nav-btn.is-active { color: var(--pd-fg); font-weight: 500; }
+  .pd-nav-right { margin-left: auto; color: var(--pd-link); text-align: right; }
+  .pd-nav-right:hover { color: var(--pd-link-hover); }
+  .pd-drawer { display: flex; flex-direction: column; gap: 12px; padding: 8px 0 18px; }
+  .pd-drawer-lead { margin: 0; color: var(--pd-fg); }
+  .pd-drawer-sub { margin: 0; color: var(--pd-fg-2); text-wrap: pretty; font-size: 14px; }
+  .pd-file-list { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+  .pd-file-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; }
+  .pd-file-btn {
+    appearance: none;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--pd-link);
+    font-family: var(--pd-mono);
+    font-size: 13.5px;
+    cursor: pointer;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .pd-file-btn:hover { color: var(--pd-link-hover); }
+  .pd-file-note { color: var(--pd-fg-2); font-size: 13.5px; white-space: nowrap; }
+  .pd-dropped-list {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13.5px;
+    color: var(--pd-fg-2);
+  }
+  .pd-undo-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 4px 6px 4px 14px;
+    border-radius: 10px;
+    background: var(--pd-code-bg);
+  }
+  .pd-undo-code {
+    font-family: var(--pd-mono);
+    font-size: 13px;
+    color: var(--pd-fg);
+    overflow-wrap: anywhere;
+  }
+  .pd-undo-copy {
+    appearance: none;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: var(--pd-link);
+    font-size: 14px;
+    cursor: pointer;
+    flex: none;
+  }
+  .pd-undo-copy:hover { color: var(--pd-link-hover); }
+  .pd-report-grid {
+    display: grid;
+    grid-template-columns: 112px minmax(0, 1fr);
+    column-gap: 20px;
+    row-gap: 8px;
+    font-size: 14px;
+  }
+  .pd-report-val { color: var(--pd-fg); overflow-wrap: anywhere; }
+  .pd-status { font-size: 12px; color: var(--pd-fg-2); min-height: 16px; }
+  .pd-status:empty { display: none; }
+  @keyframes dz-draw { from { stroke-dasharray: 0 400; } }
+  @keyframes dz-turn { to { rotate: 360deg; } }
+  .pd-draw1 { animation: dz-draw 0.8s cubic-bezier(0.2, 0.7, 0.2, 1); }
+  .pd-draw2 { animation: dz-draw 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.08s backwards; }
+  .pd-draw3 { animation: dz-draw 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) 0.16s backwards; }
+  .pd-turn1 { animation: dz-turn 3.2s linear infinite; }
+  .pd-turn2 { animation: dz-turn 2.4s linear infinite reverse; }
+  .pd-turn3 { animation: dz-turn 1.8s linear infinite; }
+  @media (prefers-reduced-motion: reduce) {
+    .pd-draw1, .pd-draw2, .pd-draw3, .pd-turn1, .pd-turn2, .pd-turn3, .pd-chev { animation: none; transition: none; }
+  }
+  @container pd (max-width: 520px) {
+    .pd-card { padding: 20px 16px 8px; gap: 22px; }
+    .pd-row { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+    .pd-header { row-gap: 16px; }
+    .pd-title { font-size: 28px; line-height: 32px; }
+    .pd-reviewers { grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0 -10px; }
+    .pd-prob-detail, .pd-report-grid { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+    .pd-nav { gap: 2px 16px; }
+  }
 </style>
-</head><body><main id="app"></main><noscript><pre>__ASTACK_NOSCRIPT__</pre></noscript><script type="application/json" id="astack-data">__ASTACK_DATA__</script><script>(()=>{function e(r,s="",d=null){let l=document.createElement(r);return s&&(l.className=s),d!=null&&(l.textContent=String(d)),l}function k(r,s=null){let d=s||document.getElementById("app");if(!d)return;let l=d.querySelector("#status-line")||document.getElementById("status-line");if(!l){let m=d.querySelector(".shell")||d.appendChild(e("div","shell"));l=e("div","status-line"),l.id="status-line",m.appendChild(l)}l.textContent=r||""}function F(r,s,d=null){let l=d||document.getElementById("app");if(!l)return;let m=e("div","shell"),i=e("div","hdr");i.appendChild(e("h2","title",r));let w=e("div","badges");w.appendChild(e("span","pill err","ERROR")),i.appendChild(w);let p=e("div","card");p.appendChild(e("p","muted",s)),m.append(i,p),l.replaceChildren(m)}function T(r,s,d=k){if(typeof navigator<"u"&&navigator.clipboard?.writeText){navigator.clipboard.writeText(r).then(()=>d(`Copied ${s}: ${r}`),()=>d(`Copy ready (${s}): ${r}`));return}d(`Copy ready (${s}): ${r}`)}function x(r){return r==="err"?"err":r==="warn"?"warn":r==="ok"?"ok":""}function X(r){return r>=3?"err":r===2?"warn":r===0?"ok":""}async function Y(r,{actions:s={},setStatus:d=k,label:l="command",manualOnly:m=!0}={}){let i=String(r||"").trim();if(!i)return{mode:"copy_only",ok:!1};let w=!!(s?.hostCaps?.message&&typeof s?.sendMessage=="function"),p=s?.h2Policy?.manualOnlySkills??"copy_only";if(!w||m&&p==="copy_only")return T(i,l,d),{mode:"copy_only",ok:!0};d(`Sending ${l} to chat...`);try{let y=await s.sendMessage(i);if(y&&y.isError===!0)throw new Error(y.errorMessage||"Host rejected message");return d(`Sent ${l} to chat.`),{mode:"sent",ok:!0}}catch(y){return T(i,l,D=>d(`Could not send (${y?.message||"host error"}). ${D}`)),{mode:"copy_fallback",ok:!1,error:y?.message||"host error"}}}function H(r){return`${r} ${r===1?"file":"files"}`}function P(r,s,d,l,m=""){let i=e("button","link-btn",`${s}:${d||1}${m}`);return i.type="button",i.addEventListener("click",()=>{l&&typeof r?.openFile=="function"?r.openFile(l,s,d||1):T(`${s}:${d||1}`,"file path",w=>r?.setStatus?.(w)??k(w))}),i}var se=new WeakMap;function Z(r,s,d={},{snapshotBadge:l=null}={}){let m=r||document.getElementById("app");if(!m)return;if(!s?.evidence){F("AStack PR Dossier","Could not compile PR dossier.",m);return}let i=s.viewModel;if(!i){F("AStack PR Dossier","Dossier view model unavailable. Re-run /pre-pr.",m);return}let w=d?.stateKey||m,p=se.get(w);p||(p={activeAxis:"all",blockingOnly:!1},se.set(w,p));let I=()=>Z(m,s,d,{snapshotBadge:l}),y=t=>d?.setStatus?d.setStatus(t):k(t,m),D=d?.hostCaps||{},h=i.header,f=i.decision,S=e("div","shell"),_=e("div","hdr");_.appendChild(e("h2","title","AStack PR Dossier"));let M=e("div","badges");l&&M.appendChild(e("span",`pill ${x(l.tone)}`.trim(),l.label)),M.appendChild(e("span",`pill ${X(h.riskTier)}`,`Tier ${h.riskTier} (${h.riskLabel})`)),M.appendChild(e("span",`pill ${x(h.freshnessTone)}`,`${h.freshness} \xB7 ${h.shortHead}`)),M.appendChild(e("span","pill",`Round ${h.reviewRound}/${h.maxReviewRounds} (${h.roundState})`)),_.appendChild(M),S.appendChild(_);let q=e("section",`banner ${x(f.tone)}`),j=e("div","banner-head"),K=e("div","banner-left");K.appendChild(e("span","banner-tag",f.badge)),K.appendChild(e("h3","banner-title",f.headline)),j.appendChild(K),j.appendChild(e("span",`pill ${x(f.tone)}`,`Inherent ${f.inherentScore.toFixed(2)} -> Residual ${f.residualScore.toFixed(2)} (${f.residual})`)),q.appendChild(j);let ee=e("p","banner-line");ee.append(e("strong","","Why: "),document.createTextNode(f.why));let te=e("p","banner-line");te.append(e("strong","","Next: "),document.createTextNode(f.next)),q.append(ee,te),S.appendChild(q);let ne=e("div","intent-strip"),Q=e("div","intent-left"),le=i.intentStrip.declared?i.intentStrip.inScope?"In Scope":`Scope Drift (${i.intentStrip.driftedCount})`:"No Intent Card",pe=i.intentStrip.declared?i.intentStrip.inScope?"ok":"err":"";Q.appendChild(e("span",`pill ${pe}`,le)),i.intentStrip.goal&&Q.appendChild(e("span","intent-goal",i.intentStrip.goal));let W=e("div","rollback-wrap");W.appendChild(e("code","rollback-code",i.intentStrip.rollbackPlan));let G=e("button","btn btn-sm","Copy");G.type="button",G.addEventListener("click",()=>T(i.intentStrip.rollbackPlan,"rollback command",y)),W.appendChild(G),ne.append(Q,W),S.appendChild(ne);let v=i.verifier||{},u=i.critic||{},ie=i.security||{},E=i.proveTest||{},b=i.reviewSummary||{blockingCount:0,totalCount:0,axes:{},items:[]},C=e("div","card"),U=e("div","card-head");U.appendChild(e("h3","card-title","Review Findings"));let ce=b.blockingCount>0?`${b.blockingCount} blocking \xB7 ${b.totalCount} total`:`${b.totalCount} item${b.totalCount===1?"":"s"} \xB7 0 blocking`;U.appendChild(e("span",`pill ${b.blockingCount>0?"err":"ok"}`,ce)),C.appendChild(U);let ae=e("div","axis-grid");for(let t of["verifier","critic","security"]){let n=b.axes?.[t]||{},a=n.attached?x(n.tone):"",o=e("button",`axis-card ${a}${p.activeAxis===t?" active":""}`.trim());o.type="button",o.setAttribute("aria-pressed",String(p.activeAxis===t));let c=e("div","axis-head");c.appendChild(e("span","axis-label",n.label||t)),c.appendChild(e("span",`pill ${a}`.trim(),n.status||"NOT RUN")),o.appendChild(c);let L=n.attached?`${n.blockingCount??0} blocking \xB7 ${n.totalCount??0} total${n.stale?" (stale)":""}`:n.summary||"Not run yet";o.appendChild(e("div","axis-sub",L)),o.addEventListener("click",()=>{p.activeAxis=p.activeAxis===t?"all":t,I()}),ae.appendChild(o)}C.appendChild(ae);for(let[t,n,a,o]of[["findings.json",v.stale,v.verifiedHead,"/pre-pr"],["critique.json",u.stale,u.headSha,"design-critic"],["security-findings.json",ie.stale,ie.headSha,"security-auditor"]])n&&C.appendChild(e("div","stale-alert",`Stale ${t}: audited ${a||"an older commit"}, current HEAD is ${h.shortHead}. Re-run ${o}.`));let B=Array.isArray(b.items)?b.items:[],de=e("div","workbench-bar"),oe=e("div","tabs"),ue={all:B.length,verifier:B.filter(t=>t.axis==="verifier").length,critic:B.filter(t=>t.axis==="critic").length,security:B.filter(t=>t.axis==="security").length};for(let[t,n]of[["all","All"],["verifier","Verifier"],["critic","Critique"],["security","Security"]]){let a=e("button",`tab ${p.activeAxis===t?"active":""}`,`${n} (${ue[t]})`);a.type="button",a.addEventListener("click",()=>{p.activeAxis=t,I()}),oe.appendChild(a)}let V=e("button",`tab ${p.blockingOnly?"active":""}`,`Blocking only (${b.blockingCount})`);if(V.type="button",V.addEventListener("click",()=>{p.blockingOnly=!p.blockingOnly,I()}),de.append(oe,V),C.appendChild(de),u.attached&&(p.activeAxis==="all"||p.activeAxis==="critic")){let t=e("div","critic-summary"),n=e("div","pill-strip");if(n.appendChild(e("span",`pill ${x(u.tone)}`.trim(),`Position: ${u.position||"concerns"}`)),u.maintainabilityCost&&n.appendChild(e("span","pill",`Maintainability: ${u.maintainabilityCost}`)),typeof u.wouldStrangerUnderstand=="boolean"&&n.appendChild(e("span",`pill ${u.wouldStrangerUnderstand?"ok":"warn"}`,`Stranger clarity: ${u.wouldStrangerUnderstand?"yes":"no"}`)),t.appendChild(n),u.strongestObjection){let a=e("p","banner-line");a.append(e("strong","","Strongest objection: "),document.createTextNode(u.strongestObjection)),t.appendChild(a)}if(u.simplerAlternative){let a=e("p","banner-line");a.append(e("strong","","Simpler alternative: "),document.createTextNode(u.simplerAlternative)),t.appendChild(a)}if(Array.isArray(u.assumptionsIntroduced)&&u.assumptionsIntroduced.length>0){let a=e("details","item-details");a.appendChild(e("summary","",`Assumptions introduced (${u.assumptionsIntroduced.length})`));let o=e("ul","dropped-list");for(let c of u.assumptionsIntroduced)o.appendChild(e("li","",c));a.appendChild(o),t.appendChild(a)}C.appendChild(t)}let re=B.filter(t=>!(p.activeAxis!=="all"&&t.axis!==p.activeAxis||p.blockingOnly&&!t.blocking));if(b.attachedAxesCount===0)C.appendChild(e("p","empty","No review reports attached yet. Run /pre-pr to audit HEAD."));else if(re.length===0)C.appendChild(e("p","empty","No matching items in this view."));else for(let t of re){let n=e("div","finding-card"),a=e("div","finding-head"),o=e("div","finding-meta");if(o.appendChild(e("span","pill",t.axisLabel||t.axis)),o.appendChild(e("span",`pill ${t.blocking?"err":"warn"}`,t.severity)),o.appendChild(e("span","",`${t.id} \xB7 ${t.category}`)),a.appendChild(o),t.ruleRef&&a.appendChild(e("span","muted mono",t.ruleRef)),n.appendChild(a),n.appendChild(e("div","item-title",t.title)),t.detail&&n.appendChild(e("div","muted",t.detail)),(t.uri||t.file)&&n.appendChild(P(d,t.file,t.line||1,t.uri)),t.evidence||t.suggestedFix){let c=e("details","item-details");c.appendChild(e("summary","","Evidence & fix")),t.evidence&&c.appendChild(e("div","muted",`Evidence: ${t.evidence}`)),t.suggestedFix&&c.appendChild(e("div","",`Suggested fix: ${t.suggestedFix}`)),n.appendChild(c)}C.appendChild(n)}if(v.attached){let t=e("div","pill-strip"),n=(v.reviewMdViolations||[]).length;t.appendChild(e("span",`pill ${n>0?"err":"ok"}`,n>0?`Base REVIEW.md: ${n} violation(s)`:"Base REVIEW.md: checked, 0 violations")),C.appendChild(t)}if(Array.isArray(v.dropped)&&v.dropped.length>0&&(p.activeAxis==="all"||p.activeAxis==="verifier")){let t=e("details","dropped-details"),n=e("summary");n.appendChild(e("span","",`Checked & ruled out (${v.dropped.length} dropped ${v.dropped.length===1?"claim":"claims"})`)),n.appendChild(e("span","muted","Expand")),t.appendChild(n);let a=e("ul","dropped-list");for(let o of v.dropped){let c=e("li");c.append(e("strong","",o.claim),document.createTextNode(`: ${o.reason}`)),a.appendChild(c)}t.appendChild(a),C.appendChild(t)}if(E.attached||i.backPressure?.queueFull){let t=e("div","pill-strip");E.attached&&t.appendChild(e("span",`pill ${x(E.tone)}`.trim(),`Prove-Test: ${E.status||"PENDING"}${E.stale?" (stale)":""}`)),i.backPressure?.queueFull&&t.appendChild(e("span","pill err",`Review queue full (${i.backPressure.pendingHumanReviews}/${i.backPressure.maxPendingHumanReviews})`)),C.appendChild(t)}E.stale&&C.appendChild(e("div","stale-alert",`Stale prove-test: audited ${E.headSha||"an older commit"}, current HEAD is ${h.shortHead}.`)),S.appendChild(C);let R=e("div","card"),z=e("div","card-head");z.appendChild(e("h3","card-title","Signals & Guardrails"));let $=i.assertionSummary,me=$.net>=0?"+":"",he=`Assertions +${$.added} / -${$.removed} (net ${me}${$.net}) \xB7 ${$.flagged?"FLAGGED":"Safe"}`;if(z.appendChild(e("span",`pill ${$.flagged?"err":"ok"}`,he)),R.appendChild(z),$.flagged&&$.flaggedFiles.length>0){let t=Math.round(($.weakeningRatio||0)*100),n=Math.round(($.maxAllowedRatio||.25)*100),a=e("div","stale-alert");a.appendChild(document.createTextNode(`Weakening ratio ${t}% exceeds ${n}% cap in `)),$.flaggedFiles.forEach((o,c)=>{c>0&&a.appendChild(document.createTextNode(", ")),a.appendChild(P(d,o.path,o.line,o.uri))}),R.appendChild(a)}for(let t of i.signals){let n=e("div","signal-row"),a=e("div","signal-info"),o=e("div","signal-head");o.appendChild(e("span",`pill ${x(t.tone)}`,t.badge)),o.appendChild(e("span","mono",t.id)),a.appendChild(o),t.evidence&&a.appendChild(e("div","muted",t.evidence)),n.appendChild(a),t.file&&n.appendChild(P(d,t.file,t.line||1,t.uri)),R.appendChild(n)}if(i.guardrails.length>0){let t=e("div","pill-strip");for(let n of i.guardrails){let a=x(n.tone),o=e("span",`pill ${a}`,`${n.label}: ${n.status}`);o.title=n.detail||"",t.appendChild(o)}R.appendChild(t)}if(i.trustSummary?.line){let t=e("div","row");t.appendChild(e("span","muted",i.trustSummary.line)),R.appendChild(t),i.trustSummary.autoMergeReason&&R.appendChild(e("p","empty",i.trustSummary.autoMergeReason))}S.appendChild(R);let g=i.reading,O=e("div","card"),J=e("div","card-head");if(J.appendChild(e("h3","card-title",`Guided Reading (${H(g.totalFiles)} \xB7 +${g.totalAdditions}/-${g.totalDeletions})`)),J.appendChild(e("span","muted",g.reviewFirst.length>0?"Review First pinned":"All low-risk")),O.appendChild(J),g.totalFiles===0)O.appendChild(e("p","empty","No changed files against base ref."));else{if(g.reviewFirst.length>0){let t=e("div","pin-box");t.appendChild(e("div","pin-title",`Review First (${H(g.reviewFirst.length)} flagged Tier 2/3)`));for(let n of g.reviewFirst){let a=e("div","file-row"),o=e("div","file-left");o.appendChild(e("span",`pill ${X(n.tier)}`,`Tier ${n.tier}`));for(let c of n.signals||[])o.appendChild(e("span",`pill ${x(f.tone==="err"?"err":"warn")}`,c));o.appendChild(P(d,n.path,n.line,n.uri)),a.appendChild(o),a.appendChild(e("span","muted mono",`+${n.additions}/-${n.deletions}`)),t.appendChild(a)}O.appendChild(t)}if(g.remainingClusters.length>0){let t=e("details");g.reviewFirst.length===0&&(t.open=!0);let n=e("summary");n.appendChild(e("span","",`Other ${H(g.remainingFileCount)} across ${g.remainingClusters.length} clusters`)),n.appendChild(e("span","muted","Expand")),t.appendChild(n);for(let a of g.remainingClusters){let o=e("div","cluster-sub");o.appendChild(e("div","cluster-sub-title",`${a.title} (${H(a.files.length)} \xB7 +${a.additions}/-${a.deletions})`));for(let c of a.files){let L=e("div","file-row");L.appendChild(P(d,c.path,c.line,c.uri)),L.appendChild(e("span","muted mono",`+${c.additions}/-${c.deletions}`)),o.appendChild(L)}t.appendChild(o)}O.appendChild(t)}}S.appendChild(O);let A=e("div","actions");if(i.actions.canOpenPrReview&&i.actions.prReviewUri&&typeof d?.openFile=="function"){let t=e("button",`btn ${i.actions.canFixImportant?"":"primary"}`,"Open pr-review.md");t.type="button",t.addEventListener("click",()=>d.openFile(i.actions.prReviewUri,"pr-review.md")),A.appendChild(t)}if(i.actions.canFixImportant){let t=e("button","btn primary",`Fix ${v.counts.important} important`);t.type="button",t.addEventListener("click",()=>Y("/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.",{actions:d,setStatus:y,label:"/astack-mode fix prompt",manualOnly:!0})),A.appendChild(t)}if(i.actions.needsRerun){let t=e("button",`btn ${!i.actions.canFixImportant&&!i.actions.canOpenPrReview?"primary":""}`,"Re-run /pre-pr");t.type="button",t.addEventListener("click",()=>Y("/pre-pr Re-compile PR dossier and verify HEAD.",{actions:d,setStatus:y,label:"/pre-pr",manualOnly:!0})),A.appendChild(t)}if(D?.updateModelContext&&typeof d?.updateModelContext=="function"){let t=e("button","btn","Attach summary to chat");t.type="button",t.addEventListener("click",async()=>{let n=`PR Dossier: ${f.badge} (${f.headline}), Tier ${h.riskTier} (${h.riskLabel}), freshness=${h.freshness}, inherent=${f.inherentScore.toFixed(2)}, residual=${f.residualScore.toFixed(2)}, important=${v.counts.important}, round=${h.reviewRound}/${h.maxReviewRounds}.`;try{await d.updateModelContext(n),y("Attached dossier summary to your next message.")}catch(a){y(`Could not attach context: ${a.message}`)}}),A.appendChild(t)}if(A.children.length>0&&S.appendChild(A),!d?.nested){let t=e("div","status-line");t.id="status-line",S.appendChild(t)}m.replaceChildren(S)}var N=document.getElementById("app"),fe=document.getElementById("astack-data");if(N)try{let r=JSON.parse(fe?.textContent||"null");Z(N,r,{mode:"static",hostCaps:{},setStatus:s=>k(s,N)})}catch(r){F("AStack PR Dossier","Could not parse static report payload: "+r.message,N)}})();
+</head><body><main id="app"></main><noscript><pre>__ASTACK_NOSCRIPT__</pre></noscript><script type="application/json" id="astack-data">__ASTACK_DATA__</script><script>(()=>{function l(n,i="",t=null){let o=document.createElement(n);return i&&(o.className=i),t!=null&&(o.textContent=String(t)),o}function q(n,i=null){let t=i||document.getElementById("app");if(!t)return;let o=t.querySelector("#status-line")||document.getElementById("status-line");if(!o){let a=t.querySelector(".shell")||t.appendChild(l("div","shell"));o=l("div","status-line"),o.id="status-line",a.appendChild(o)}o.textContent=n||""}function J(n,i,t=null){let o=t||document.getElementById("app");if(!o)return;let a=l("div","shell"),s=l("div","hdr");s.appendChild(l("h2","title",n));let e=l("div","badges");e.appendChild(l("span","pill err","ERROR")),s.appendChild(e);let r=l("div","card");r.appendChild(l("p","muted",i)),a.append(s,r),o.replaceChildren(a)}function G(n,i,t=q){if(typeof navigator<"u"&&navigator.clipboard?.writeText){navigator.clipboard.writeText(n).then(()=>t(`Copied ${i}: ${n}`),()=>t(`Copy ready (${i}): ${n}`));return}t(`Copy ready (${i}): ${n}`)}function fe(n){return n==="err"?"err":n==="warn"?"warn":n==="ok"?"ok":""}async function me(n,{actions:i={},setStatus:t=q,label:o="command",manualOnly:a=!0}={}){let s=String(n||"").trim();if(!s)return{mode:"copy_only",ok:!1};let e=!!(i?.hostCaps?.message&&typeof i?.sendMessage=="function"),r=i?.h2Policy?.manualOnlySkills??"copy_only";if(!e||a&&r==="copy_only")return G(s,o,t),{mode:"copy_only",ok:!0};t(`Sending ${o} to chat...`);try{let u=await i.sendMessage(s);if(u&&u.isError===!0)throw new Error(u.errorMessage||"Host rejected message");return t(`Sent ${o} to chat.`),{mode:"sent",ok:!0}}catch(u){return G(s,o,v=>t(`Could not send (${u?.message||"host error"}). ${v}`)),{mode:"copy_fallback",ok:!1,error:u?.message||"host error"}}}var _e="http://www.w3.org/2000/svg",be=[{key:"verifier",label:"Correctness",ringIndex:0},{key:"critic",label:"Design",ringIndex:1},{key:"security",label:"Security",ringIndex:2}],Te=[{r:47,openDash:"230 65.3",staleDash:"12 9.09",rot:-10,drawCls:"pd-draw1",turnCls:"pd-turn1"},{r:33,openDash:"162 45.3",staleDash:"12 8.73",rot:190,drawCls:"pd-draw2",turnCls:"pd-turn2"},{r:19,openDash:"92 27.4",staleDash:"11 8.9",rot:75,drawCls:"pd-draw3",turnCls:"pd-turn3"}],Be=[{r:12,openDash:"58 17.4",staleDash:"4.4 3.14",rot:-10},{r:7.8,openDash:"36.5 12.5",staleDash:"4 3",rot:190},{r:3.6,openDash:"15.5 7.1",staleDash:"3.2 2.45",rot:75}],ae={defect_blocked:"Not safe to merge yet",stale_evidence:"Check it again",policy_gate:"Good so far. Your turn.",ready_to_ship:"Safe to merge"},Ne=["zero","one","two","three"];function M(n,i,t=`${i}s`){return`${n} ${n===1?i:t}`}function Z(n,i=!1){let t=Ne[n]??String(n);return i?t.charAt(0).toUpperCase()+t.slice(1):t}function X(n){return n.length===0?"":n.length===1?n[0]:n.length===2?`${n[0]} and ${n[1]}`:`${n.slice(0,-1).join(", ")}, and ${n[n.length-1]}`}function K(n){return String(n||"").replace(/\\/g,"/").replace(/^\.\//,"").trim()}function ee(n){let i=K(n);if(!i)return"";let t=i.lastIndexOf("/");return t>=0?i.slice(t+1):i}function Ce(n,i=48){let t=String(n||"").replace(/\s+/g," ").trim();return t?t.length<=i?t:`${t.slice(0,i-1).replace(/\s+\S*$/,"").trim()||t.slice(0,i-1).trim()}...`:""}function E(n){let i=String(n||"").replace(/\s+/g," ").trim();return i?/[.!?]$/.test(i)?i:`${i}.`:""}function se(n){let i=String(n||"").trim();return i?/^[A-Z]{2,}/.test(i)||/^REVIEW\.md/.test(i)||/^\./.test(i)?i:i.charAt(0).toLowerCase()+i.slice(1):""}function F(n,i={}){let t=typeof document.createElementNS=="function"?document.createElementNS(_e,n):document.createElement(n);for(let[o,a]of Object.entries(i))a!=null&&t.setAttribute(o,String(a));return t}function Fe(n,i){let t=n.header?.branchName?String(n.header.branchName).trim():"";if(t)return{prefix:"AStack PR dossier",detail:t,mono:!0,snapshotBadge:i};let o=Ce(n.intentStrip?.goal,48);if(o)return{prefix:"AStack PR dossier",detail:o,mono:!1,snapshotBadge:i};let a=n.header?.shortHead&&n.header.shortHead!=="none"?n.header.shortHead:"";return{prefix:"AStack PR dossier",detail:a||null,mono:!!a,snapshotBadge:i}}function Oe(n,i,t,o){let a=!!i?.attached,s=!!i?.stale,e=String(i?.status||""),r=Number(i?.blockingCount??0),C=Number(i?.totalCount??0);return s||t==="stale_evidence"&&a?{ringState:"stale",statusText:"Out of date",attached:a}:a?i?.tone==="err"||r>0||e==="FAIL"||e==="oppose"?{ringState:"blocked",statusText:"Says no",attached:!0}:e==="concerns"||e==="PASS_WITH_NOTES"||C>0&&r===0?{ringState:"notes",statusText:"Has notes",attached:!0}:{ringState:"passed",statusText:"Says yes",attached:!0}:n.key==="security"&&(t==="ready_to_ship"||t==="policy_gate"&&!o)?{ringState:"skipped",statusText:"Not needed",attached:!1}:{ringState:"not_run",statusText:"Not run",attached:!1}}var De=new Set(["the","and","for","are","but","not","you","all","can","had","her","was","one","our","out","has","use","with","this","that","from","into"]);function ge(n){return new Set(String(n||"").toLowerCase().replace(/[^a-z0-9_]+/g," ").split(/\s+/).filter(i=>i.length>=3&&!De.has(i)))}function Pe(n,i){let t=ge(n),o=ge(i),a=0;for(let s of t)o.has(s)&&(a+=1);return a>=2}function le(n){let i=String(n.title||"").trim(),t=String(n.detail||"").trim();return n.axis==="critic"&&t&&i.length<=32&&!/\s/.test(i)?t:i||t||"Review issue"}function ye(n){return[n?.title,n?.detail,n?.evidence].filter(Boolean).join(" ")}function Le(n,i){if(n.items.some(a=>a.axis===i.axis))return n.file&&i.file&&n.file===i.file&&n.line===i.line&&le(n.items[0]).toLowerCase()===le(i).toLowerCase();if(!n.file||!i.file||n.file!==i.file)return!1;let t=!!(n.ruleRef&&i.ruleRef&&n.ruleRef===i.ruleRef),o=Pe(ye(n.items[0]),ye(i));return!t&&!o?!1:n.line&&i.line?Math.abs(n.line-i.line)<=5:!n.line&&!i.line}function ve(n){let i={verifier:0,security:1,critic:2};return[...n].sort((t,o)=>{let a=(o.blocking?1:0)-(t.blocking?1:0);return a!==0?a:(i[t.axis]??9)-(i[o.axis]??9)})}function Me(n){for(let i of ve(n)){let t=le(i);if(t)return E(t)}return"Review issue found."}function Ie(n){for(let i of ve(n)){let t=String(i.suggestedFix||"").trim();if(t)return E(t)}return"Fix this issue and run the check again."}function Ke(n,i){let t=i.toLowerCase(),o=[],a=new Set;for(let e of n)for(let r of[e.detail,e.evidence]){let C=String(r||"").trim();if(!C)continue;let u=C.toLowerCase();u===t||a.has(u)||(a.add(u),o.push(E(C)))}if(o.length>0)return o.slice(0,2).join(" ");let s=n.map(e=>e.id).filter(Boolean);return s.length>0?`Flagged under ${s.join(", ")}.`:"Reported during review."}function He(n,i){let t=Array.isArray(n.reviewSummary?.items)?n.reviewSummary.items:[],o=[];for(let s of t){let e=K(s.file),r=Number.isInteger(s.line)&&s.line>0?s.line:null,C={...s,file:e,line:r},u=o.find(v=>Le(v,C));u?(u.items.push(C),!u.line&&r&&(u.line=r),!u.uri&&s.uri&&(u.uri=s.uri)):o.push({file:e,line:r,uri:s.uri||null,ruleRef:s.ruleRef||null,items:[C]})}let a=o.map((s,e)=>{let r=be.filter(R=>s.items.some(I=>I.axis===R.key)),C=r.map(R=>R.label),u=r.map(R=>R.key),v=Me(s.items),m=Ie(s.items),c=Ke(s.items,v),y=ee(s.file),w=y?`${y}${s.line?`:${s.line}`:""}`:null,k=s.file?`${s.file}${s.line?`:${s.line}`:""}`:null,A=C.length===3?"Found by all three reviewers":C.length>0?`Found by ${C.join(" and ")}`:"Found by automated checks";return{id:s.items[0]?.id||`P-${e+1}`,title:v,by:A,fix:m,tech:c,file:s.file||null,line:s.line||1,uri:s.uri||null,where:w,fullWhere:k,reviewers:C,reviewerKeys:u,blocking:s.items.some(R=>!!R.blocking)}});if(i==="defect_blocked"&&!a.some(s=>s.blocking)){let s=[];n.proveTest?.attached&&n.proveTest.status==="FAILED"&&s.push({id:"PROVE-TEST",title:"Tests still pass even without the implementation change.",by:"Found by automated checks",fix:"Add or tighten tests so they fail when the new behavior is removed.",tech:E(n.proveTest.reason||"Disposable-worktree prove-test check failed."),file:null,line:1,uri:null,where:null,fullWhere:null,reviewers:[],reviewerKeys:[],blocking:!0});for(let e of n.signals||[]){if(e.tone!=="err"||e.id==="critic_opposed"||e.id==="security_failed"||e.id==="prove_test_failed")continue;let r=ee(e.file);s.push({id:e.id,title:E(e.evidence||`Guardrail ${e.id} tripped`),by:"Found by automated checks",fix:"Resolve the failing guardrail and check again.",tech:`Signal ${e.id}${e.evidence?`: ${e.evidence}`:""}.`,file:K(e.file)||null,line:e.line||1,uri:e.uri||null,where:r?`${r}:${e.line||1}`:null,fullWhere:e.file?`${K(e.file)}:${e.line||1}`:null,reviewers:[],reviewerKeys:[],blocking:!0})}if(s.length===0)for(let e of n.guardrails||[])e.tone==="err"&&s.push({id:e.id,title:E(`${e.label} failed`),by:"Found by automated checks",fix:"Resolve this policy check and run the check again.",tech:E(e.detail||`${e.label} failed`),file:null,line:1,uri:null,where:null,fullWhere:null,reviewers:[],reviewerKeys:[],blocking:!0});a=[...s,...a]}return a.sort((s,e)=>s.blocking!==e.blocking?s.blocking?-1:1:s.reviewers.length!==e.reviewers.length?e.reviewers.length-s.reviewers.length:String(s.file||"").localeCompare(String(e.file||""))||(s.line||0)-(e.line||0)),a}function qe(n,i,t){let o=Ce(n.intentStrip?.goal,110);if(i==="stale_evidence")return!!(n.verifier?.stale||n.critic?.stale||n.security?.stale||n.proveTest?.stale)?"You changed the code after the review. The reviewers have not seen your latest version, so their answers may be wrong.":"No check has run on this commit yet. Run the check so the reviewers can inspect your latest code.";if(i==="policy_gate"){let e=o?`${E(o)} `:"";if(t)return`${e}It touches the code that limits what agents can do, and only a person can approve that.`;let r=Number(n.header?.riskTier??1);return`${e}Tier ${r} changes require a person to review and approve before merging.`}if(i==="ready_to_ship"){let e=Number(n.reading?.totalFiles??0);return o?`${E(o)} ${e>0?`All ${M(e,"file")} passed review with no problems.`:"All checks passed with no problems."}`:E(n.decision?.why||`All ${M(e,"file")} passed review with no problems.`)}let a=String(n.decision?.why||"").trim(),s;if(/^outside intent scope:/i.test(a)){let e=Number(n.intentStrip?.driftedCount??0);s=e>0?`It changed ${M(e,"file")} outside the plan you set.`:"Some changed files are outside the plan you set."}else s=E(a||"Reviewers found blocking problems that need to be fixed.");return t?`This change decides what agents can do without asking you. ${s}`:s}function We(n,i,t){let o=n.reading||{},a=Number(o.totalFiles??0),s=new Map;for(let c of i)c.file&&s.set(c.file,(s.get(c.file)||0)+1);let e=new Set;for(let c of n.signals||[])if(c.id==="new_path"){for(let y of String(c.evidence||"").split(",")){let w=K(y);w&&e.add(w)}c.file&&e.add(K(c.file))}let r=new Map;for(let c of o.reviewFirst||[]){let y=K(c.path);r.set(y,{path:y,name:ee(y),line:c.line||1,uri:c.uri||null,tier:Number(c.tier??1),signals:Array.isArray(c.signals)?c.signals:[],additions:Number(c.additions??0),deletions:Number(c.deletions??0),isNew:e.has(y)})}for(let c of o.remainingClusters||[])for(let y of c.files||[]){let w=K(y.path);r.has(w)||r.set(w,{path:w,name:ee(w),line:y.line||1,uri:y.uri||null,tier:Number(y.tier??0),signals:Array.isArray(y.signals)?y.signals:[],additions:Number(y.additions??0),deletions:Number(y.deletions??0),isNew:e.has(w)})}let C=[],u=new Set;for(let[c,y]of r.entries()){let w=s.get(c)||0;if(w>0||y.tier>=2||y.signals.length>0){u.add(c);let k=[];w>0?k.push(M(w,"problem")):y.signals.includes("touches_governance")||t&&y.tier>=3?k.push("touches agent limits"):y.tier>=2&&k.push(`Tier ${y.tier}`),y.isNew&&k.push("new file"),C.push({...y,problemCount:w,note:k.join(", ")||"flagged"})}}C.sort((c,y)=>y.problemCount-c.problemCount||y.tier-c.tier||c.path.localeCompare(y.path));let v=[...r.values()].filter(c=>!u.has(c.path)),m;return a===0?m="No changed files against the base branch.":C.length>0&&v.length>0?m=`Read ${C.length===1?"this 1":`these ${C.length}`} first. The other ${v.length} ${v.length===1?"has":"have"} no problems.`:C.length>0?m=`Read ${C.length===1?"this file":`these ${C.length} files`} first.`:m=`All ${M(a,"changed file")} ${a===1?"is":"are"} low risk.`,{totalFiles:a,label:M(a,"file"),summary:m,priorityFiles:C,otherFiles:v}}function je(n){let i={review_md:"REVIEW.md rules",risk_policy:"risk policy",test_integrity:"test integrity",intent_scope:"scope",trust_boundaries:"trust boundaries",freshness:"freshness"},t=[],o=[],a=[];for(let u of n.guardrails||[]){let v=i[u.id]||se(u.label);u.tone==="err"||u.status==="FAIL"?t.push(u.detail?`${u.label} (${se(u.detail)})`:u.label):u.tone==="warn"?o.push(u.detail?`${v} (${se(u.detail)})`:v):a.push(v)}n.proveTest?.attached&&(n.proveTest.status==="FAILED"?t.push("proof that the tests catch this change"):n.proveTest.stale?o.push("proof that the tests catch this change (out of date)"):n.proveTest.status==="PROVEN"&&a.push("proof that the tests catch this change"));let s;t.length>0?s=`${t.length===1?"One check":`${Z(t.length,!0)} checks`} failed: ${X(t)}.`:o.length>0?s=`${o.length===1?"One check needs attention":`${Z(o.length,!0)} checks need attention`}: ${X(o)}.`:a.length>0?s=`All ${a.length} automated checks passed.`:s="No automated checks recorded yet.";let e="";a.length>0&&(t.length>0||o.length>0)?e=`The other ${a.length} passed: ${X(a)}.`:a.length>0&&(e=`Checked: ${X(a)}.`);let r=Array.isArray(n.verifier?.dropped)?n.verifier.dropped:[],C=n.trustSummary?.autoMergeReason?E(n.trustSummary.autoMergeReason):null;return{lead:s,sub:e,dropped:r,trustLine:C}}function we(n,{snapshotBadge:i=null}={}){let t=n?.viewModel,o=t.decision?.mode||"policy_gate",a=Array.isArray(t.signals)?t.signals:[],s=!!(t.trustSummary?.category==="governance"||a.some(g=>g.id==="touches_governance")),e=!!(s||t.security?.attached||a.some(g=>g.id==="security_failed"||g.id==="bundled_sidecar_permissions")),r=He(t,o),C={verifier:t.verifier?{attached:!!t.verifier.attached,status:t.verifier.verdict||(t.verifier.attached?"PENDING":"NOT RUN"),tone:t.verifier.verdictTone||"neutral",stale:!!t.verifier.stale,blockingCount:Number(t.verifier.counts?.important??0),totalCount:Number(t.verifier.counts?.all??0)}:{},critic:t.critic?{attached:!!t.critic.attached,status:t.critic.position||(t.critic.attached?"PENDING":"NOT RUN"),tone:t.critic.tone||"neutral",stale:!!t.critic.stale,blockingCount:t.critic.position==="oppose"?1:0,totalCount:Array.isArray(t.critic.smells)?t.critic.smells.length:0}:{},security:t.security?{attached:!!t.security.attached,status:t.security.verdict||(t.security.attached?"PENDING":"OPTIONAL"),tone:t.security.tone||"neutral",stale:!!t.security.stale,blockingCount:Number(t.security.importantCount??0),totalCount:Number(t.security.counts?.all??0)}:{}},u=be.map(g=>{let z=t.reviewSummary?.axes?.[g.key]||C[g.key]||{},N=Oe(g,z,o,e),j=r.filter(Q=>Q.reviewerKeys.includes(g.key)).length;return{key:g.key,label:g.label,ringIndex:g.ringIndex,ringState:N.ringState,statusText:N.statusText,attached:N.attached,matchingProblems:j,clickable:j>0}}),v=u.filter(g=>g.attached),m;o==="stale_evidence"&&v.length>0?m=`${Z(v.length,!0)} ${v.length===1?"reviewer":"reviewers"} checked an older version.`:v.length===0?m="No reviewers have checked this change yet.":v.length===1?m="One reviewer checked it.":m=`${Z(v.length,!0)} reviewers checked it, each on their own.`;let c=We(t,r,s),y=je(t),w=t.intentStrip?.rollbackPlan||t.actions?.rollbackCommand||"git revert HEAD",k=r.filter(g=>g.blocking),A=k.length>0?k.length:r.length,R=new Set;for(let g of k)g.reviewerKeys.includes("verifier")&&R.add("findings.json"),g.reviewerKeys.includes("security")&&R.add("security-findings.json"),g.reviewerKeys.includes("critic")&&R.add("critique.json"),g.reviewerKeys.length===0&&R.add("failing guardrails");let I=[...R],_=I.length>0?`/astack-mode Fix the verified blocking issues (${I.join(", ")}) and re-verify on HEAD.`:"/astack-mode Fix the verified blocking findings and re-verify on HEAD.",O=Number(t.header?.reviewRound??0),D=Number(t.header?.maxReviewRounds??3),H=String(t.header?.roundState||""),P;if(o==="defect_blocked"){let g=H==="escalated"||O>=D?`The agents used all ${D} tries, so they need your OK.`:O>0?`Review try ${O} of ${D}.`:"Run the check again after fixing to verify this commit.";P={lead:A>0?`Fix ${M(A,"problem")}, then check again.`:"Resolve the failing check, then check again.",sub:g,workingLead:A>0?`Fixing ${M(A,"problem")} now.`:"Checking this change now.",workingSub:"This card updates after the next check.",primary:A>0?{id:"fix_all",label:A===1?"Fix this problem":`Fix all ${A}`,prompt:_}:{id:"check_again",label:"Check again"},secondary:r.length>0?{id:"toggle_problems",labelClosed:"See the problems",labelOpen:"Hide the problems"}:null}}else if(o==="stale_evidence")P={lead:"Run the check on your latest code.",sub:v.length>0?"The old answers stay in the full report.":"Checks verify the current commit before merge.",workingLead:"Checking your latest code now.",workingSub:"This card updates when the reviewers finish.",primary:{id:"check_again",label:"Check again"},secondary:r.length>0?{id:"toggle_problems",labelClosed:"See old problems",labelOpen:"Hide old problems"}:null};else if(o==="policy_gate"){let g=c.priorityFiles.length;P={lead:g>0?`Read ${M(g,"file")}, then approve.`:"Review the change, then approve.",sub:s?g>0?`These are the ${g} that touch those limits.`:"Only a person can approve changes to agent limits.":`Tier ${Number(t.header?.riskTier??1)} changes need a person to approve.`,workingLead:"Waiting for your approval.",workingSub:"",primary:g>0?{id:"read_files",label:g===1?"Read the file":`Read the ${g} files`}:{id:"full_report",label:"Full report"},secondary:{id:"approve",label:"Approve"}}}else P={lead:"Nothing to fix.",sub:n?.evidence?.autoMergeEligible??(t.trustSummary?.autoMergeMode==="tier0_opt_in"||t.trustSummary?.autoMergeMode==="earned_trust_l3")?"All checks passed. Open the pull request when you are ready.":"Open the pull request when you are ready.",workingLead:"Ready to open.",workingSub:"",primary:{id:"open_pr",label:"Open the pull request"},secondary:null};let T=t.header||{},B=t.decision||{},W=[{label:"Risk tier",value:`Tier ${T.riskTier??1} (${T.riskLabel||"medium"})`},{label:"Risk score",value:`${Number(B.inherentScore??0).toFixed(2)} -> ${Number(B.residualScore??0).toFixed(2)} (${B.residual||"medium"})`},{label:"Freshness",value:`${T.freshness||"unknown"} (${T.shortHead||"none"})`},{label:"Review round",value:`${O}/${D} (${H||"open"})`}];t.trustSummary?.line&&W.push({label:"Trust",value:t.trustSummary.line});let V=`PR Dossier: ${B.badge||o} (${ae[o]||o}), Tier ${T.riskTier??1} (${T.riskLabel||"medium"}), freshness=${T.freshness||"unknown"}, inherent=${Number(B.inherentScore??0).toFixed(2)}, residual=${Number(B.residualScore??0).toFixed(2)}, problems=${r.length}, round=${O}/${D}.`;return{mode:o,headline:ae[o]||ae.policy_gate,subtitle:Fe(t,i),whyText:qe(t,o,s),howLead:m,reviewers:u,problems:r,problemActionCount:A,whatNext:P,footer:{files:c,checks:y,undo:w,fullReport:{canOpenFile:!!(t.actions?.canOpenPrReview&&t.actions?.prReviewUri),prReviewUri:t.actions?.prReviewUri||null,metrics:W,attachSummaryText:V}}}}function ke(n,i){return n==="blocked"?"var(--pd-err)":n==="stale"||n==="notes"?"var(--pd-warn)":n==="passed"?i==="ready_to_ship"?"var(--pd-ok)":"var(--pd-ring-pass)":n==="skipped"?"var(--pd-ring-skip)":"var(--pd-ring-muted)"}function xe(n,{working:i=!1,animateDraw:t=!0}={}){let{mode:o,reviewers:a}=n,s=a.some(m=>m.ringState==="blocked"),e=a.every(m=>m.ringState==="blocked"),r=a.every(m=>m.ringState==="stale"),C=a.every(m=>!m.attached),u;i?u="Checking the code now":e?u="Three open rings: all three reviewers said no":r?u="Three dashed rings: every review is out of date":o==="ready_to_ship"?u="Closed green rings with a filled center: safe to merge":o==="policy_gate"?u="Closed rings with an open center: waiting for your approval":s?u=`Reviewer rings: ${a.map(m=>`${m.label} ${m.statusText}`).join(", ")}`:u=`Reviewer rings: ${a.map(m=>`${m.label} ${m.statusText}`).join(", ")}`;let v=F("svg",{class:"pd-hero-rings",width:104,height:104,viewBox:"0 0 104 104",fill:"none","stroke-width":6,role:"img","aria-label":u});return Te.forEach((m,c)=>{let w=a[c]?.ringState||"not_run",k={cx:52,cy:52,r:m.r,stroke:i?"var(--pd-err)":ke(w,o)};i||w==="blocked"?(k["stroke-dasharray"]=m.openDash,k["stroke-linecap"]="round",(i||t)&&(k.class=i?m.turnCls:m.drawCls),k.style=`transform-origin: 52px 52px; transform: rotate(${m.rot}deg)`):w==="stale"&&(k["stroke-dasharray"]=m.staleDash,k["stroke-linecap"]="butt"),v.appendChild(F("circle",k))}),!i&&o==="ready_to_ship"?v.appendChild(F("circle",{cx:52,cy:52,r:7,fill:"var(--pd-ok)",stroke:"none"})):!i&&o==="policy_gate"?v.appendChild(F("circle",{cx:52,cy:52,r:6,stroke:"var(--pd-warn)","stroke-width":4,fill:"none"})):!i&&o==="defect_blocked"&&!s?v.appendChild(F("circle",{cx:52,cy:52,r:7,stroke:"var(--pd-err)","stroke-width":4.5,"stroke-dasharray":"32 12","stroke-linecap":"round",fill:"none",style:"transform-origin: 52px 52px; transform: rotate(-35deg)"})):!i&&o==="stale_evidence"&&C&&v.appendChild(F("circle",{cx:52,cy:52,r:7,stroke:"var(--pd-warn)","stroke-width":4,"stroke-dasharray":"6 4",fill:"none"})),v}function de(n,i,t){let o=F("svg",{class:"pd-mini-ring",width:28,height:28,viewBox:"0 0 28 28",fill:"none","stroke-width":2.4,"aria-hidden":"true"});return Be.forEach((a,s)=>{let e=s===n,r={cx:14,cy:14,r:a.r,stroke:e?ke(i,t):"var(--pd-ring-muted)"};e&&i==="blocked"?(r["stroke-dasharray"]=a.openDash,r["stroke-linecap"]="round",r.transform=`rotate(${a.rot} 14 14)`):e&&i==="stale"&&(r["stroke-dasharray"]=a.staleDash,r["stroke-linecap"]="butt"),o.appendChild(F("circle",r))}),o}function Se(n=!1){let i=F("svg",{class:n?"pd-chev pd-chev-open":"pd-chev",width:16,height:16,viewBox:"0 0 16 16",fill:"none",stroke:"currentColor","stroke-width":1.8,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"});return i.appendChild(F("path",{d:"M6 3.5 10.5 8 6 12.5"})),i}var $e=new WeakMap,Ue=new Set(["verifier","critic","security"]);function pe(n){if(typeof n!="string"||!n.trim())return!1;try{let i=new URL(n);return i.protocol==="file:"&&(i.hostname===""||i.hostname==="localhost")}catch{return!1}}function $(n,i,t){let o=l("button",n,i);return o.type="button",typeof t=="function"&&o.addEventListener("click",t),o}function Re(n){typeof n?.scrollIntoView=="function"&&n.scrollIntoView({behavior:"smooth",block:"nearest"})}function Ae(n,i,t){let o=typeof n?.querySelectorAll=="function"?n.querySelectorAll("button"):[];for(let a of o)if(a?.getAttribute?.(i)===t&&typeof a.focus=="function"){a.focus();return}}function ce(n,i,t={},{snapshotBadge:o=null}={}){let a=n||(typeof document<"u"?document.getElementById("app"):null);if(!a)return;if(!i?.evidence){J("AStack PR Dossier","Could not compile PR dossier.",a);return}if(!i?.viewModel){J("AStack PR Dossier","Dossier view model unavailable. Re-run /pre-pr.",a);return}let s=t?.stateKey||a,e=$e.get(s);e||(e={panel:null,pick:-1,who:null,working:!1,copiedKey:null,showAllFiles:!1,showDropped:!1,appliedInitialAxis:null,animatedHero:!1,lastDataStamp:null,keyCleanup:null},$e.set(s,e));let r=we(i,{snapshotBadge:o}),C=`${i?.viewModel?.header?.shortHead||""}:${r.mode}:${r.problems.length}:${t?.mode||""}:${o?.label||""}`;e.lastDataStamp!==null&&e.lastDataStamp!==C&&(e.working=!1,e.pick=-1,e.panel=null,e.who=null),e.lastDataStamp=C;let u=!t?.readOnly&&!o&&t?.mode!=="static",v=!o&&t?.mode!=="static";t?.initialAxis&&t.initialAxis!==e.appliedInitialAxis&&(e.appliedInitialAxis=t.initialAxis,Ue.has(t.initialAxis)&&(e.panel="problems",e.who=t.initialAxis,e.pick=-1)),typeof e.keyCleanup=="function"&&(e.keyCleanup(),e.keyCleanup=null);let m=d=>t?.setStatus?t.setStatus(d):q(d,a),c=()=>ce(a,i,t,{snapshotBadge:o}),y=t?.hostCaps||{},w=null,k=d=>{let f=e.panel===d?null:d;e.panel=f,e.who=null,e.pick=-1,e.copiedKey=null,w=f,c()},A=d=>{e.panel==="problems"&&e.who===d&&!e.working?e.who=null:(e.panel="problems",e.who=d,e.working=!1,w="problems"),e.pick=-1,e.copiedKey=null,c()},R=async(d,f,p)=>{let h=await me(d,{actions:t,setStatus:m,label:f,manualOnly:!0});if(h?.mode==="sent"&&h?.ok){e.working=!0,e.panel=null,e.who=null,e.pick=-1,e.copiedKey=null,c();return}e.copiedKey=p,c()},I=(d,f,p,h)=>{if(v&&pe(d)&&typeof t?.openFile=="function"){t.openFile(d,f,p||1);return}G(`${f}:${p||1}`,"file path",m),h&&(e.copiedKey=h,c())},_=l("section","pd-card");_.setAttribute("aria-label","AStack PR dossier");let O=l("div","pd-row pd-header");O.appendChild(xe(r,{working:e.working,animateDraw:!e.animatedHero})),e.animatedHero=!0;let D=l("div","pd-title-wrap");D.appendChild(l("h1","pd-title",r.headline));let H=l("div","pd-subtitle");if(H.appendChild(l("span","",r.subtitle.prefix)),r.subtitle.detail&&H.appendChild(l("span",r.subtitle.mono?"pd-sub-mono":"pd-sub-text",r.subtitle.detail)),r.subtitle.snapshotBadge?.label){let d=fe(r.subtitle.snapshotBadge.tone);H.appendChild(l("span",`pd-snapshot-pill ${d}`.trim(),r.subtitle.snapshotBadge.label))}D.appendChild(H),O.appendChild(D),_.appendChild(O);let P=l("div","pd-row");P.appendChild(l("h2","pd-label pd-label-why","Why")),P.appendChild(l("p","pd-lead",r.whyText)),_.appendChild(P);let T=l("div","pd-row");T.appendChild(l("h2","pd-label","How we know"));let B=l("div","pd-how-body");B.appendChild(l("p","pd-how-lead",r.howLead));let W=l("div","pd-reviewers");for(let d of r.reviewers){let f=e.panel==="problems"&&e.who===d.key&&!e.working,p=l("span","pd-rev-text");if(p.appendChild(l("span","pd-rev-name",d.label)),p.appendChild(l("span","pd-rev-status",d.statusText)),d.clickable){let h=$(`pd-soft pd-rev-btn${f?" is-active":""}`,null,()=>A(d.key));h.setAttribute("data-pd-reviewer",d.key),h.setAttribute("aria-pressed",String(f)),h.setAttribute("aria-label",`${d.label} ${d.statusText.toLowerCase()}. Show what it found`),h.appendChild(de(d.ringIndex,d.ringState,r.mode)),h.appendChild(p),W.appendChild(h)}else{let h=l("div","pd-rev-cell");h.setAttribute("data-pd-reviewer",d.key),h.appendChild(de(d.ringIndex,d.ringState,r.mode)),h.appendChild(p),W.appendChild(h)}}B.appendChild(W),T.appendChild(B),_.appendChild(T);let V=l("div","pd-row");V.appendChild(l("h2","pd-label pd-label-next","What next"));let g=l("div","pd-next-body");if(e.working){let d=l("div","pd-next-copy");d.setAttribute("role","status"),d.appendChild(l("p","pd-next-lead",r.whatNext.workingLead)),r.whatNext.workingSub&&d.appendChild(l("p","pd-next-sub",r.whatNext.workingSub)),g.appendChild(d);let f=l("div","pd-btn-row"),p=$("pd-soft pd-btn","Stop",()=>{e.working=!1,c()});f.appendChild(p),g.appendChild(f)}else{let d=l("div","pd-next-copy");d.appendChild(l("p","pd-next-lead",r.whatNext.lead)),r.whatNext.sub&&d.appendChild(l("p","pd-next-sub",r.whatNext.sub)),g.appendChild(d);let f=l("div","pd-btn-row"),p=r.whatNext.primary,h=p.id==="fix_all"||p.id==="check_again"||p.id==="open_pr";if(u||!h){let x=p.label;p.id==="fix_all"&&e.copiedKey==="fix"?x="Fix prompt copied":p.id==="check_again"&&e.copiedKey==="check"?x="Check prompt copied":p.id==="open_pr"&&e.copiedKey==="open_pr"&&(x="Prompt copied");let S=$("pd-go pd-btn",x,()=>{if(p.id==="fix_all")R(p.prompt||"/astack-mode Fix the verified blocking findings and re-verify on HEAD.","/astack-mode fix prompt","fix");else if(p.id==="check_again")R("/pre-pr Re-compile PR dossier and verify HEAD.","/pre-pr","check");else if(p.id==="read_files"){let L=r.footer.files.priorityFiles;v&&L.length===1&&pe(L[0].uri)&&typeof t?.openFile=="function"?t.openFile(L[0].uri,L[0].path,L[0].line||1):(e.panel="files",e.who=null,e.pick=-1,w="files",c())}else p.id==="full_report"?k("report"):p.id==="open_pr"&&R("/astack-mode Open the pull request for this verified branch.","open PR prompt","open_pr")});S.setAttribute("data-pd-action",p.id),f.appendChild(S)}let b=r.whatNext.secondary;if(b){if(b.id==="toggle_problems"){let x=e.panel==="problems",S=$("pd-soft pd-btn pd-btn-outline",x?b.labelOpen:b.labelClosed,()=>k("problems"));S.setAttribute("data-pd-panel-trigger","problems"),S.setAttribute("aria-expanded",String(x)),f.appendChild(S)}else if(b.id==="approve"&&u){let x=e.copiedKey==="approve"?"Approval copied":b.label,S=$("pd-soft pd-btn pd-btn-outline",x,()=>{R("Approved after reviewing the PR dossier. Ready to merge or open the pull request.","PR approval","approve")});S.setAttribute("data-pd-action","approve"),f.appendChild(S)}}f.children.length>0&&g.appendChild(f)}V.appendChild(g),_.appendChild(V);let z=null;if(e.panel==="problems"&&!e.working){let d=l("div","pd-problems");d.setAttribute("data-pd-panel","problems"),z=d;let f=r.problems.filter(p=>!e.who||p.reviewerKeys.includes(e.who));if(e.who){let p=r.reviewers.find(x=>x.key===e.who),h=l("div","pd-filter-bar");h.appendChild(l("p","pd-filter-text",`${p?.label||e.who} found ${f.length} of the ${r.problems.length}`));let b=$("pd-quiet pd-inline-btn",`Show all ${r.problems.length}`,()=>{e.who=null,e.pick=-1,c()});b.setAttribute("data-pd-action","clear_filter"),h.appendChild(b),d.appendChild(h)}f.length===0?d.appendChild(l("p","pd-empty","No matching problems in this view.")):r.problems.forEach((p,h)=>{if(e.who&&!p.reviewerKeys.includes(e.who))return;let b=e.pick===h,x=l("div","pd-prob-item"),S=$("pd-soft pd-prob-btn",null,()=>{e.pick=e.pick===h?-1:h,e.copiedKey=null,c()});S.setAttribute("data-pd-prob-idx",String(h)),S.setAttribute("aria-expanded",String(b));let L=l("span","pd-prob-head");if(L.appendChild(l("span","pd-prob-title",p.title)),L.appendChild(l("span","pd-prob-by",p.by)),S.appendChild(L),S.appendChild(Se(b)),x.appendChild(S),b){let Y=l("div","pd-prob-detail");Y.appendChild(l("span","pd-detail-key","The fix")),Y.appendChild(l("span","pd-detail-val",p.fix)),Y.appendChild(l("span","pd-detail-key","In the code"));let oe=l("span","pd-detail-code-col");if(oe.appendChild(l("span","pd-detail-tech",p.tech)),p.where){let ue=`p:${p.id}`,Ee=e.copiedKey===ue?"Path copied":p.where,he=$("pd-quiet pd-where-btn",Ee,()=>{I(p.uri,p.file,p.line,ue)});p.file&&(he.title=p.fullWhere||p.where),oe.appendChild(he)}Y.appendChild(oe),x.appendChild(Y)}d.appendChild(x)}),_.appendChild(d)}let N=l("footer","pd-footer"),j=l("nav","pd-nav");j.setAttribute("aria-label","More about this change");let Q=$(`pd-quiet pd-nav-btn${e.panel==="files"?" is-active":""}`,r.footer.files.label,()=>k("files"));Q.setAttribute("data-pd-panel-trigger","files"),Q.setAttribute("aria-expanded",String(e.panel==="files"));let ne=$(`pd-quiet pd-nav-btn${e.panel==="checks"?" is-active":""}`,"Checks",()=>k("checks"));ne.setAttribute("data-pd-panel-trigger","checks"),ne.setAttribute("aria-expanded",String(e.panel==="checks"));let ie=$(`pd-quiet pd-nav-btn${e.panel==="undo"?" is-active":""}`,"Undo",()=>k("undo"));ie.setAttribute("data-pd-panel-trigger","undo"),ie.setAttribute("aria-expanded",String(e.panel==="undo"));let re=$(`pd-quiet pd-nav-btn pd-nav-right${e.panel==="report"?" is-active":""}`,"Full report",()=>k("report"));re.setAttribute("data-pd-panel-trigger","report"),re.setAttribute("aria-expanded",String(e.panel==="report")),j.append(Q,ne,ie,re),N.appendChild(j);let U=null;if(e.panel==="files"){let d=l("div","pd-drawer");d.setAttribute("data-pd-panel","files"),U=d,d.appendChild(l("p","pd-drawer-lead",r.footer.files.summary));let{priorityFiles:f,otherFiles:p}=r.footer.files;if(f.length>0){let h=l("div","pd-file-list");for(let b of f){let x=l("div","pd-file-row"),S=$("pd-quiet pd-file-btn",b.name,()=>{I(b.uri,b.path,b.line,`f:${b.path}`)});S.title=b.path,x.appendChild(S),x.appendChild(l("span","pd-file-note",b.note)),h.appendChild(x)}d.appendChild(h)}if(p.length>0){if(f.length===0||e.showAllFiles){let h=l("div","pd-file-list");for(let b of p){let x=l("div","pd-file-row"),S=$("pd-quiet pd-file-btn",b.name,()=>{I(b.uri,b.path,b.line,`f:${b.path}`)});S.title=b.path,x.appendChild(S),x.appendChild(l("span","pd-file-note",`+${b.additions}/-${b.deletions}`)),h.appendChild(x)}d.appendChild(h)}if(f.length>0){let h=$("pd-quiet pd-inline-btn",e.showAllFiles?`Hide other ${p.length} clean files`:`Show other ${p.length} clean files`,()=>{e.showAllFiles=!e.showAllFiles,c()});d.appendChild(h)}}N.appendChild(d)}else if(e.panel==="checks"){let d=l("div","pd-drawer");if(d.setAttribute("data-pd-panel","checks"),U=d,d.appendChild(l("p","pd-drawer-lead",r.footer.checks.lead)),r.footer.checks.sub&&d.appendChild(l("p","pd-drawer-sub",r.footer.checks.sub)),r.footer.checks.trustLine&&d.appendChild(l("p","pd-drawer-sub",r.footer.checks.trustLine)),r.footer.checks.dropped.length>0){let f=$("pd-quiet pd-inline-btn",e.showDropped?`Hide ruled-out claims (${r.footer.checks.dropped.length})`:`Checked and ruled out (${r.footer.checks.dropped.length})`,()=>{e.showDropped=!e.showDropped,c()});if(f.setAttribute("aria-expanded",String(e.showDropped)),d.appendChild(f),e.showDropped){let p=l("ul","pd-dropped-list");for(let h of r.footer.checks.dropped){let b=l("li");b.append(l("strong","",h.claim),document.createTextNode(`: ${h.reason}`)),p.appendChild(b)}d.appendChild(p)}}N.appendChild(d)}else if(e.panel==="undo"){let d=l("div","pd-drawer");d.setAttribute("data-pd-panel","undo"),U=d,d.appendChild(l("p","pd-drawer-lead","Run this to take the change back out."));let f=l("div","pd-undo-box");f.appendChild(l("code","pd-undo-code",r.footer.undo));let p=$("pd-quiet pd-undo-copy",e.copiedKey==="undo"?"Copied":"Copy",()=>{G(r.footer.undo,"undo command",m),e.copiedKey="undo",c()});f.appendChild(p),d.appendChild(f),N.appendChild(d)}else if(e.panel==="report"){let d=l("div","pd-drawer");d.setAttribute("data-pd-panel","report"),U=d;let f=l("div","pd-report-grid");for(let h of r.footer.fullReport.metrics)f.appendChild(l("span","pd-detail-key",h.label)),f.appendChild(l("span","pd-report-val",h.value));d.appendChild(f);let p=l("div","pd-btn-row");if(v&&r.footer.fullReport.canOpenFile&&pe(r.footer.fullReport.prReviewUri)&&typeof t?.openFile=="function"){let h=$("pd-soft pd-btn pd-btn-outline pd-btn-sm","Open pr-review.md",()=>t.openFile(r.footer.fullReport.prReviewUri,"pr-review.md"));h.setAttribute("data-pd-action","open_pr_review"),p.appendChild(h)}if(u&&y?.updateModelContext&&typeof t?.updateModelContext=="function"){let h=$("pd-soft pd-btn pd-btn-outline pd-btn-sm",e.copiedKey==="ctx"?"Summary attached":"Attach summary to chat",async()=>{try{await t.updateModelContext(r.footer.fullReport.attachSummaryText),e.copiedKey="ctx",m("Attached dossier summary to your next message."),c()}catch(b){m(`Could not attach context: ${b.message}`)}});h.setAttribute("data-pd-action","attach_summary"),p.appendChild(h)}p.children.length>0&&d.appendChild(p),N.appendChild(d)}if(_.appendChild(N),!t?.nested){let d=l("div","pd-status");d.id="status-line",d.setAttribute("role","status"),d.setAttribute("aria-live","polite"),_.appendChild(d)}if(typeof a.addEventListener=="function"&&typeof a.removeEventListener=="function"){let d=f=>{if(f.key==="Escape"){if(e.panel==="problems"&&e.pick>=0){f.preventDefault(),f.stopPropagation();let p=e.pick;e.pick=-1,c(),Ae(a,"data-pd-prob-idx",String(p))}else if(e.panel){f.preventDefault(),f.stopPropagation();let p=e.panel;e.panel=null,e.who=null,e.pick=-1,c(),Ae(a,"data-pd-panel-trigger",p)}}};a.addEventListener("keydown",d),e.keyCleanup=()=>a.removeEventListener("keydown",d)}a.replaceChildren(_),w==="problems"&&z?Re(z):w&&U&&Re(U)}var te=document.getElementById("app"),Ge=document.getElementById("astack-data");if(te)try{let n=JSON.parse(Ge?.textContent||"null");ce(te,n,{mode:"static",hostCaps:{},setStatus:i=>q(i,te)})}catch(n){J("AStack PR Dossier","Could not parse static report payload: "+n.message,te)}})();
 </script></body></html>

@@ -814,6 +814,8 @@ export function compilePrDossier({
   const workspaceDir = path.resolve(cwd);
   const resolvedBase = resolveBaseRef(workspaceDir, baseRef);
   const headSha = tryGitText(workspaceDir, ["rev-parse", headRef]).trim() || readHeadShaFast(workspaceDir);
+  const rawBranch = tryGitText(workspaceDir, ["rev-parse", "--abbrev-ref", headRef]).trim();
+  const branchName = rawBranch && rawBranch !== "HEAD" ? rawBranch : null;
   const baseSha = resolvedBase ? tryGitText(workspaceDir, ["rev-parse", resolvedBase]).trim() || null : null;
 
   const comparingHead = headRef === "HEAD";
@@ -1338,6 +1340,7 @@ export function compilePrDossier({
     baseRef: resolvedBase,
     baseSha,
     headSha,
+    branchName,
     patchId,
     freshness,
     riskTier: risk.tier,
@@ -1717,7 +1720,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       suggestedFix: criticObj.simplerAlternative || "",
       ruleRef: null,
       file: sm.file || null,
-      line: sm.line || 1,
+      line: sm.line ?? null,
       uri: sm.uri || null,
     });
   }
@@ -2262,6 +2265,7 @@ export function buildDossierViewModel({
       freshness,
       freshnessTone: freshnessToneFor(freshness),
       shortHead,
+      branchName: evidence.branchName ?? null,
       reviewRound: Number(evidence.reviewRound ?? 0),
       maxReviewRounds: Number(evidence.maxReviewRounds ?? 3),
       roundState: evidence.roundState ?? "pending",
@@ -2408,6 +2412,16 @@ function toDossierFileUrl(absPath, line = 1) {
   return `${pathToFileURL(path.resolve(absPath)).href}#L${safeLine}`;
 }
 
+function toContainedFileUrl(rootDir, relPath, line = 1) {
+  if (!relPath || typeof relPath !== "string") return null;
+  const resolved = path.resolve(rootDir, relPath);
+  const rel = path.relative(rootDir, resolved);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return null;
+  const numericLine = Number(line);
+  const safeLine = Number.isInteger(numericLine) && numericLine >= 1 ? numericLine : 1;
+  return `${pathToFileURL(resolved).href}#L${safeLine}`;
+}
+
 /**
  * Enriches cluster, finding, and critique smell file links with clickable `file://` URIs and builds the dossier view model.
  */
@@ -2431,7 +2445,7 @@ export function buildEnrichedDossierViewModel({
         line,
         additions: Number(stat.additions ?? 0),
         deletions: Number(stat.deletions ?? 0),
-        uri: toDossierFileUrl(path.resolve(rootDir, rel), line),
+        uri: toContainedFileUrl(rootDir, rel, line),
       };
     }),
   }));
@@ -2442,7 +2456,7 @@ export function buildEnrichedDossierViewModel({
           findings: Array.isArray(doc.findings)
             ? doc.findings.slice(0, 100).map((f) => ({
                 ...f,
-                uri: f.file ? toDossierFileUrl(path.resolve(rootDir, f.file), f.line || 1) : null,
+                uri: f.file ? toContainedFileUrl(rootDir, f.file, f.line || 1) : null,
               }))
             : [],
         }
@@ -2456,7 +2470,7 @@ export function buildEnrichedDossierViewModel({
         smells: Array.isArray(critiqueDoc.smells)
           ? critiqueDoc.smells.slice(0, 100).map((sm) => ({
               ...sm,
-              uri: sm.file ? toDossierFileUrl(path.resolve(rootDir, sm.file), sm.line || 1) : null,
+              uri: sm.file ? toContainedFileUrl(rootDir, sm.file, sm.line || 1) : null,
             }))
           : [],
       }

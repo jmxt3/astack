@@ -1,34 +1,59 @@
-import { copyText, domEl, renderErrorCard, renderStatus, tierClass, toneClass } from "../dom.js";
+import { copyText, domEl, renderErrorCard, renderStatus, toneClass } from "../dom.js";
 import { dispatchSlashPrompt } from "./commands.js";
-
-function pluralFiles(count) {
-  return `${count} ${count === 1 ? "file" : "files"}`;
-}
-
-function makeFileLink(actions, pathText, line, uri, suffix = "") {
-  const btn = domEl("button", "link-btn", `${pathText}:${line || 1}${suffix}`);
-  btn.type = "button";
-  btn.addEventListener("click", () => {
-    if (uri && typeof actions?.openFile === "function") {
-      actions.openFile(uri, pathText, line || 1);
-    } else {
-      copyText(`${pathText}:${line || 1}`, "file path", (m) => actions?.setStatus?.(m) ?? renderStatus(m));
-    }
-  });
-  return btn;
-}
+import {
+  buildChevronSvg,
+  buildDossierPresentation,
+  buildHeroRingsSvg,
+  buildMiniRingSvg,
+} from "./pr-dossier-model.js";
 
 const dossierRootState = new WeakMap();
 
+const VALID_AXES = new Set(["verifier", "critic", "security"]);
+
+function isSafeLocalFileUri(uri) {
+  if (typeof uri !== "string" || !uri.trim()) return false;
+  try {
+    const parsed = new URL(uri);
+    return parsed.protocol === "file:" && (parsed.hostname === "" || parsed.hostname === "localhost");
+  } catch {
+    return false;
+  }
+}
+
+function makeBtn(cls, text, onClick) {
+  const btn = domEl("button", cls, text);
+  btn.type = "button";
+  if (typeof onClick === "function") {
+    btn.addEventListener("click", onClick);
+  }
+  return btn;
+}
+
+function safeScrollIntoView(el) {
+  if (typeof el?.scrollIntoView === "function") {
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+
+function safeFocusByAttr(root, attr, val) {
+  const btns = typeof root?.querySelectorAll === "function" ? root.querySelectorAll("button") : [];
+  for (const btn of btns) {
+    if (btn?.getAttribute?.(attr) === val && typeof btn.focus === "function") {
+      btn.focus();
+      return;
+    }
+  }
+}
+
 export function render(root, data, actions = {}, { snapshotBadge = null } = {}) {
-  const targetRoot = root || document.getElementById("app");
+  const targetRoot = root || (typeof document !== "undefined" ? document.getElementById("app") : null);
   if (!targetRoot) return;
   if (!data?.evidence) {
     renderErrorCard("AStack PR Dossier", "Could not compile PR dossier.", targetRoot);
     return;
   }
-  const vm = data.viewModel;
-  if (!vm) {
+  if (!data?.viewModel) {
     renderErrorCard("AStack PR Dossier", "Dossier view model unavailable. Re-run /pre-pr.", targetRoot);
     return;
   }
@@ -37,458 +62,599 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   let uiState = dossierRootState.get(stateKey);
   if (!uiState) {
     uiState = {
-      activeAxis: "all",
-      blockingOnly: false,
+      panel: null,
+      pick: -1,
+      who: null,
+      working: false,
+      copiedKey: null,
+      showAllFiles: false,
+      showDropped: false,
+      appliedInitialAxis: null,
+      animatedHero: false,
+      lastDataStamp: null,
+      keyCleanup: null,
     };
     dossierRootState.set(stateKey, uiState);
   }
 
-  const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
+  const pres = buildDossierPresentation(data, { snapshotBadge });
+  const dataStamp = `${data?.viewModel?.header?.shortHead || ""}:${pres.mode}:${pres.problems.length}:${actions?.mode || ""}:${snapshotBadge?.label || ""}`;
+  if (uiState.lastDataStamp !== null && uiState.lastDataStamp !== dataStamp) {
+    uiState.working = false;
+    uiState.pick = -1;
+    uiState.panel = null;
+    uiState.who = null;
+  }
+  uiState.lastDataStamp = dataStamp;
+
+  const canDispatchChat = !actions?.readOnly && !snapshotBadge && actions?.mode !== "static";
+  const canOpenLocalFile = !snapshotBadge && actions?.mode !== "static";
+
+  if (actions?.initialAxis && actions.initialAxis !== uiState.appliedInitialAxis) {
+    uiState.appliedInitialAxis = actions.initialAxis;
+    if (VALID_AXES.has(actions.initialAxis)) {
+      uiState.panel = "problems";
+      uiState.who = actions.initialAxis;
+      uiState.pick = -1;
+    }
+  }
+
+  if (typeof uiState.keyCleanup === "function") {
+    uiState.keyCleanup();
+    uiState.keyCleanup = null;
+  }
+
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
+  const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
   const hostCaps = actions?.hostCaps || {};
 
-  const hdrInfo = vm.header;
-  const dec = vm.decision;
+  let scrollTargetPanel = null;
 
-  const shell = domEl("div", "shell");
-  const hdr = domEl("div", "hdr");
-  hdr.appendChild(domEl("h2", "title", "AStack PR Dossier"));
-  const badges = domEl("div", "badges");
-  if (snapshotBadge) {
-    badges.appendChild(domEl("span", `pill ${toneClass(snapshotBadge.tone)}`.trim(), snapshotBadge.label));
-  }
-  badges.appendChild(domEl("span", `pill ${tierClass(hdrInfo.riskTier)}`, `Tier ${hdrInfo.riskTier} (${hdrInfo.riskLabel})`));
-  badges.appendChild(domEl("span", `pill ${toneClass(hdrInfo.freshnessTone)}`, `${hdrInfo.freshness} · ${hdrInfo.shortHead}`));
-  badges.appendChild(domEl("span", "pill", `Round ${hdrInfo.reviewRound}/${hdrInfo.maxReviewRounds} (${hdrInfo.roundState})`));
-  hdr.appendChild(badges);
-  shell.appendChild(hdr);
-
-  const banner = domEl("section", `banner ${toneClass(dec.tone)}`);
-  const bannerHead = domEl("div", "banner-head");
-  const bannerLeft = domEl("div", "banner-left");
-  bannerLeft.appendChild(domEl("span", "banner-tag", dec.badge));
-  bannerLeft.appendChild(domEl("h3", "banner-title", dec.headline));
-  bannerHead.appendChild(bannerLeft);
-  bannerHead.appendChild(
-    domEl(
-      "span",
-      `pill ${toneClass(dec.tone)}`,
-      `Inherent ${dec.inherentScore.toFixed(2)} -> Residual ${dec.residualScore.toFixed(2)} (${dec.residual})`,
-    ),
-  );
-  banner.appendChild(bannerHead);
-
-  const whyP = domEl("p", "banner-line");
-  whyP.append(domEl("strong", "", "Why: "), document.createTextNode(dec.why));
-  const nextP = domEl("p", "banner-line");
-  nextP.append(domEl("strong", "", "Next: "), document.createTextNode(dec.next));
-  banner.append(whyP, nextP);
-  shell.appendChild(banner);
-
-  const intentStrip = domEl("div", "intent-strip");
-  const intentLeft = domEl("div", "intent-left");
-  const intentBadgeText = !vm.intentStrip.declared
-    ? "No Intent Card"
-    : vm.intentStrip.inScope
-      ? "In Scope"
-      : `Scope Drift (${vm.intentStrip.driftedCount})`;
-  const intentBadgeTone = !vm.intentStrip.declared ? "" : vm.intentStrip.inScope ? "ok" : "err";
-  intentLeft.appendChild(domEl("span", `pill ${intentBadgeTone}`, intentBadgeText));
-  if (vm.intentStrip.goal) {
-    intentLeft.appendChild(domEl("span", "intent-goal", vm.intentStrip.goal));
-  }
-  const rbWrap = domEl("div", "rollback-wrap");
-  rbWrap.appendChild(domEl("code", "rollback-code", vm.intentStrip.rollbackPlan));
-  const copyRb = domEl("button", "btn btn-sm", "Copy");
-  copyRb.type = "button";
-  copyRb.addEventListener("click", () => copyText(vm.intentStrip.rollbackPlan, "rollback command", setStatus));
-  rbWrap.appendChild(copyRb);
-  intentStrip.append(intentLeft, rbWrap);
-  shell.appendChild(intentStrip);
-
-  const ver = vm.verifier || {};
-  const crit = vm.critic || {};
-  const secAx = vm.security || {};
-  const proveAx = vm.proveTest || {};
-  const rSum = vm.reviewSummary || { blockingCount: 0, totalCount: 0, axes: {}, items: [] };
-
-  const wbCard = domEl("div", "card");
-  const wbHead = domEl("div", "card-head");
-  wbHead.appendChild(domEl("h3", "card-title", "Review Findings"));
-  const totalLabel = rSum.blockingCount > 0
-    ? `${rSum.blockingCount} blocking · ${rSum.totalCount} total`
-    : `${rSum.totalCount} item${rSum.totalCount === 1 ? "" : "s"} · 0 blocking`;
-  wbHead.appendChild(domEl("span", `pill ${rSum.blockingCount > 0 ? "err" : "ok"}`, totalLabel));
-  wbCard.appendChild(wbHead);
-
-  const axisGrid = domEl("div", "axis-grid");
-  for (const axisKey of ["verifier", "critic", "security"]) {
-    const ax = rSum.axes?.[axisKey] || {};
-    const tCls = ax.attached ? toneClass(ax.tone) : "";
-    const axBtn = domEl("button", `axis-card ${tCls}${uiState.activeAxis === axisKey ? " active" : ""}`.trim());
-    axBtn.type = "button";
-    axBtn.setAttribute("aria-pressed", String(uiState.activeAxis === axisKey));
-    const axHead = domEl("div", "axis-head");
-    axHead.appendChild(domEl("span", "axis-label", ax.label || axisKey));
-    axHead.appendChild(domEl("span", `pill ${tCls}`.trim(), ax.status || "NOT RUN"));
-    axBtn.appendChild(axHead);
-    const subText = ax.attached
-      ? `${ax.blockingCount ?? 0} blocking · ${ax.totalCount ?? 0} total${ax.stale ? " (stale)" : ""}`
-      : ax.summary || "Not run yet";
-    axBtn.appendChild(domEl("div", "axis-sub", subText));
-    axBtn.addEventListener("click", () => {
-      uiState.activeAxis = uiState.activeAxis === axisKey ? "all" : axisKey;
-      rerender();
-    });
-    axisGrid.appendChild(axBtn);
-  }
-  wbCard.appendChild(axisGrid);
-
-  for (const [label, isStale, commitSha, cmd] of [
-    ["findings.json", ver.stale, ver.verifiedHead, "/pre-pr"],
-    ["critique.json", crit.stale, crit.headSha, "design-critic"],
-    ["security-findings.json", secAx.stale, secAx.headSha, "security-auditor"],
-  ]) {
-    if (isStale) {
-      wbCard.appendChild(
-        domEl(
-          "div",
-          "stale-alert",
-          `Stale ${label}: audited ${commitSha || "an older commit"}, current HEAD is ${hdrInfo.shortHead}. Re-run ${cmd}.`,
-        ),
-      );
-    }
-  }
-
-  const itemsList = Array.isArray(rSum.items) ? rSum.items : [];
-  const wbBar = domEl("div", "workbench-bar");
-  const tabs = domEl("div", "tabs");
-  const axisCounts = {
-    all: itemsList.length,
-    verifier: itemsList.filter((i) => i.axis === "verifier").length,
-    critic: itemsList.filter((i) => i.axis === "critic").length,
-    security: itemsList.filter((i) => i.axis === "security").length,
-  };
-  for (const [tabKey, tabLabel] of [
-    ["all", "All"],
-    ["verifier", "Verifier"],
-    ["critic", "Critique"],
-    ["security", "Security"],
-  ]) {
-    const tab = domEl("button", `tab ${uiState.activeAxis === tabKey ? "active" : ""}`, `${tabLabel} (${axisCounts[tabKey]})`);
-    tab.type = "button";
-    tab.addEventListener("click", () => {
-      uiState.activeAxis = tabKey;
-      rerender();
-    });
-    tabs.appendChild(tab);
-  }
-  const blkTab = domEl("button", `tab ${uiState.blockingOnly ? "active" : ""}`, `Blocking only (${rSum.blockingCount})`);
-  blkTab.type = "button";
-  blkTab.addEventListener("click", () => {
-    uiState.blockingOnly = !uiState.blockingOnly;
+  const togglePanel = (panelName) => {
+    const next = uiState.panel === panelName ? null : panelName;
+    uiState.panel = next;
+    uiState.who = null;
+    uiState.pick = -1;
+    uiState.copiedKey = null;
+    scrollTargetPanel = next;
     rerender();
-  });
-  wbBar.append(tabs, blkTab);
-  wbCard.appendChild(wbBar);
+  };
 
-  if (crit.attached && (uiState.activeAxis === "all" || uiState.activeAxis === "critic")) {
-    const critBox = domEl("div", "critic-summary");
-    const critMeta = domEl("div", "pill-strip");
-    critMeta.appendChild(domEl("span", `pill ${toneClass(crit.tone)}`.trim(), `Position: ${crit.position || "concerns"}`));
-    if (crit.maintainabilityCost) {
-      critMeta.appendChild(domEl("span", "pill", `Maintainability: ${crit.maintainabilityCost}`));
+  const openReviewerProblems = (axisKey) => {
+    if (uiState.panel === "problems" && uiState.who === axisKey && !uiState.working) {
+      uiState.who = null;
+    } else {
+      uiState.panel = "problems";
+      uiState.who = axisKey;
+      uiState.working = false;
+      scrollTargetPanel = "problems";
     }
-    if (typeof crit.wouldStrangerUnderstand === "boolean") {
-      critMeta.appendChild(domEl("span", `pill ${crit.wouldStrangerUnderstand ? "ok" : "warn"}`, `Stranger clarity: ${crit.wouldStrangerUnderstand ? "yes" : "no"}`));
-    }
-    critBox.appendChild(critMeta);
-    if (crit.strongestObjection) {
-      const p = domEl("p", "banner-line");
-      p.append(domEl("strong", "", "Strongest objection: "), document.createTextNode(crit.strongestObjection));
-      critBox.appendChild(p);
-    }
-    if (crit.simplerAlternative) {
-      const p = domEl("p", "banner-line");
-      p.append(domEl("strong", "", "Simpler alternative: "), document.createTextNode(crit.simplerAlternative));
-      critBox.appendChild(p);
-    }
-    if (Array.isArray(crit.assumptionsIntroduced) && crit.assumptionsIntroduced.length > 0) {
-      const det = domEl("details", "item-details");
-      det.appendChild(domEl("summary", "", `Assumptions introduced (${crit.assumptionsIntroduced.length})`));
-      const ul = domEl("ul", "dropped-list");
-      for (const a of crit.assumptionsIntroduced) ul.appendChild(domEl("li", "", a));
-      det.appendChild(ul);
-      critBox.appendChild(det);
-    }
-    wbCard.appendChild(critBox);
-  }
+    uiState.pick = -1;
+    uiState.copiedKey = null;
+    rerender();
+  };
 
-  const visibleItems = itemsList.filter((item) => {
-    if (uiState.activeAxis !== "all" && item.axis !== uiState.activeAxis) return false;
-    if (uiState.blockingOnly && !item.blocking) return false;
-    return true;
-  });
-  if (rSum.attachedAxesCount === 0) {
-    wbCard.appendChild(domEl("p", "empty", "No review reports attached yet. Run /pre-pr to audit HEAD."));
-  } else if (visibleItems.length === 0) {
-    wbCard.appendChild(domEl("p", "empty", "No matching items in this view."));
-  } else {
-    for (const item of visibleItems) {
-      const card = domEl("div", "finding-card");
-      const fHead = domEl("div", "finding-head");
-      const meta = domEl("div", "finding-meta");
-      meta.appendChild(domEl("span", "pill", item.axisLabel || item.axis));
-      meta.appendChild(domEl("span", `pill ${item.blocking ? "err" : "warn"}`, item.severity));
-      meta.appendChild(domEl("span", "", `${item.id} · ${item.category}`));
-      fHead.appendChild(meta);
-      if (item.ruleRef) fHead.appendChild(domEl("span", "muted mono", item.ruleRef));
-      card.appendChild(fHead);
-      card.appendChild(domEl("div", "item-title", item.title));
-      if (item.detail) card.appendChild(domEl("div", "muted", item.detail));
-      if (item.uri || item.file) card.appendChild(makeFileLink(actions, item.file, item.line || 1, item.uri));
-      if (item.evidence || item.suggestedFix) {
-        const det = domEl("details", "item-details");
-        det.appendChild(domEl("summary", "", "Evidence & fix"));
-        if (item.evidence) det.appendChild(domEl("div", "muted", `Evidence: ${item.evidence}`));
-        if (item.suggestedFix) det.appendChild(domEl("div", "", `Suggested fix: ${item.suggestedFix}`));
-        card.appendChild(det);
-      }
-      wbCard.appendChild(card);
-    }
-  }
-
-  if (ver.attached) {
-    const compStrip = domEl("div", "pill-strip");
-    const vCount = (ver.reviewMdViolations || []).length;
-    compStrip.appendChild(
-      domEl(
-        "span",
-        `pill ${vCount > 0 ? "err" : "ok"}`,
-        vCount > 0 ? `Base REVIEW.md: ${vCount} violation(s)` : "Base REVIEW.md: checked, 0 violations",
-      ),
-    );
-    wbCard.appendChild(compStrip);
-  }
-
-  if (Array.isArray(ver.dropped) && ver.dropped.length > 0 && (uiState.activeAxis === "all" || uiState.activeAxis === "verifier")) {
-    const det = domEl("details", "dropped-details");
-    const sum = domEl("summary");
-    sum.appendChild(
-      domEl("span", "", `Checked & ruled out (${ver.dropped.length} dropped ${ver.dropped.length === 1 ? "claim" : "claims"})`),
-    );
-    sum.appendChild(domEl("span", "muted", "Expand"));
-    det.appendChild(sum);
-    const list = domEl("ul", "dropped-list");
-    for (const d of ver.dropped) {
-      const li = domEl("li");
-      li.append(domEl("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
-      list.appendChild(li);
-    }
-    det.appendChild(list);
-    wbCard.appendChild(det);
-  }
-  if (proveAx.attached || vm.backPressure?.queueFull) {
-    const metaStrip = domEl("div", "pill-strip");
-    if (proveAx.attached) {
-      metaStrip.appendChild(
-        domEl(
-          "span",
-          `pill ${toneClass(proveAx.tone)}`.trim(),
-          `Prove-Test: ${proveAx.status || "PENDING"}${proveAx.stale ? " (stale)" : ""}`,
-        ),
-      );
-    }
-    if (vm.backPressure?.queueFull) {
-      metaStrip.appendChild(
-        domEl(
-          "span",
-          "pill err",
-          `Review queue full (${vm.backPressure.pendingHumanReviews}/${vm.backPressure.maxPendingHumanReviews})`,
-        ),
-      );
-    }
-    wbCard.appendChild(metaStrip);
-  }
-  if (proveAx.stale) {
-    wbCard.appendChild(
-      domEl(
-        "div",
-        "stale-alert",
-        `Stale prove-test: audited ${proveAx.headSha || "an older commit"}, current HEAD is ${hdrInfo.shortHead}.`,
-      ),
-    );
-  }
-  shell.appendChild(wbCard);
-
-  const sigCard = domEl("div", "card");
-  const sigHead = domEl("div", "card-head");
-  sigHead.appendChild(domEl("h3", "card-title", "Signals & Guardrails"));
-  const delta = vm.assertionSummary;
-  const netSign = delta.net >= 0 ? "+" : "";
-  const netText = `Assertions +${delta.added} / -${delta.removed} (net ${netSign}${delta.net}) · ${delta.flagged ? "FLAGGED" : "Safe"}`;
-  sigHead.appendChild(domEl("span", `pill ${delta.flagged ? "err" : "ok"}`, netText));
-  sigCard.appendChild(sigHead);
-
-  if (delta.flagged && delta.flaggedFiles.length > 0) {
-    const ratioPct = Math.round((delta.weakeningRatio || 0) * 100);
-    const capPct = Math.round((delta.maxAllowedRatio || 0.25) * 100);
-    const flagBox = domEl("div", "stale-alert");
-    flagBox.appendChild(document.createTextNode(`Weakening ratio ${ratioPct}% exceeds ${capPct}% cap in `));
-    delta.flaggedFiles.forEach((f, idx) => {
-      if (idx > 0) flagBox.appendChild(document.createTextNode(", "));
-      flagBox.appendChild(makeFileLink(actions, f.path, f.line, f.uri));
+  const handleDispatchAction = async (prompt, label, copyKey) => {
+    const res = await dispatchSlashPrompt(prompt, {
+      actions,
+      setStatus,
+      label,
+      manualOnly: true,
     });
-    sigCard.appendChild(flagBox);
-  }
-
-  for (const sig of vm.signals) {
-    const row = domEl("div", "signal-row");
-    const info = domEl("div", "signal-info");
-    const head = domEl("div", "signal-head");
-    head.appendChild(domEl("span", `pill ${toneClass(sig.tone)}`, sig.badge));
-    head.appendChild(domEl("span", "mono", sig.id));
-    info.appendChild(head);
-    if (sig.evidence) info.appendChild(domEl("div", "muted", sig.evidence));
-    row.appendChild(info);
-    if (sig.file) {
-      row.appendChild(makeFileLink(actions, sig.file, sig.line || 1, sig.uri));
+    if (res?.mode === "sent" && res?.ok) {
+      uiState.working = true;
+      uiState.panel = null;
+      uiState.who = null;
+      uiState.pick = -1;
+      uiState.copiedKey = null;
+      rerender();
+      return;
     }
-    sigCard.appendChild(row);
-  }
+    uiState.copiedKey = copyKey;
+    rerender();
+  };
 
-  if (vm.guardrails.length > 0) {
-    const strip = domEl("div", "pill-strip");
-    for (const g of vm.guardrails) {
-      const pillTone = toneClass(g.tone);
-      const pill = domEl("span", `pill ${pillTone}`, `${g.label}: ${g.status}`);
-      pill.title = g.detail || "";
-      strip.appendChild(pill);
+  const openFileOrCopy = (uri, filePath, line, copyKey) => {
+    if (canOpenLocalFile && isSafeLocalFileUri(uri) && typeof actions?.openFile === "function") {
+      actions.openFile(uri, filePath, line || 1);
+      return;
     }
-    sigCard.appendChild(strip);
-  }
-  if (vm.trustSummary?.line) {
-    const trustRow = domEl("div", "row");
-    trustRow.appendChild(domEl("span", "muted", vm.trustSummary.line));
-    sigCard.appendChild(trustRow);
-    if (vm.trustSummary.autoMergeReason) {
-      sigCard.appendChild(domEl("p", "empty", vm.trustSummary.autoMergeReason));
+    copyText(`${filePath}:${line || 1}`, "file path", setStatus);
+    if (copyKey) {
+      uiState.copiedKey = copyKey;
+      rerender();
     }
+  };
+
+  const card = domEl("section", "pd-card");
+  card.setAttribute("aria-label", "AStack PR dossier");
+
+  // 1. Header: Concentric 3-ring emblem + plain verdict + subtle context line
+  const header = domEl("div", "pd-row pd-header");
+  header.appendChild(buildHeroRingsSvg(pres, { working: uiState.working, animateDraw: !uiState.animatedHero }));
+  uiState.animatedHero = true;
+  const titleWrap = domEl("div", "pd-title-wrap");
+  titleWrap.appendChild(domEl("h1", "pd-title", pres.headline));
+  const subRow = domEl("div", "pd-subtitle");
+  subRow.appendChild(domEl("span", "", pres.subtitle.prefix));
+  if (pres.subtitle.detail) {
+    subRow.appendChild(
+      domEl("span", pres.subtitle.mono ? "pd-sub-mono" : "pd-sub-text", pres.subtitle.detail),
+    );
   }
-  shell.appendChild(sigCard);
+  if (pres.subtitle.snapshotBadge?.label) {
+    const badgeTone = toneClass(pres.subtitle.snapshotBadge.tone);
+    subRow.appendChild(
+      domEl("span", `pd-snapshot-pill ${badgeTone}`.trim(), pres.subtitle.snapshotBadge.label),
+    );
+  }
+  titleWrap.appendChild(subRow);
+  header.appendChild(titleWrap);
+  card.appendChild(header);
 
-  const read = vm.reading;
-  const readCard = domEl("div", "card");
-  const readHead = domEl("div", "card-head");
-  readHead.appendChild(
-    domEl("h3", "card-title", `Guided Reading (${pluralFiles(read.totalFiles)} · +${read.totalAdditions}/-${read.totalDeletions})`),
-  );
-  readHead.appendChild(
-    domEl("span", "muted", read.reviewFirst.length > 0 ? "Review First pinned" : "All low-risk"),
-  );
-  readCard.appendChild(readHead);
+  // 2. Why (Golden Circle center)
+  const whyRow = domEl("div", "pd-row");
+  whyRow.appendChild(domEl("h2", "pd-label pd-label-why", "Why"));
+  whyRow.appendChild(domEl("p", "pd-lead", pres.whyText));
+  card.appendChild(whyRow);
 
-  if (read.totalFiles === 0) {
-    readCard.appendChild(domEl("p", "empty", "No changed files against base ref."));
-  } else {
-    if (read.reviewFirst.length > 0) {
-      const pinBox = domEl("div", "pin-box");
-      pinBox.appendChild(domEl("div", "pin-title", `Review First (${pluralFiles(read.reviewFirst.length)} flagged Tier 2/3)`));
-      for (const f of read.reviewFirst) {
-        const row = domEl("div", "file-row");
-        const left = domEl("div", "file-left");
-        left.appendChild(domEl("span", `pill ${tierClass(f.tier)}`, `Tier ${f.tier}`));
-        for (const s of f.signals || []) {
-          left.appendChild(domEl("span", `pill ${toneClass(dec.tone === "err" ? "err" : "warn")}`, s));
-        }
-        left.appendChild(makeFileLink(actions, f.path, f.line, f.uri));
-        row.appendChild(left);
-        row.appendChild(domEl("span", "muted mono", `+${f.additions}/-${f.deletions}`));
-        pinBox.appendChild(row);
-      }
-      readCard.appendChild(pinBox);
-    }
+  // 3. How we know (Golden Circle middle ring)
+  const howRow = domEl("div", "pd-row");
+  howRow.appendChild(domEl("h2", "pd-label", "How we know"));
+  const howBody = domEl("div", "pd-how-body");
+  howBody.appendChild(domEl("p", "pd-how-lead", pres.howLead));
+  const revGrid = domEl("div", "pd-reviewers");
+  for (const rev of pres.reviewers) {
+    const isPressed = uiState.panel === "problems" && uiState.who === rev.key && !uiState.working;
+    const textWrap = domEl("span", "pd-rev-text");
+    textWrap.appendChild(domEl("span", "pd-rev-name", rev.label));
+    textWrap.appendChild(domEl("span", "pd-rev-status", rev.statusText));
 
-    if (read.remainingClusters.length > 0) {
-      const det = domEl("details");
-      if (read.reviewFirst.length === 0) det.open = true;
-      const sum = domEl("summary");
-      sum.appendChild(
-        domEl("span", "", `Other ${pluralFiles(read.remainingFileCount)} across ${read.remainingClusters.length} clusters`),
+    if (rev.clickable) {
+      const btn = makeBtn(
+        `pd-soft pd-rev-btn${isPressed ? " is-active" : ""}`,
+        null,
+        () => openReviewerProblems(rev.key),
       );
-      sum.appendChild(domEl("span", "muted", "Expand"));
-      det.appendChild(sum);
-      for (const cl of read.remainingClusters) {
-        const sub = domEl("div", "cluster-sub");
-        sub.appendChild(
-          domEl("div", "cluster-sub-title", `${cl.title} (${pluralFiles(cl.files.length)} · +${cl.additions}/-${cl.deletions})`),
+      btn.setAttribute("data-pd-reviewer", rev.key);
+      btn.setAttribute("aria-pressed", String(isPressed));
+      btn.setAttribute("aria-label", `${rev.label} ${rev.statusText.toLowerCase()}. Show what it found`);
+      btn.appendChild(buildMiniRingSvg(rev.ringIndex, rev.ringState, pres.mode));
+      btn.appendChild(textWrap);
+      revGrid.appendChild(btn);
+    } else {
+      const cell = domEl("div", "pd-rev-cell");
+      cell.setAttribute("data-pd-reviewer", rev.key);
+      cell.appendChild(buildMiniRingSvg(rev.ringIndex, rev.ringState, pres.mode));
+      cell.appendChild(textWrap);
+      revGrid.appendChild(cell);
+    }
+  }
+  howBody.appendChild(revGrid);
+  howRow.appendChild(howBody);
+  card.appendChild(howRow);
+
+  // 4. What next (Golden Circle outer ring)
+  const nextRow = domEl("div", "pd-row");
+  nextRow.appendChild(domEl("h2", "pd-label pd-label-next", "What next"));
+  const nextBody = domEl("div", "pd-next-body");
+  if (uiState.working) {
+    const copyBox = domEl("div", "pd-next-copy");
+    copyBox.setAttribute("role", "status");
+    copyBox.appendChild(domEl("p", "pd-next-lead", pres.whatNext.workingLead));
+    if (pres.whatNext.workingSub) {
+      copyBox.appendChild(domEl("p", "pd-next-sub", pres.whatNext.workingSub));
+    }
+    nextBody.appendChild(copyBox);
+    const btnRow = domEl("div", "pd-btn-row");
+    const stopBtn = makeBtn("pd-soft pd-btn", "Stop", () => {
+      uiState.working = false;
+      rerender();
+    });
+    btnRow.appendChild(stopBtn);
+    nextBody.appendChild(btnRow);
+  } else {
+    const copyBox = domEl("div", "pd-next-copy");
+    copyBox.appendChild(domEl("p", "pd-next-lead", pres.whatNext.lead));
+    if (pres.whatNext.sub) {
+      copyBox.appendChild(domEl("p", "pd-next-sub", pres.whatNext.sub));
+    }
+    nextBody.appendChild(copyBox);
+
+    const btnRow = domEl("div", "pd-btn-row");
+    const pri = pres.whatNext.primary;
+    const isPromptAction = pri.id === "fix_all" || pri.id === "check_again" || pri.id === "open_pr";
+    if (canDispatchChat || !isPromptAction) {
+      let priLabel = pri.label;
+      if (pri.id === "fix_all" && uiState.copiedKey === "fix") priLabel = "Fix prompt copied";
+      else if (pri.id === "check_again" && uiState.copiedKey === "check") priLabel = "Check prompt copied";
+      else if (pri.id === "open_pr" && uiState.copiedKey === "open_pr") priLabel = "Prompt copied";
+
+      const priBtn = makeBtn("pd-go pd-btn", priLabel, () => {
+        if (pri.id === "fix_all") {
+          void handleDispatchAction(
+            pri.prompt || "/astack-mode Fix the verified blocking findings and re-verify on HEAD.",
+            "/astack-mode fix prompt",
+            "fix",
+          );
+        } else if (pri.id === "check_again") {
+          void handleDispatchAction(
+            "/pre-pr Re-compile PR dossier and verify HEAD.",
+            "/pre-pr",
+            "check",
+          );
+        } else if (pri.id === "read_files") {
+          const pf = pres.footer.files.priorityFiles;
+          if (canOpenLocalFile && pf.length === 1 && isSafeLocalFileUri(pf[0].uri) && typeof actions?.openFile === "function") {
+            actions.openFile(pf[0].uri, pf[0].path, pf[0].line || 1);
+          } else {
+            uiState.panel = "files";
+            uiState.who = null;
+            uiState.pick = -1;
+            scrollTargetPanel = "files";
+            rerender();
+          }
+        } else if (pri.id === "full_report") {
+          togglePanel("report");
+        } else if (pri.id === "open_pr") {
+          void handleDispatchAction(
+            "/astack-mode Open the pull request for this verified branch.",
+            "open PR prompt",
+            "open_pr",
+          );
+        }
+      });
+      priBtn.setAttribute("data-pd-action", pri.id);
+      btnRow.appendChild(priBtn);
+    }
+
+    const sec = pres.whatNext.secondary;
+    if (sec) {
+      if (sec.id === "toggle_problems") {
+        const isOpen = uiState.panel === "problems";
+        const secBtn = makeBtn(
+          "pd-soft pd-btn pd-btn-outline",
+          isOpen ? sec.labelOpen : sec.labelClosed,
+          () => togglePanel("problems"),
         );
-        for (const f of cl.files) {
-          const row = domEl("div", "file-row");
-          row.appendChild(makeFileLink(actions, f.path, f.line, f.uri));
-          row.appendChild(domEl("span", "muted mono", `+${f.additions}/-${f.deletions}`));
-          sub.appendChild(row);
-        }
-        det.appendChild(sub);
+        secBtn.setAttribute("data-pd-panel-trigger", "problems");
+        secBtn.setAttribute("aria-expanded", String(isOpen));
+        btnRow.appendChild(secBtn);
+      } else if (sec.id === "approve" && canDispatchChat) {
+        const appLabel = uiState.copiedKey === "approve" ? "Approval copied" : sec.label;
+        const appBtn = makeBtn("pd-soft pd-btn pd-btn-outline", appLabel, () => {
+          void handleDispatchAction(
+            "Approved after reviewing the PR dossier. Ready to merge or open the pull request.",
+            "PR approval",
+            "approve",
+          );
+        });
+        appBtn.setAttribute("data-pd-action", "approve");
+        btnRow.appendChild(appBtn);
       }
-      readCard.appendChild(det);
+    }
+    if (btnRow.children.length > 0) {
+      nextBody.appendChild(btnRow);
     }
   }
-  shell.appendChild(readCard);
+  nextRow.appendChild(nextBody);
+  card.appendChild(nextRow);
 
-  const actionRow = domEl("div", "actions");
-  if (vm.actions.canOpenPrReview && vm.actions.prReviewUri && typeof actions?.openFile === "function") {
-    const openBtn = domEl("button", `btn ${vm.actions.canFixImportant ? "" : "primary"}`, "Open pr-review.md");
-    openBtn.type = "button";
-    openBtn.addEventListener("click", () => actions.openFile(vm.actions.prReviewUri, "pr-review.md"));
-    actionRow.appendChild(openBtn);
-  }
-  if (vm.actions.canFixImportant) {
-    const fixBtn = domEl("button", "btn primary", `Fix ${ver.counts.important} important`);
-    fixBtn.type = "button";
-    fixBtn.addEventListener("click", () =>
-      dispatchSlashPrompt("/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.", {
-        actions,
-        setStatus,
-        label: "/astack-mode fix prompt",
-        manualOnly: true,
-      }),
+  // 5. Progressive Disclosure: Problems List
+  let problemsPanelEl = null;
+  if (uiState.panel === "problems" && !uiState.working) {
+    const listWrap = domEl("div", "pd-problems");
+    listWrap.setAttribute("data-pd-panel", "problems");
+    problemsPanelEl = listWrap;
+
+    const visibleProblems = pres.problems.filter(
+      (p) => !uiState.who || p.reviewerKeys.includes(uiState.who),
     );
-    actionRow.appendChild(fixBtn);
+
+    if (uiState.who) {
+      const activeRev = pres.reviewers.find((r) => r.key === uiState.who);
+      const filterBar = domEl("div", "pd-filter-bar");
+      filterBar.appendChild(
+        domEl(
+          "p",
+          "pd-filter-text",
+          `${activeRev?.label || uiState.who} found ${visibleProblems.length} of the ${pres.problems.length}`,
+        ),
+      );
+      const clearBtn = makeBtn("pd-quiet pd-inline-btn", `Show all ${pres.problems.length}`, () => {
+        uiState.who = null;
+        uiState.pick = -1;
+        rerender();
+      });
+      clearBtn.setAttribute("data-pd-action", "clear_filter");
+      filterBar.appendChild(clearBtn);
+      listWrap.appendChild(filterBar);
+    }
+
+    if (visibleProblems.length === 0) {
+      listWrap.appendChild(domEl("p", "pd-empty", "No matching problems in this view."));
+    } else {
+      pres.problems.forEach((p, idx) => {
+        if (uiState.who && !p.reviewerKeys.includes(uiState.who)) return;
+        const isOpen = uiState.pick === idx;
+        const itemWrap = domEl("div", "pd-prob-item");
+
+        const tog = makeBtn("pd-soft pd-prob-btn", null, () => {
+          uiState.pick = uiState.pick === idx ? -1 : idx;
+          uiState.copiedKey = null;
+          rerender();
+        });
+        tog.setAttribute("data-pd-prob-idx", String(idx));
+        tog.setAttribute("aria-expanded", String(isOpen));
+        const headText = domEl("span", "pd-prob-head");
+        headText.appendChild(domEl("span", "pd-prob-title", p.title));
+        headText.appendChild(domEl("span", "pd-prob-by", p.by));
+        tog.appendChild(headText);
+        tog.appendChild(buildChevronSvg(isOpen));
+        itemWrap.appendChild(tog);
+
+        if (isOpen) {
+          const det = domEl("div", "pd-prob-detail");
+          det.appendChild(domEl("span", "pd-detail-key", "The fix"));
+          det.appendChild(domEl("span", "pd-detail-val", p.fix));
+          det.appendChild(domEl("span", "pd-detail-key", "In the code"));
+          const codeCol = domEl("span", "pd-detail-code-col");
+          codeCol.appendChild(domEl("span", "pd-detail-tech", p.tech));
+          if (p.where) {
+            const cKey = `p:${p.id}`;
+            const whereLabel = uiState.copiedKey === cKey ? "Path copied" : p.where;
+            const whereBtn = makeBtn("pd-quiet pd-where-btn", whereLabel, () => {
+              openFileOrCopy(p.uri, p.file, p.line, cKey);
+            });
+            if (p.file) whereBtn.title = p.fullWhere || p.where;
+            codeCol.appendChild(whereBtn);
+          }
+          det.appendChild(codeCol);
+          itemWrap.appendChild(det);
+        }
+
+        listWrap.appendChild(itemWrap);
+      });
+    }
+    card.appendChild(listWrap);
   }
-  if (vm.actions.needsRerun) {
-    const rerunBtn = domEl("button", `btn ${!vm.actions.canFixImportant && !vm.actions.canOpenPrReview ? "primary" : ""}`, "Re-run /pre-pr");
-    rerunBtn.type = "button";
-    rerunBtn.addEventListener("click", () =>
-      dispatchSlashPrompt("/pre-pr Re-compile PR dossier and verify HEAD.", {
-        actions,
-        setStatus,
-        label: "/pre-pr",
-        manualOnly: true,
-      }),
-    );
-    actionRow.appendChild(rerunBtn);
-  }
-  if (hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function") {
-    const ctxBtn = domEl("button", "btn", "Attach summary to chat");
-    ctxBtn.type = "button";
-    ctxBtn.addEventListener("click", async () => {
-      const summary = `PR Dossier: ${dec.badge} (${dec.headline}), Tier ${hdrInfo.riskTier} (${hdrInfo.riskLabel}), freshness=${hdrInfo.freshness}, inherent=${dec.inherentScore.toFixed(2)}, residual=${dec.residualScore.toFixed(2)}, important=${ver.counts.important}, round=${hdrInfo.reviewRound}/${hdrInfo.maxReviewRounds}.`;
-      try {
-        await actions.updateModelContext(summary);
-        setStatus("Attached dossier summary to your next message.");
-      } catch (err) {
-        setStatus(`Could not attach context: ${err.message}`);
+
+  // 6. Minimal Footer with single-open disclosures
+  const footer = domEl("footer", "pd-footer");
+  const nav = domEl("nav", "pd-nav");
+  nav.setAttribute("aria-label", "More about this change");
+
+  const filesBtn = makeBtn(
+    `pd-quiet pd-nav-btn${uiState.panel === "files" ? " is-active" : ""}`,
+    pres.footer.files.label,
+    () => togglePanel("files"),
+  );
+  filesBtn.setAttribute("data-pd-panel-trigger", "files");
+  filesBtn.setAttribute("aria-expanded", String(uiState.panel === "files"));
+
+  const checksBtn = makeBtn(
+    `pd-quiet pd-nav-btn${uiState.panel === "checks" ? " is-active" : ""}`,
+    "Checks",
+    () => togglePanel("checks"),
+  );
+  checksBtn.setAttribute("data-pd-panel-trigger", "checks");
+  checksBtn.setAttribute("aria-expanded", String(uiState.panel === "checks"));
+
+  const undoBtn = makeBtn(
+    `pd-quiet pd-nav-btn${uiState.panel === "undo" ? " is-active" : ""}`,
+    "Undo",
+    () => togglePanel("undo"),
+  );
+  undoBtn.setAttribute("data-pd-panel-trigger", "undo");
+  undoBtn.setAttribute("aria-expanded", String(uiState.panel === "undo"));
+
+  const reportBtn = makeBtn(
+    `pd-quiet pd-nav-btn pd-nav-right${uiState.panel === "report" ? " is-active" : ""}`,
+    "Full report",
+    () => togglePanel("report"),
+  );
+  reportBtn.setAttribute("data-pd-panel-trigger", "report");
+  reportBtn.setAttribute("aria-expanded", String(uiState.panel === "report"));
+
+  nav.append(filesBtn, checksBtn, undoBtn, reportBtn);
+  footer.appendChild(nav);
+
+  let footerPanelEl = null;
+  if (uiState.panel === "files") {
+    const pan = domEl("div", "pd-drawer");
+    pan.setAttribute("data-pd-panel", "files");
+    footerPanelEl = pan;
+    pan.appendChild(domEl("p", "pd-drawer-lead", pres.footer.files.summary));
+
+    const { priorityFiles, otherFiles } = pres.footer.files;
+    if (priorityFiles.length > 0) {
+      const list = domEl("div", "pd-file-list");
+      for (const f of priorityFiles) {
+        const row = domEl("div", "pd-file-row");
+        const fileBtn = makeBtn("pd-quiet pd-file-btn", f.name, () => {
+          openFileOrCopy(f.uri, f.path, f.line, `f:${f.path}`);
+        });
+        fileBtn.title = f.path;
+        row.appendChild(fileBtn);
+        row.appendChild(domEl("span", "pd-file-note", f.note));
+        list.appendChild(row);
       }
-    });
-    actionRow.appendChild(ctxBtn);
+      pan.appendChild(list);
+    }
+
+    if (otherFiles.length > 0) {
+      if (priorityFiles.length === 0 || uiState.showAllFiles) {
+        const list = domEl("div", "pd-file-list");
+        for (const f of otherFiles) {
+          const row = domEl("div", "pd-file-row");
+          const fileBtn = makeBtn("pd-quiet pd-file-btn", f.name, () => {
+            openFileOrCopy(f.uri, f.path, f.line, `f:${f.path}`);
+          });
+          fileBtn.title = f.path;
+          row.appendChild(fileBtn);
+          row.appendChild(domEl("span", "pd-file-note", `+${f.additions}/-${f.deletions}`));
+          list.appendChild(row);
+        }
+        pan.appendChild(list);
+      }
+      if (priorityFiles.length > 0) {
+        const togFiles = makeBtn(
+          "pd-quiet pd-inline-btn",
+          uiState.showAllFiles
+            ? `Hide other ${otherFiles.length} clean files`
+            : `Show other ${otherFiles.length} clean files`,
+          () => {
+            uiState.showAllFiles = !uiState.showAllFiles;
+            rerender();
+          },
+        );
+        pan.appendChild(togFiles);
+      }
+    }
+    footer.appendChild(pan);
+  } else if (uiState.panel === "checks") {
+    const pan = domEl("div", "pd-drawer");
+    pan.setAttribute("data-pd-panel", "checks");
+    footerPanelEl = pan;
+    pan.appendChild(domEl("p", "pd-drawer-lead", pres.footer.checks.lead));
+    if (pres.footer.checks.sub) {
+      pan.appendChild(domEl("p", "pd-drawer-sub", pres.footer.checks.sub));
+    }
+    if (pres.footer.checks.trustLine) {
+      pan.appendChild(domEl("p", "pd-drawer-sub", pres.footer.checks.trustLine));
+    }
+    if (pres.footer.checks.dropped.length > 0) {
+      const dropBtn = makeBtn(
+        "pd-quiet pd-inline-btn",
+        uiState.showDropped
+          ? `Hide ruled-out claims (${pres.footer.checks.dropped.length})`
+          : `Checked and ruled out (${pres.footer.checks.dropped.length})`,
+        () => {
+          uiState.showDropped = !uiState.showDropped;
+          rerender();
+        },
+      );
+      dropBtn.setAttribute("aria-expanded", String(uiState.showDropped));
+      pan.appendChild(dropBtn);
+      if (uiState.showDropped) {
+        const ul = domEl("ul", "pd-dropped-list");
+        for (const d of pres.footer.checks.dropped) {
+          const li = domEl("li");
+          li.append(domEl("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
+          ul.appendChild(li);
+        }
+        pan.appendChild(ul);
+      }
+    }
+    footer.appendChild(pan);
+  } else if (uiState.panel === "undo") {
+    const pan = domEl("div", "pd-drawer");
+    pan.setAttribute("data-pd-panel", "undo");
+    footerPanelEl = pan;
+    pan.appendChild(domEl("p", "pd-drawer-lead", "Run this to take the change back out."));
+    const box = domEl("div", "pd-undo-box");
+    box.appendChild(domEl("code", "pd-undo-code", pres.footer.undo));
+    const copyBtn = makeBtn(
+      "pd-quiet pd-undo-copy",
+      uiState.copiedKey === "undo" ? "Copied" : "Copy",
+      () => {
+        copyText(pres.footer.undo, "undo command", setStatus);
+        uiState.copiedKey = "undo";
+        rerender();
+      },
+    );
+    box.appendChild(copyBtn);
+    pan.appendChild(box);
+    footer.appendChild(pan);
+  } else if (uiState.panel === "report") {
+    const pan = domEl("div", "pd-drawer");
+    pan.setAttribute("data-pd-panel", "report");
+    footerPanelEl = pan;
+    const grid = domEl("div", "pd-report-grid");
+    for (const m of pres.footer.fullReport.metrics) {
+      grid.appendChild(domEl("span", "pd-detail-key", m.label));
+      grid.appendChild(domEl("span", "pd-report-val", m.value));
+    }
+    pan.appendChild(grid);
+    const reportBtns = domEl("div", "pd-btn-row");
+    if (
+      canOpenLocalFile &&
+      pres.footer.fullReport.canOpenFile &&
+      isSafeLocalFileUri(pres.footer.fullReport.prReviewUri) &&
+      typeof actions?.openFile === "function"
+    ) {
+      const openDocBtn = makeBtn(
+        "pd-soft pd-btn pd-btn-outline pd-btn-sm",
+        "Open pr-review.md",
+        () => actions.openFile(pres.footer.fullReport.prReviewUri, "pr-review.md"),
+      );
+      openDocBtn.setAttribute("data-pd-action", "open_pr_review");
+      reportBtns.appendChild(openDocBtn);
+    }
+    if (canDispatchChat && hostCaps?.updateModelContext && typeof actions?.updateModelContext === "function") {
+      const ctxBtn = makeBtn(
+        "pd-soft pd-btn pd-btn-outline pd-btn-sm",
+        uiState.copiedKey === "ctx" ? "Summary attached" : "Attach summary to chat",
+        async () => {
+          try {
+            await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
+            uiState.copiedKey = "ctx";
+            setStatus("Attached dossier summary to your next message.");
+            rerender();
+          } catch (err) {
+            setStatus(`Could not attach context: ${err.message}`);
+          }
+        },
+      );
+      ctxBtn.setAttribute("data-pd-action", "attach_summary");
+      reportBtns.appendChild(ctxBtn);
+    }
+    if (reportBtns.children.length > 0) {
+      pan.appendChild(reportBtns);
+    }
+    footer.appendChild(pan);
   }
-  if (actionRow.children.length > 0) shell.appendChild(actionRow);
+
+  card.appendChild(footer);
 
   if (!actions?.nested) {
-    const statusLine = domEl("div", "status-line");
+    const statusLine = domEl("div", "pd-status");
     statusLine.id = "status-line";
-    shell.appendChild(statusLine);
+    statusLine.setAttribute("role", "status");
+    statusLine.setAttribute("aria-live", "polite");
+    card.appendChild(statusLine);
   }
-  targetRoot.replaceChildren(shell);
+
+  if (typeof targetRoot.addEventListener === "function" && typeof targetRoot.removeEventListener === "function") {
+    const onKeyDown = (e) => {
+      if (e.key !== "Escape") return;
+      if (uiState.panel === "problems" && uiState.pick >= 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        const prevIdx = uiState.pick;
+        uiState.pick = -1;
+        rerender();
+        safeFocusByAttr(targetRoot, "data-pd-prob-idx", String(prevIdx));
+      } else if (uiState.panel) {
+        e.preventDefault();
+        e.stopPropagation();
+        const prevPanel = uiState.panel;
+        uiState.panel = null;
+        uiState.who = null;
+        uiState.pick = -1;
+        rerender();
+        safeFocusByAttr(targetRoot, "data-pd-panel-trigger", prevPanel);
+      }
+    };
+    targetRoot.addEventListener("keydown", onKeyDown);
+    uiState.keyCleanup = () => targetRoot.removeEventListener("keydown", onKeyDown);
+  }
+
+  targetRoot.replaceChildren(card);
+
+  if (scrollTargetPanel === "problems" && problemsPanelEl) {
+    safeScrollIntoView(problemsPanelEl);
+  } else if (scrollTargetPanel && footerPanelEl) {
+    safeScrollIntoView(footerPanelEl);
+  }
 }

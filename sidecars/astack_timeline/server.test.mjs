@@ -884,9 +884,8 @@ test("GET /api/dossier and /api/arch-audit stay read-only, enforce auth and vali
     assert.equal(fs.existsSync(path.join(brainDir, convId, "astack-trust", "evidence.json")), false);
 
     const sidecarAppJs = await (await fetch(`${srv.url}app.js`)).text();
-    assert.match(sidecarAppJs, /dossier-decision-banner/);
-    assert.match(sidecarAppJs, /Review First/);
-    assert.match(sidecarAppJs, /Checked & ruled out/);
+    assert.match(sidecarAppJs, /dossier-shadow-host/);
+    assert.match(sidecarAppJs, /renderPrDossier/);
     assert.doesNotMatch(sidecarAppJs, /pct > 10/);
 
     const auditRes = await fetch(`${srv.url}api/arch-audit?conversationId=${convId}`, { headers });

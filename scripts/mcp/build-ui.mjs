@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DATA_PLACEHOLDER, NOSCRIPT_PLACEHOLDER, TITLE_PLACEHOLDER } from "./render-static.mjs";
-import { BASE_THEME_CSS, CONTROL_TOWER_CSS } from "./src/theme-css.js";
+import { BASE_THEME_CSS, CONTROL_TOWER_CSS, PR_DOSSIER_CSS } from "./src/theme-css.js";
 import { VIEWS } from "./views.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -118,7 +118,7 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`,
     `<meta name="astack-view" content="${VIEW_META_PLACEHOLDER}">`,
     `<title>AStack MCP App</title>`,
-    `<style>${BASE_THEME_CSS}${CONTROL_TOWER_CSS}</style>`,
+    `<style>${BASE_THEME_CSS}${CONTROL_TOWER_CSS}${PR_DOSSIER_CSS}</style>`,
     `</head><body><main id="app"></main><script>${mcpJs}</script></body></html>`,
     "",
   ]
@@ -181,12 +181,13 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     }
 
     const staticJs = staticRes.outputFiles[0].text.replace(/<\/script>/gi, "<\\/script>");
+    const staticStyle = spec.id === "pr-dossier" ? `${BASE_THEME_CSS}${PR_DOSSIER_CSS}` : BASE_THEME_CSS;
     const staticHtml = [
       "<!doctype html>",
       `<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">`,
       `<meta name="astack-view" content="${spec.id}">`,
       `<title>${TITLE_PLACEHOLDER}</title>`,
-      `<style>${BASE_THEME_CSS}</style>`,
+      `<style>${staticStyle}</style>`,
       `</head><body><main id="app"></main><noscript><pre>${NOSCRIPT_PLACEHOLDER}</pre></noscript><script type="application/json" id="astack-data">${DATA_PLACEHOLDER}</script><script>${staticJs}</script></body></html>`,
       "",
     ]
@@ -212,11 +213,12 @@ export async function buildAllUi({ check = false, views = VIEWS } = {}) {
     built.push({ out: spec.out, bytes: staticBytes, detail: "static, 0 node_modules" });
   }
 
-  // 3. Zero-SDK embedded Workbench IIFE for the native AStack sidecar panel
+  // 3. Zero-SDK embedded Workbench + PR Dossier IIFE for the native AStack sidecar panel
   const embedSource = [
-    'import { BASE_THEME_CSS } from "./theme-css.js";',
+    'import { BASE_THEME_CSS, PR_DOSSIER_CSS } from "./theme-css.js";',
     'import { render } from "./views/workbench.js";',
-    "globalThis.AStackWorkbench = { render, BASE_THEME_CSS };",
+    'import { render as renderPrDossier } from "./views/pr-dossier.js";',
+    "globalThis.AStackWorkbench = { render, renderPrDossier, BASE_THEME_CSS, PR_DOSSIER_CSS };",
     "",
   ].join("\n");
   const embedRes = await esbuild.build({
