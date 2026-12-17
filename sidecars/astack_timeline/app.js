@@ -31,7 +31,7 @@
               : params.get("view") === "workbench" || location.hash === "#workbench"
                 ? "workbench"
                 : "timeline",
-    dossier: { loading: false, data: null, error: null, severity: "all", axisTab: "all", blockingOnly: false, reqSeq: 0 },
+    dossier: { loading: false, data: null, error: null, severity: "all", axisTab: "all", blockingOnly: false, reqSeq: 0, hostEl: null, mountEl: null },
     audit: { loading: false, data: null, error: null, reqSeq: 0 },
     workbench: { loading: false, data: null, error: null, reqSeq: 0, hostEl: null, mountEl: null, renderedData: null },
     guideExpandedStage: null,
@@ -570,8 +570,18 @@
     }
   }
 
+  function isSafeLocalFileUri(uri) {
+    if (typeof uri !== "string" || !uri.trim()) return false;
+    try {
+      const parsed = new URL(uri);
+      return parsed.protocol === "file:" && (parsed.hostname === "" || parsed.hostname === "localhost");
+    } catch {
+      return false;
+    }
+  }
+
   async function openWorkspaceFile(uri, label) {
-    if (uri && typeof window.sidecar?.ui?.toggleAuxPane === "function") {
+    if (isSafeLocalFileUri(uri) && typeof window.sidecar?.ui?.toggleAuxPane === "function") {
       try {
         await window.sidecar.ui.toggleAuxPane({ tabType: "fileView", uri });
         return;
@@ -4235,17 +4245,6 @@
     return "";
   }
 
-  function pluralFiles(count) {
-    return `${count} ${count === 1 ? "file" : "files"}`;
-  }
-
-  function makeDossierFileBtn(filePath, line, uri) {
-    const btn = el("button", "audit-file-btn", `${filePath}:${line || 1}`);
-    btn.type = "button";
-    btn.addEventListener("click", () => openWorkspaceFile(uri, `${filePath}:${line || 1}`));
-    return btn;
-  }
-
   function renderDossierView() {
     const container = document.getElementById("dossier-view");
     if (!container) return;
@@ -4253,6 +4252,7 @@
     const res = slot.data;
     const ev = res?.ok ? res.evidence : null;
     const vm = res?.ok ? res.viewModel : null;
+    syncWorkbenchTheme();
 
     let pillText = slot.loading ? "Compiling..." : "Idle";
     let pillClass = "";
@@ -4298,414 +4298,33 @@
       acts.appendChild(buildCopyActionPill("/pre-pr", "/pre-pr"));
       sec.appendChild(acts);
       body.appendChild(sec);
-    } else if (vm) {
-      const dec = vm.decision;
-      const banner = el("section", `dossier-banner ${dossierToneClass(dec.tone)}`.trim());
-      banner.dataset.testid = "dossier-decision-banner";
-      const bHead = el("div", "dossier-banner-head");
-      const bLeft = el("div", "dossier-banner-left");
-      bLeft.appendChild(el("span", "dossier-banner-tag", dec.badge));
-      bLeft.appendChild(el("h2", "dossier-banner-title", dec.headline));
-      bHead.appendChild(bLeft);
-      bHead.appendChild(
-        el(
-          "span",
-          `dossier-badge ${dossierToneClass(dec.tone)}`.trim(),
-          `Inherent ${dec.inherentScore.toFixed(2)} -> Residual ${dec.residualScore.toFixed(2)} (${dec.residual})`,
-        ),
+    } else if (vm && typeof window.AStackWorkbench?.renderPrDossier === "function") {
+      const { hostEl, mountEl } = ensureDossierHost();
+      body.appendChild(hostEl);
+      window.AStackWorkbench.renderPrDossier(
+        mountEl,
+        { evidence: ev, viewModel: vm },
+        {
+          mode: "sidecar",
+          readOnly: true,
+          stateKey: mountEl,
+          initialAxis: slot.axisTab !== "all" ? slot.axisTab : null,
+          hostCaps: { message: false, updateModelContext: false },
+          openFile: (uri, label, line) => openWorkspaceFile(uri, label ? (line ? `${label}:${line}` : label) : uri),
+          setStatus: (msg) => {
+            if (msg) showToast(msg);
+          },
+        },
       );
-      banner.appendChild(bHead);
-
-      const whyLine = el("p", "dossier-banner-line");
-      whyLine.append(el("strong", "", "Why: "), document.createTextNode(dec.why));
-      const nextLine = el("p", "dossier-banner-line");
-      nextLine.append(el("strong", "", "Next: "), document.createTextNode(dec.next));
-      banner.append(whyLine, nextLine);
-      body.appendChild(banner);
-
-      const intentSec = el("section", "dossier-intent");
-      const intentLeft = el("div", "dossier-intent-left");
-      const intentBadgeText = !vm.intentStrip.declared
-        ? "No Intent Card"
-        : vm.intentStrip.inScope
-          ? "In Scope"
-          : `Scope Drift (${vm.intentStrip.driftedCount})`;
-      const intentBadgeCls = !vm.intentStrip.declared ? "" : vm.intentStrip.inScope ? "done" : "err";
-      intentLeft.appendChild(el("span", `dossier-badge ${intentBadgeCls}`.trim(), intentBadgeText));
-      if (vm.intentStrip.goal) {
-        intentLeft.appendChild(el("span", "dossier-intent-goal", vm.intentStrip.goal));
-      }
-      const rbWrap = el("div", "dossier-rollback");
-      rbWrap.appendChild(el("code", "dossier-rollback-code", vm.intentStrip.rollbackPlan));
-      const cpBtn = el("button", "copy-inline-btn", "Copy");
-      cpBtn.type = "button";
-      cpBtn.addEventListener("click", async () => {
-        const ok = await writeClipboard(vm.intentStrip.rollbackPlan);
-        showToast(ok ? `Copied rollback: ${vm.intentStrip.rollbackPlan}` : vm.intentStrip.rollbackPlan);
-      });
-      rbWrap.appendChild(cpBtn);
-      intentSec.append(intentLeft, rbWrap);
-      body.appendChild(intentSec);
-
-      const ver = vm.verifier || {};
-      const crit = vm.critic || {};
-      const secAx = vm.security || {};
-      const proveAx = vm.proveTest || {};
-      const rSum = vm.reviewSummary || { blockingCount: 0, totalCount: 0, axes: {}, items: [] };
-
-      const wbSec = el("section", "dossier-section");
-      wbSec.dataset.testid = "dossier-review-workbench";
-      const wbHead = el("div", "dossier-section-head");
-      wbHead.appendChild(el("h2", "dossier-section-title", "Review Findings"));
-      const totalLabel = rSum.blockingCount > 0
-        ? `${rSum.blockingCount} blocking · ${rSum.totalCount} total`
-        : `${rSum.totalCount} item${rSum.totalCount === 1 ? "" : "s"} · 0 blocking`;
-      wbHead.appendChild(el("span", `dossier-badge ${rSum.blockingCount > 0 ? "err" : "done"}`, totalLabel));
-      wbSec.appendChild(wbHead);
-
-      const axisGrid = el("div", "dossier-axis-grid");
-      axisGrid.dataset.testid = "dossier-multi-axis-strip";
-      axisGrid.setAttribute("aria-label", "Multi-Axis Review Strip");
-      for (const axisKey of ["verifier", "critic", "security"]) {
-        const ax = rSum.axes?.[axisKey] || {};
-        const toneCls = ax.attached ? dossierToneClass(ax.tone) : "";
-        const card = el("button", `dossier-axis-card ${toneCls}${slot.axisTab === axisKey ? " is-selected" : ""}`.trim());
-        card.type = "button";
-        card.dataset.axis = axisKey;
-        card.setAttribute("aria-pressed", String(slot.axisTab === axisKey));
-        const head = el("div", "dossier-axis-head");
-        head.appendChild(el("span", "dossier-axis-label", ax.label || axisKey));
-        head.appendChild(el("span", `dossier-badge ${toneCls}`.trim(), ax.status || "NOT RUN"));
-        card.appendChild(head);
-        const subText = ax.attached
-          ? `${ax.blockingCount ?? 0} blocking · ${ax.totalCount ?? 0} total${ax.stale ? " (stale)" : ""}`
-          : ax.summary || "Not run yet";
-        card.appendChild(el("div", "dossier-axis-sub", subText));
-        card.addEventListener("click", () => {
-          slot.axisTab = slot.axisTab === axisKey ? "all" : axisKey;
-          renderDossierView();
-        });
-        axisGrid.appendChild(card);
-      }
-      wbSec.appendChild(axisGrid);
-
-      for (const [label, isStale, commitSha, cmd] of [
-        ["findings.json", ver.stale, ver.verifiedHead, "/pre-pr"],
-        ["critique.json", crit.stale, crit.headSha, "design-critic"],
-        ["security-findings.json", secAx.stale, secAx.headSha, "security-auditor"],
-      ]) {
-        if (isStale) {
-          wbSec.appendChild(
-            el(
-              "div",
-              "dossier-stale-alert",
-              `Stale ${label}: audited ${commitSha || "an older commit"}, current HEAD is ${vm.header.shortHead}. Re-run ${cmd}.`,
-            ),
-          );
-        }
-      }
-
-      const itemsList = Array.isArray(rSum.items) ? rSum.items : [];
-      const tabBar = el("div", "dossier-workbench-bar");
-      const tabs = el("div", "guide-example-chips");
-      tabs.setAttribute("role", "tablist");
-      tabs.setAttribute("aria-label", "Filter review items by axis");
-      const axisCounts = {
-        all: itemsList.length,
-        verifier: itemsList.filter((i) => i.axis === "verifier").length,
-        critic: itemsList.filter((i) => i.axis === "critic").length,
-        security: itemsList.filter((i) => i.axis === "security").length,
-      };
-      for (const [tabKey, tabLabel] of [
-        ["all", "All"],
-        ["verifier", "Verifier"],
-        ["critic", "Critique"],
-        ["security", "Security"],
-      ]) {
-        const btn = el("button", "pick-chip", `${tabLabel} (${axisCounts[tabKey]})`);
-        btn.type = "button";
-        btn.setAttribute("role", "tab");
-        btn.setAttribute("aria-selected", String(slot.axisTab === tabKey));
-        btn.setAttribute("aria-pressed", String(slot.axisTab === tabKey));
-        btn.addEventListener("click", () => {
-          slot.axisTab = tabKey;
-          renderDossierView();
-        });
-        tabs.appendChild(btn);
-      }
-      const blkBtn = el("button", "pick-chip", `Blocking only (${rSum.blockingCount})`);
-      blkBtn.type = "button";
-      blkBtn.dataset.testid = "dossier-blocking-toggle";
-      blkBtn.setAttribute("aria-pressed", String(Boolean(slot.blockingOnly)));
-      blkBtn.addEventListener("click", () => {
-        slot.blockingOnly = !slot.blockingOnly;
-        renderDossierView();
-      });
-      tabBar.append(tabs, blkBtn);
-      wbSec.appendChild(tabBar);
-
-      if (crit.attached && (slot.axisTab === "all" || slot.axisTab === "critic")) {
-        const critBox = el("div", "dossier-critic-summary");
-        const critMeta = el("div", "dossier-pill-strip");
-        critMeta.appendChild(el("span", `dossier-badge ${dossierToneClass(crit.tone)}`.trim(), `Position: ${crit.position || "concerns"}`));
-        if (crit.maintainabilityCost) {
-          critMeta.appendChild(el("span", "dossier-badge", `Maintainability: ${crit.maintainabilityCost}`));
-        }
-        if (typeof crit.wouldStrangerUnderstand === "boolean") {
-          critMeta.appendChild(el("span", `dossier-badge ${crit.wouldStrangerUnderstand ? "done" : "warn"}`, `Stranger clarity: ${crit.wouldStrangerUnderstand ? "yes" : "no"}`));
-        }
-        critBox.appendChild(critMeta);
-        if (crit.strongestObjection) {
-          const p = el("p", "dossier-banner-line");
-          p.append(el("strong", "", "Strongest objection: "), document.createTextNode(crit.strongestObjection));
-          critBox.appendChild(p);
-        }
-        if (crit.simplerAlternative) {
-          const p = el("p", "dossier-banner-line");
-          p.append(el("strong", "", "Simpler alternative: "), document.createTextNode(crit.simplerAlternative));
-          critBox.appendChild(p);
-        }
-        if (Array.isArray(crit.assumptionsIntroduced) && crit.assumptionsIntroduced.length > 0) {
-          const det = el("details", "dossier-item-details");
-          det.appendChild(el("summary", "dossier-item-details-sum", `Assumptions introduced (${crit.assumptionsIntroduced.length})`));
-          const ul = el("ul", "dossier-dropped-list");
-          for (const a of crit.assumptionsIntroduced) ul.appendChild(el("li", "", a));
-          det.appendChild(ul);
-          critBox.appendChild(det);
-        }
-        wbSec.appendChild(critBox);
-      }
-
-      const visibleItems = itemsList.filter((item) => {
-        if (slot.axisTab !== "all" && item.axis !== slot.axisTab) return false;
-        if (slot.blockingOnly && !item.blocking) return false;
-        return true;
-      });
-      if (rSum.attachedAxesCount === 0) {
-        wbSec.appendChild(el("p", "audit-empty", "No review reports attached yet. Run /pre-pr to audit HEAD."));
-      } else if (visibleItems.length === 0) {
-        wbSec.appendChild(el("p", "audit-empty", "No matching items in this view."));
-      } else {
-        for (const item of visibleItems) {
-          const card = el("div", "dossier-finding-card");
-          const fh = el("div", "dossier-finding-head");
-          const meta = el("div", "dossier-finding-meta");
-          meta.appendChild(el("span", "dossier-badge", item.axisLabel || item.axis));
-          meta.appendChild(el("span", `dossier-badge ${item.blocking ? "err" : "warn"}`, item.severity));
-          meta.appendChild(el("span", "", `${item.id} · ${item.category}`));
-          fh.appendChild(meta);
-          if (item.ruleRef) fh.appendChild(el("span", "dossier-section-sub", item.ruleRef));
-          card.appendChild(fh);
-          card.appendChild(el("div", "dossier-item-title", item.title));
-          if (item.detail) card.appendChild(el("div", "audit-detail", item.detail));
-          if (item.uri || item.file) card.appendChild(makeDossierFileBtn(item.file, item.line, item.uri));
-          if (item.evidence || item.suggestedFix) {
-            const det = el("details", "dossier-item-details");
-            det.appendChild(el("summary", "dossier-item-details-sum", "Evidence & fix"));
-            if (item.evidence) det.appendChild(el("div", "dossier-section-sub", `Evidence: ${item.evidence}`));
-            if (item.suggestedFix) det.appendChild(el("div", "audit-detail", `Suggested fix: ${item.suggestedFix}`));
-            card.appendChild(det);
-          }
-          wbSec.appendChild(card);
-        }
-      }
-
-      if (ver.attached) {
-        const compStrip = el("div", "dossier-pill-strip");
-        const vCount = (ver.reviewMdViolations || []).length;
-        compStrip.appendChild(
-          el(
-            "span",
-            `dossier-badge ${vCount > 0 ? "err" : "done"}`,
-            vCount > 0 ? `Base REVIEW.md: ${vCount} violation(s)` : "Base REVIEW.md: checked, 0 violations",
-          ),
-        );
-        wbSec.appendChild(compStrip);
-      }
-
-      if (Array.isArray(ver.dropped) && ver.dropped.length > 0 && (slot.axisTab === "all" || slot.axisTab === "verifier")) {
-        const det = el("details", "dossier-cluster");
-        const sum = el("summary", "dossier-cluster-sum");
-        sum.appendChild(
-          el("span", "", `Checked & ruled out (${ver.dropped.length} dropped ${ver.dropped.length === 1 ? "claim" : "claims"})`),
-        );
-        sum.appendChild(el("span", "dossier-section-sub", "Expand"));
-        det.appendChild(sum);
-        const list = el("ul", "dossier-dropped-list");
-        for (const d of ver.dropped) {
-          const li = el("li");
-          li.append(el("strong", "", d.claim), document.createTextNode(`: ${d.reason}`));
-          list.appendChild(li);
-        }
-        det.appendChild(list);
-        wbSec.appendChild(det);
-      }
-      if (proveAx.attached || vm.backPressure?.queueFull) {
-        const metaRow = el("div", "dossier-pill-strip");
-        if (proveAx.attached) {
-          const pTone = dossierToneClass(proveAx.tone);
-          metaRow.appendChild(
-            el(
-              "span",
-              `dossier-badge ${pTone}`.trim(),
-              `Prove-Test: ${proveAx.status || "PENDING"}${proveAx.stale ? " (stale)" : ""}`,
-            ),
-          );
-        }
-        if (vm.backPressure?.queueFull) {
-          metaRow.appendChild(
-            el(
-              "span",
-              "dossier-badge err",
-              `Review queue full (${vm.backPressure.pendingHumanReviews}/${vm.backPressure.maxPendingHumanReviews})`,
-            ),
-          );
-        }
-        wbSec.appendChild(metaRow);
-      }
-      if (proveAx.stale) {
-        wbSec.appendChild(
-          el(
-            "div",
-            "dossier-stale-alert",
-            `Stale prove-test: verified ${proveAx.headSha || "an older commit"}, current HEAD is ${vm.header.shortHead}.`,
-          ),
-        );
-      }
-      body.appendChild(wbSec);
-
-      const sigSec = el("section", "dossier-section");
-      const sigHead = el("div", "dossier-section-head");
-      sigHead.appendChild(el("h2", "dossier-section-title", "Signals & Guardrails"));
-      const delta = vm.assertionSummary;
-      const netSign = delta.net >= 0 ? "+" : "";
-      sigHead.appendChild(
-        el(
-          "span",
-          `dossier-badge ${delta.flagged ? "err" : "done"}`,
-          `Assertions +${delta.added} / -${delta.removed} (net ${netSign}${delta.net}) · ${delta.flagged ? "FLAGGED" : "Safe"}`,
-        ),
-      );
-      sigSec.appendChild(sigHead);
-
-      if (delta.flagged && delta.flaggedFiles.length > 0) {
-        const ratioPct = Math.round((delta.weakeningRatio || 0) * 100);
-        const capPct = Math.round((delta.maxAllowedRatio || 0.25) * 100);
-        const flagBox = el("div", "dossier-stale-alert");
-        flagBox.appendChild(document.createTextNode(`Weakening ratio ${ratioPct}% exceeds ${capPct}% cap in `));
-        delta.flaggedFiles.forEach((f, idx) => {
-          if (idx > 0) flagBox.appendChild(document.createTextNode(", "));
-          flagBox.appendChild(makeDossierFileBtn(f.path, f.line, f.uri));
-        });
-        sigSec.appendChild(flagBox);
-      }
-
-      for (const sig of vm.signals) {
-        const row = el("div", "dossier-signal-row");
-        const info = el("div", "dossier-signal-info");
-        const sHead = el("div", "dossier-signal-head");
-        sHead.appendChild(el("span", `dossier-badge ${dossierToneClass(sig.tone)}`.trim(), sig.badge));
-        sHead.appendChild(el("span", "dossier-section-sub", sig.id));
-        info.appendChild(sHead);
-        if (sig.evidence) info.appendChild(el("div", "audit-detail", sig.evidence));
-        row.appendChild(info);
-        if (sig.file) row.appendChild(makeDossierFileBtn(sig.file, sig.line, sig.uri));
-        sigSec.appendChild(row);
-      }
-
-      if (vm.guardrails.length > 0) {
-        const strip = el("div", "dossier-pill-strip");
-        for (const g of vm.guardrails) {
-          const pill = el("span", `dossier-badge ${dossierToneClass(g.tone)}`.trim(), `${g.label}: ${g.status}`);
-          pill.title = g.detail || "";
-          strip.appendChild(pill);
-        }
-        sigSec.appendChild(strip);
-      }
-      if (vm.trustSummary?.line) {
-        sigSec.appendChild(el("p", "audit-detail", vm.trustSummary.line));
-        if (vm.trustSummary.autoMergeReason) {
-          sigSec.appendChild(el("p", "dossier-section-sub", vm.trustSummary.autoMergeReason));
-        }
-      }
-      body.appendChild(sigSec);
-
-      const read = vm.reading;
-      const clSec = el("section", "dossier-section");
-      const clHead = el("div", "dossier-section-head");
-      clHead.appendChild(
-        el("h2", "dossier-section-title", `Guided Reading (${pluralFiles(read.totalFiles)} · +${read.totalAdditions}/-${read.totalDeletions})`),
-      );
-      clHead.appendChild(el("span", "dossier-section-sub", read.reviewFirst.length > 0 ? "Review First pinned" : "All low-risk"));
-      clSec.appendChild(clHead);
-
-      if (read.totalFiles === 0) {
-        clSec.appendChild(el("p", "audit-empty", "No changed files against base ref."));
-      } else {
-        if (read.reviewFirst.length > 0) {
-          const pin = el("div", "dossier-pin");
-          pin.appendChild(el("div", "dossier-pin-title", `Review First (${pluralFiles(read.reviewFirst.length)} flagged Tier 2/3)`));
-          for (const f of read.reviewFirst) {
-            const row = el("div", "dossier-file-row");
-            const left = el("div", "dossier-file-left");
-            const tCls = f.tier >= 3 ? "err" : f.tier === 2 ? "warn" : f.tier === 0 ? "done" : "";
-            left.appendChild(el("span", `dossier-badge ${tCls}`.trim(), `Tier ${f.tier}`));
-            for (const s of f.signals || []) {
-              left.appendChild(el("span", `dossier-badge ${dec.tone === "err" ? "err" : "warn"}`, s));
-            }
-            left.appendChild(makeDossierFileBtn(f.path, f.line, f.uri));
-            row.appendChild(left);
-            row.appendChild(el("span", "dossier-section-sub", `+${f.additions}/-${f.deletions}`));
-            pin.appendChild(row);
-          }
-          clSec.appendChild(pin);
-        }
-
-        if (read.remainingClusters.length > 0) {
-          const det = el("details", "dossier-cluster");
-          if (read.reviewFirst.length === 0) det.open = true;
-          const sum = el("summary", "dossier-cluster-sum");
-          sum.appendChild(el("span", "", `Other ${pluralFiles(read.remainingFileCount)} across ${read.remainingClusters.length} clusters`));
-          sum.appendChild(el("span", "dossier-section-sub", "Expand"));
-          det.appendChild(sum);
-          for (const cl of read.remainingClusters) {
-            const sub = el("div", "dossier-cluster-sub");
-            sub.appendChild(
-              el("div", "dossier-cluster-sub-title", `${cl.title} (${pluralFiles(cl.files.length)} · +${cl.additions}/-${cl.deletions})`),
-            );
-            for (const f of cl.files) {
-              const row = el("div", "dossier-file-row");
-              row.appendChild(makeDossierFileBtn(f.path, f.line, f.uri));
-              row.appendChild(el("span", "dossier-section-sub", `+${f.additions}/-${f.deletions}`));
-              sub.appendChild(row);
-            }
-            det.appendChild(sub);
-          }
-          clSec.appendChild(det);
-        }
-      }
-      body.appendChild(clSec);
-
-      const acts = el("div", "dossier-actions");
-      if (vm.actions.canOpenPrReview && vm.actions.prReviewUri) {
-        const openBtn = el("button", "subcmd-pill is-sans", "Open pr-review.md");
-        openBtn.type = "button";
-        openBtn.addEventListener("click", () => openWorkspaceFile(vm.actions.prReviewUri, "pr-review.md"));
-        acts.appendChild(openBtn);
-      }
-      acts.appendChild(buildCopyActionPill("/pre-pr", "/pre-pr"));
-      if (vm.actions.canFixImportant) {
-        acts.appendChild(
-          buildCopyActionPill(
-            `Fix ${ver.counts?.important ?? 0} important`,
-            "/astack-mode Fix the verified important findings from findings.json and re-verify on HEAD.",
-          ),
-        );
-      }
-      body.appendChild(acts);
     } else if (res?.ok) {
       const sec = el("section", "dossier-section");
-      sec.appendChild(el("p", "audit-empty", "Dossier view model unavailable. Re-run /pre-pr."));
+      sec.appendChild(
+        el(
+          "p",
+          "audit-empty",
+          vm ? "PR Dossier renderer bundle unavailable." : "Dossier view model unavailable. Re-run /pre-pr.",
+        ),
+      );
       body.appendChild(sec);
     }
 
@@ -4840,16 +4459,15 @@
   }
 
   function syncWorkbenchTheme() {
-    const hostEl = state.workbench?.hostEl;
-    if (!hostEl) return;
-    hostEl.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    const theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    if (state.workbench?.hostEl) state.workbench.hostEl.dataset.theme = theme;
+    if (state.dossier?.hostEl) state.dossier.hostEl.dataset.theme = theme;
   }
 
-  function ensureWorkbenchHost() {
-    const slot = state.workbench;
+  function createEmbedShadowHost(slot, testId, extraCss) {
     if (slot.hostEl && slot.mountEl) return slot;
-    const host = el("div", "workbench-shadow-host");
-    host.dataset.testid = "workbench-shadow-host";
+    const host = el("div", testId);
+    host.dataset.testid = testId;
     host.dataset.theme = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
     const shadow = host.attachShadow({ mode: "open" });
     const style = document.createElement("style");
@@ -4872,14 +4490,33 @@
       "  --font-sans: var(--tl-font);",
       "  --font-mono: var(--tl-mono);",
       "}",
-      window.AStackWorkbench?.BASE_THEME_CSS || "",
-      ".shell { padding: 0; }",
+      extraCss,
     ].join("\n");
     const mountEl = document.createElement("div");
     shadow.append(style, mountEl);
     slot.hostEl = host;
     slot.mountEl = mountEl;
     return slot;
+  }
+
+  function ensureDossierHost() {
+    return createEmbedShadowHost(
+      state.dossier,
+      "dossier-shadow-host",
+      [window.AStackWorkbench?.PR_DOSSIER_CSS || "", ".pd-card { border-radius: 12px; border: 1px solid var(--pd-border); }"].join("\n"),
+    );
+  }
+
+  function ensureWorkbenchHost() {
+    return createEmbedShadowHost(
+      state.workbench,
+      "workbench-shadow-host",
+      [
+        window.AStackWorkbench?.BASE_THEME_CSS || "",
+        window.AStackWorkbench?.PR_DOSSIER_CSS || "",
+        ".shell { padding: 0; }",
+      ].join("\n"),
+    );
   }
 
   function renderWorkbenchView() {

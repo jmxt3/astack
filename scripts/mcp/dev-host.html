@@ -50,8 +50,19 @@
   <header class="toolbar">
     <strong>AStack Dev Host</strong>
     <label>View <select id="view-select"></select></label>
+    <label id="scenario-wrap">Scenario
+      <select id="scenario-select">
+        <option value="">Fixture (pr-dossier.json)</option>
+        <option value="blocked">Blocked (3 reviewers)</option>
+        <option value="stale">Out of date (Stale)</option>
+        <option value="your-turn">Needs your approval</option>
+        <option value="ready">Safe to merge</option>
+        <option value="empty">Empty (0 files)</option>
+      </select>
+    </label>
     <label>Width
       <select id="width-select">
+        <option value="640">640px (Dossier)</option>
         <option value="800">800px (Inline)</option>
         <option value="420">420px (Workbench)</option>
         <option value="1280">1280px (Control Tower)</option>
@@ -79,6 +90,8 @@
   <script>
     const params = new URLSearchParams(window.location.search);
     const viewSel = document.getElementById("view-select");
+    const scenarioWrap = document.getElementById("scenario-wrap");
+    const scenarioSel = document.getElementById("scenario-select");
     const widthSel = document.getElementById("width-select");
     const themeSel = document.getElementById("theme-select");
     const msgCapToggle = document.getElementById("msg-cap-toggle");
@@ -89,6 +102,7 @@
     const statusBadge = document.getElementById("status-badge");
 
     let currentView = params.get("view") || "pr-dossier";
+    let currentScenario = params.get("scenario") || "";
     let currentWidth = Number(params.get("width")) || 800;
     let currentTheme = params.get("theme") === "dark" ? "dark" : "light";
     msgCapToggle.checked = params.get("messageCap") !== "0";
@@ -106,6 +120,8 @@
       frameBox.style.width = `${currentWidth}px`;
       widthSel.value = String(currentWidth);
       themeSel.value = currentTheme;
+      scenarioWrap.style.display = currentView === "pr-dossier" ? "flex" : "none";
+      scenarioSel.value = currentScenario;
     }
 
     function sendToFrame(msg) {
@@ -125,10 +141,11 @@
 
     async function loadSelectedView() {
       statusBadge.textContent = `Loading ${currentView}...`;
-      const fixRes = await fetch(`/api/fixture/${encodeURIComponent(currentView)}`);
+      const q = currentView === "pr-dossier" && currentScenario ? `?scenario=${encodeURIComponent(currentScenario)}` : "";
+      const fixRes = await fetch(`/api/fixture/${encodeURIComponent(currentView)}${q}`);
       activeFixture = fixRes.ok ? await fixRes.json() : {};
       frame.src = `/view/${encodeURIComponent(currentView)}?t=${Date.now()}`;
-      appendLog(`Mounted view="${currentView}" width=${currentWidth} theme=${currentTheme}`);
+      appendLog(`Mounted view="${currentView}"${currentScenario ? ` scenario=${currentScenario}` : ""} width=${currentWidth} theme=${currentTheme}`);
     }
 
     async function handleToolCallFromApp(name, args) {
@@ -257,6 +274,11 @@
 
     viewSel.addEventListener("change", () => {
       currentView = viewSel.value;
+      applyHostChrome();
+      loadSelectedView();
+    });
+    scenarioSel.addEventListener("change", () => {
+      currentScenario = scenarioSel.value;
       loadSelectedView();
     });
     widthSel.addEventListener("change", () => {
