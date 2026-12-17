@@ -697,7 +697,66 @@ test("Control Tower interactive controls mutate only on gestures, show trust-gat
     const dossierData = JSON.parse(
       fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "pr-dossier.json"), "utf8"),
     );
-    dossierData.viewModel.verifier.counts.important = 2;
+    dossierData.viewModel.verifier.attached = true;
+    dossierData.viewModel.verifier.verdict = "FAIL";
+    dossierData.viewModel.verifier.counts.important = 1;
+    dossierData.viewModel.critic.attached = true;
+    dossierData.viewModel.critic.position = "oppose";
+    dossierData.viewModel.reviewSummary.attachedAxesCount = 2;
+    dossierData.viewModel.reviewSummary.blockingCount = 2;
+    dossierData.viewModel.reviewSummary.totalCount = 2;
+    dossierData.viewModel.reviewSummary.axes.verifier = {
+      key: "verifier",
+      label: "Verifier",
+      attached: true,
+      status: "FAIL",
+      tone: "err",
+      stale: false,
+      blockingCount: 1,
+      totalCount: 1,
+    };
+    dossierData.viewModel.reviewSummary.axes.critic = {
+      key: "critic",
+      label: "Critique",
+      attached: true,
+      status: "oppose",
+      tone: "err",
+      stale: false,
+      blockingCount: 1,
+      totalCount: 1,
+    };
+    dossierData.viewModel.reviewSummary.items = [
+      {
+        axis: "verifier",
+        axisLabel: "Verifier",
+        id: "V-1",
+        severity: "important",
+        blocking: true,
+        category: "correctness",
+        title: "Mixed PRs can downgrade governance gate",
+        detail: "",
+        evidence: "Returns lowest category.",
+        suggestedFix: "Pick highest-risk category.",
+        file: "scripts/trust/internal/handoff.mjs",
+        line: 1711,
+        uri: null,
+      },
+      {
+        axis: "critic",
+        axisLabel: "Critique",
+        id: "SM-1",
+        severity: "important",
+        blocking: true,
+        category: "duplication",
+        title: "duplication",
+        detail: "Read-only allowlisted commands are denied when residual risk is blocked.",
+        evidence: "Falls through to evaluateDecisionTable.",
+        suggestedFix: "Short-circuit read-only commands before decision table.",
+        file: "scripts/trust/internal/handoff.mjs",
+        line: 1823,
+        uri: null,
+      },
+    ];
     dossierData.viewModel.actions.canFixImportant = true;
     dossierData.viewModel.actions.needsRerun = true;
 
@@ -706,29 +765,26 @@ test("Control Tower interactive controls mutate only on gestures, show trust-gat
     const dossierActions = { ...actions, stateKey: stableKey };
     renderPrDossier(panelA, dossierData, dossierActions);
 
-    const fixBtn = panelA.querySelectorAll("button").find((b) => b.textContent.includes("Fix 2 important"));
-    const rerunBtn = panelA.querySelectorAll("button").find((b) => b.textContent.includes("Re-run /pre-pr"));
-    assert.ok(fixBtn && rerunBtn, "Expected Fix important and Re-run /pre-pr buttons");
+    const fixBtn = panelA.querySelectorAll("button").find((b) => b.getAttribute("data-pd-action") === "fix_all");
+    assert.ok(fixBtn, "Expected Fix all 2 primary button");
+    assert.match(fixBtn.textContent, /Fix all 2/);
     fixBtn.click();
-    rerunBtn.click();
     await new Promise((r) => setTimeout(r, 0));
-    assert.equal(sendCalls, 1, "All four manual-skill buttons must resolve copy_only with zero sendMessage calls");
-    assert.equal(dom.copied.length, 4);
+    assert.equal(sendCalls, 1, "Manual-skill Fix all button must resolve copy_only with zero sendMessage calls");
+    assert.equal(dom.copied.length, 3);
 
-    // Toggle blockingOnly + activeAxis in panelA, then re-render into fresh panelB sharing stateKey
-    const axisBtn = panelA.querySelectorAll(".axis-card").find((b) => b.textContent.includes("Critique"));
-    assert.ok(axisBtn, "Expected Critique axis filter card");
-    axisBtn.click();
-    const blockingBtn = panelA.querySelectorAll("button").find((b) => b.textContent.startsWith("Blocking only"));
-    assert.ok(blockingBtn, "Expected Blocking only button");
-    blockingBtn.click();
+    // Filter by Design reviewer in panelA, expand problem, then re-render into fresh panelB sharing stateKey
+    const designBtn = panelA.querySelectorAll("button").find((b) => b.getAttribute("data-pd-reviewer") === "critic");
+    assert.ok(designBtn, "Expected Design reviewer filter button");
+    designBtn.click();
+    assert.match(panelA.textContent, /Design found 1 of the 2/);
 
     const panelB = document.createElement("div");
     renderPrDossier(panelB, dossierData, dossierActions);
-    const activeAxisB = panelB.querySelectorAll(".axis-card").find((b) => b.textContent.includes("Critique"));
-    assert.match(activeAxisB.className, /\bactive\b/);
-    const blockingBtnB = panelB.querySelectorAll("button").find((b) => b.textContent.startsWith("Blocking only"));
-    assert.match(blockingBtnB.className, /\bactive\b/);
+    const activeDesignB = panelB.querySelectorAll("button").find((b) => b.getAttribute("data-pd-reviewer") === "critic");
+    assert.match(activeDesignB.className, /\bis-active\b/);
+    assert.equal(activeDesignB.getAttribute("aria-pressed"), "true");
+    assert.ok(panelB.querySelector(".pd-problems"), "Problems panel should remain open across re-renders sharing stateKey");
   } finally {
     dom.cleanup();
   }

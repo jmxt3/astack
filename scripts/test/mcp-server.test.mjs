@@ -186,12 +186,12 @@ test("MCP stdio server handles initialize, tools, resources, dossier/audit/docto
       if (uri === "ui://astack/pr-dossier.html") {
         assert.match(content.text, /<meta name="astack-view" content="pr-dossier">/);
         assert.match(content.text, /Could not compile PR dossier\./);
-        assert.match(content.text, /Review First/);
-        assert.match(content.text, /Checked & ruled out/);
-        assert.match(content.text, /axis-grid/);
+        assert.match(content.text, /pd-card/);
+        assert.match(content.text, /How we know/);
+        assert.match(content.text, /What next/);
         assert.match(content.text, /tabular-nums/);
-        assert.match(content.text, /Review Findings/);
-        assert.match(content.text, /Blocking only/);
+        assert.match(content.text, /dz-draw/);
+        assert.match(content.text, /Found by all three reviewers/);
       }
       if (uri === "ui://astack/tla-viewer.html") {
         assert.match(content.text, /<meta name="astack-view" content="tla-viewer">/);
