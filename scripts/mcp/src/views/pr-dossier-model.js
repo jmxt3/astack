@@ -356,6 +356,7 @@ function describeProblemGroup(group, idx) {
       .flatMap((sp) => group.items.filter((it) => it.axis === sp.key))
       .map((it) => describeSource(it, title)),
     refs: speakers.map((it) => it.ref),
+    reportKeys: speakers.map((it) => it.axis),
     reviewers,
     reviewerKeys: reviewerSpecs.map((sp) => sp.key),
     blocking: blockers.length > 0,
@@ -507,6 +508,7 @@ function describeCheckProblem(check) {
     ...location,
     sources: [{ label: null, text: check.tech, ...location }],
     refs: [check.ref ?? `${check.id} check`],
+    reportKeys: spec ? [spec.key] : [],
     reviewers: spec ? [spec.label] : [],
     reviewerKeys: spec ? [spec.key] : [],
     blocking: true,
@@ -551,6 +553,17 @@ function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
  * Points at one entry of one report. Uses the ID only when it is safe to put in a prompt and unique in that
  * report. Otherwise uses the position, so two entries never share a reference.
  */
+/**
+ * Writes a path into a prompt. Paths with spaces or other scripts are quoted, so they read as one name.
+ * Returns "" for a path with quotes, backticks, line breaks, or hidden characters, which could read as instructions.
+ */
+function promptPath(value, maxLength = 160) {
+  const text = String(value ?? "");
+  if (!text || text.length > maxLength) return "";
+  if (/^[\w./:@+-]+$/.test(text)) return text;
+  return /^[\p{L}\p{N}\p{M} \w./:@+\-()[\]{}~,=&#$%!']+$/u.test(text) ? `"${text}"` : "";
+}
+
 function reportRef(item, peers) {
   const file = REPORT_FILES[item.axis] ?? "report";
   const position = peers.indexOf(item) + 1;
@@ -561,7 +574,8 @@ function reportRef(item, peers) {
   const entry = isExact ? id : `${item.axis === "critic" ? "smell" : "finding"} ${position}`;
   // The location lets the agent notice a report that was replaced after the person read this card.
   const { fullWhere } = describeLocation(normalizePath(item.file), item.line);
-  return `${file} ${entry}${fullWhere && /^[\w./:@+-]{1,160}$/.test(fullWhere) ? ` (${fullWhere})` : ""}`;
+  const where = promptPath(fullWhere);
+  return `${file} ${entry}${where ? ` (${where})` : ""}`;
 }
 
 function synthesizeProblems(vm, { state, reviewers, failedChecks }) {
@@ -847,15 +861,17 @@ function buildHowLead(reviewers) {
 }
 
 /** Names each problem by its report entries, so the agents fix the same list that the card shows. */
-/** Names each report the prompt relies on by the commit it reviewed and its file fingerprint. */
+/** Names each report the prompt relies on by its file, the commit it reviewed, and its fingerprint. */
 function describeReports(problems, axes) {
-  const refs = problems.flatMap((p) => p.refs);
+  const used = new Set(problems.flatMap((p) => p.reportKeys));
   return Object.entries(REPORT_FILES)
-    .filter(([, file]) => refs.some((ref) => ref.startsWith(`${file} `)))
+    .filter(([key]) => used.has(key))
     .map(([key, file]) => {
       const commit = String(axes?.[key]?.verifiedHead ?? "");
-      const digest = String(axes?.[key]?.reportDigest ?? "");
+      const digest = String(axes?.[key]?.reportFile?.sha256 ?? "");
+      const filePath = promptPath(String(axes?.[key]?.reportFile?.path ?? "").replace(/\\/g, "/"), 400);
       const facts = [
+        filePath ? `file ${filePath}` : "",
         /^[0-9a-f]{7,40}$/i.test(commit) ? `reviewed commit ${commit}` : "",
         /^[0-9a-f]{64}$/i.test(digest) ? `sha256 ${digest.slice(0, 12)}` : "",
       ].filter(Boolean);
@@ -870,9 +886,8 @@ function buildFixPrompt(problems, { needsApproval, reviewRound, axes }) {
     reports.length > 0
       ? ` Before you edit, check that these are still the same reports: ${reports.join("; ")}. If one changed, stop and ask me again.`
       : "";
-  const scope = reports.length > 0 ? ", for these reports only" : "";
   const approval = needsApproval
-    ? ` I approve one more fix round${reviewRound > 0 ? ` after round ${reviewRound}` : ""}${scope}.`
+    ? ` I approve one more fix round${reviewRound > 0 ? ` after round ${reviewRound}` : ""}, for this list only.`
     : "";
   return `/astack-mode Fix ${plural(problems.length, "blocking problem")}, then re-verify on HEAD: ${list}.${recheck}${approval}`;
 }

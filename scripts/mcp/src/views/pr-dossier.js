@@ -106,14 +106,17 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
 
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
-  uiState.shown = { targetRoot, data, actions };
+  const card = domEl("section", "pd-card");
+  uiState.view = { data, card, targetRoot, rerender, setStatus };
   /**
-   * False once the host drew another dossier here or removed this panel (a workbench tab change),
-   * so late async work must not touch what the person sees now.
+   * The view that shows this dossier now, for async work that finishes late. The host may have redrawn it
+   * with new actions or in a new panel. Null when another dossier, tab, or error replaced it.
    */
-  const isStillShown = () =>
-    targetRoot.isConnected !== false &&
-    uiState.shown.targetRoot === targetRoot && uiState.shown.data === data && uiState.shown.actions === actions;
+  const currentView = () => {
+    const { view } = uiState;
+    const isShown = view.card.parentNode === view.targetRoot && view.targetRoot.isConnected !== false;
+    return view.data === data && isShown ? view : null;
+  };
   const hostCaps = actions?.hostCaps || {};
 
   let scrollTargetPanel = null;
@@ -145,10 +148,11 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     const copied = await copy((msg) => {
       lastStatus = msg;
     });
-    if (!isStillShown()) return;
+    const view = currentView();
+    if (!view) return;
     uiState.copiedKey = copied ? copyKey : null;
-    rerender();
-    if (lastStatus) setStatus(lastStatus);
+    view.rerender();
+    if (lastStatus) view.setStatus(lastStatus);
   };
 
   const openReviewerProblems = (axisKey) => {
@@ -171,24 +175,25 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       actions,
       setStatus: (msg) => {
         lastStatus = msg;
-        if (isStillShown()) setStatus(msg);
+        currentView()?.setStatus(msg);
       },
       label,
       manualOnly: true,
     });
-    if (!isStillShown()) return;
+    const view = currentView();
+    if (!view) return;
     if (res?.mode === "sent" && res?.ok) {
       uiState.working = true;
       uiState.panel = null;
       uiState.who = null;
       uiState.pick = -1;
       uiState.copiedKey = null;
-      rerender();
+      view.rerender();
       return;
     }
     uiState.copiedKey = res?.copied ? copyKey : null;
-    rerender();
-    if (lastStatus) setStatus(lastStatus);
+    view.rerender();
+    if (lastStatus) view.setStatus(lastStatus);
   };
 
   const openFileOrCopy = (uri, filePath, line, copyKey) => {
@@ -199,7 +204,6 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     void showCopyResult(copyKey, (onStatus) => copyText(`${filePath}:${line || 1}`, "file path", onStatus));
   };
 
-  const card = domEl("section", "pd-card");
   card.setAttribute("aria-label", "AStack PR dossier");
 
   // 1. Header: Concentric 3-ring emblem + plain verdict + subtle context line
@@ -645,12 +649,13 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
         async () => {
           try {
             await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
-            if (!isStillShown()) return;
+            const view = currentView();
+            if (!view) return;
             uiState.copiedKey = "ctx";
-            rerender();
-            setStatus("Attached dossier summary to your next message.");
+            view.rerender();
+            view.setStatus("Attached dossier summary to your next message.");
           } catch (err) {
-            if (isStillShown()) setStatus(`Could not attach context: ${err.message}`);
+            currentView()?.setStatus(`Could not attach context: ${err.message}`);
           }
         },
       );

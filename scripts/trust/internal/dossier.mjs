@@ -921,11 +921,11 @@ export function compilePrDossier({
   const { boundaries } = loadBoundaries(workspaceDir);
   const clusters = clusterChangedFiles(fileEntries);
 
-  // Fingerprints of the exact report files shown, so a fix prompt can tell when one was replaced.
-  const reportDigests = { verifier: null, critic: null, security: null };
+  // The exact report files shown, so a fix prompt names the right file and can tell when it was replaced.
+  const reportFiles = { verifier: null, critic: null, security: null };
   const readReport = (axis, reportPath) => {
     const bytes = fs.readFileSync(reportPath);
-    reportDigests[axis] = createHash("sha256").update(bytes).digest("hex");
+    reportFiles[axis] = { path: reportPath, sha256: createHash("sha256").update(bytes).digest("hex") };
     return JSON.parse(bytes.toString("utf8"));
   };
 
@@ -1400,7 +1400,7 @@ export function compilePrDossier({
     proveTest,
     critic,
     security,
-    reportDigests,
+    reportFiles,
     backPressure,
     clusters,
     screenshots: screenshots.filter(Boolean),
@@ -1814,7 +1814,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: verifierObj.attached ? verifierObj.verdictTone : "neutral",
       stale: verifierObj.stale,
       verifiedHead: verifierObj.verifiedHead,
-      reportDigest: verifierObj.reportDigest,
+      reportFile: verifierObj.reportFile,
       blockingCount: verifierObj.counts.important,
       totalCount: verifierObj.counts.all,
       summary:
@@ -1832,7 +1832,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: criticObj.attached ? criticObj.tone : "neutral",
       stale: criticObj.stale,
       verifiedHead: criticObj.headSha,
-      reportDigest: criticObj.reportDigest,
+      reportFile: criticObj.reportFile,
       blockingCount: criticObj.position === "oppose" ? Math.max(1, criticItems.length) : 0,
       totalCount: criticItems.length,
       summary:
@@ -1850,7 +1850,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: securityObj.attached ? securityObj.tone : "neutral",
       stale: securityObj.stale,
       verifiedHead: securityObj.headSha,
-      reportDigest: securityObj.reportDigest,
+      reportFile: securityObj.reportFile,
       blockingCount: securityObj.importantCount,
       totalCount: securityObj.counts.all,
       summary:
@@ -2259,7 +2259,7 @@ export function buildDossierViewModel({
     verifiedHead: evidence.verifier?.headSha
       ? String(evidence.verifier.headSha).slice(0, 7)
       : null,
-    reportDigest: evidence.reportDigests?.verifier ?? null,
+    reportFile: evidence.reportFiles?.verifier ?? null,
     reviewMdChecked: Boolean(findingsDoc?.reviewMdCompliance?.checked),
     reviewMdViolations: reviewViolations,
     counts: {
@@ -2277,7 +2277,7 @@ export function buildDossierViewModel({
     tone: criticTone,
     stale: criticStale,
     headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
-    reportDigest: evidence.reportDigests?.critic ?? null,
+    reportFile: evidence.reportFiles?.critic ?? null,
     strongestObjection: evCritic?.strongestObjection ?? null,
     plainSummary: readDisplayText(evCritic?.plainSummary),
     assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
@@ -2299,7 +2299,7 @@ export function buildDossierViewModel({
     tone: securityTone,
     stale: securityStale,
     headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
-    reportDigest: evidence.reportDigests?.security ?? null,
+    reportFile: evidence.reportFiles?.security ?? null,
     summary: evSec?.summary ?? null,
     plainSummary: readDisplayText(evSec?.plainSummary),
     importantCount: securityImportantCount,

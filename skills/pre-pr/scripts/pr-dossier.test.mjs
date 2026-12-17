@@ -327,13 +327,13 @@ test("compilePrDossier preserves rebase match across repeated runs, rejects stal
     const runSha1 = compilePrDossier({ cwd: repo, baseRef: "main", artifactDir, findingsPath: customFindings });
     assert.equal(runSha1.evidence.freshness, "fresh");
     assert.equal(runSha1.evidence.roundState, "verified");
-    const fileDigest = createHash("sha256").update(fs.readFileSync(customFindings)).digest("hex");
-    assert.equal(
-      buildDossierViewModel({ evidence: runSha1.evidence, findingsDoc: runSha1.findingsDoc }).reviewSummary.axes.verifier.reportDigest,
-      fileDigest,
-      "The card carries the fingerprint of the report file it shows",
+    const sha256 = createHash("sha256").update(fs.readFileSync(customFindings)).digest("hex");
+    assert.deepEqual(
+      buildDossierViewModel({ evidence: runSha1.evidence, findingsDoc: runSha1.findingsDoc }).reviewSummary.axes.verifier.reportFile,
+      { path: path.resolve(customFindings), sha256 },
+      "The card carries the path and fingerprint of the report file it shows",
     );
-    assert.equal(runSha1.evidence.reportDigests.security, null);
+    assert.equal(runSha1.evidence.reportFiles.security, null);
 
     execFileSync("git", ["commit", "--amend", "-m", "rebased commit message"], { cwd: repo, stdio: "ignore" });
     const sha2 = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();

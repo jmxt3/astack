@@ -74,7 +74,7 @@ The card never writes its own opinion. It shows what the Stage 5 reviewers wrote
 - **Failed checks.** Every failed automatic check is on the list, even when reviewers also found problems. The card leaves out only the parts that a blocking finding already covers: a `REVIEW.md` violation that starts with the finding's `ruleRef`, or a weakened test file with a `test_weakening` finding.
 - **Escalations.** `ESCALATE_HUMAN` always reads "Needs your call", even when the report also lists blockers.
 - **Approval.** After the last review round, or when a reviewer escalates, the fix button reads "Approve and fix", because the prompt it copies also approves one more round.
-- **Fix prompt.** It names only blocking entries and their locations. For each report it gives the commit that reviewer checked and a SHA-256 prefix of the file, and it tells the agent to stop and ask again if a file changed. An approval names the round it follows and covers only those files.
+- **Fix prompt.** It names only blocking entries and their locations. For each report it gives the file's path, the commit that reviewer checked, and a SHA-256 prefix, and it tells the agent to stop and ask again if a file changed. An approval names the round it follows and covers only the listed problems, failed checks included.
 - **No answer yet.** When `pr-verifier` has not run, the card says "Not checked yet" and offers no **Approve** button.
 - **Older reports.** These fields are optional, and a malformed one counts as missing, so bad wording never invalidates a report. Without them, the card shows the technical `claim` and joins findings only when their wording and lines are close.
 
@@ -84,7 +84,7 @@ Run `node scripts/mcp/dev-host.mjs` and pick a **Scenario** to see each state.
 
 Both the PR Dossier CLI and the Architecture Audit CLI export standalone static artifacts that share the same payloads and view renderers as the MCP App views.
 
-- **Export a standalone PR Dossier HTML report.** This writes [`scripts/mcp/ui/static-pr-dossier.html`](../scripts/mcp/ui/static-pr-dossier.html) (`73.4 KB` template, `0` `node_modules` inputs) with a `<noscript>` Markdown fallback and zero external network URLs:
+- **Export a standalone PR Dossier HTML report.** This writes [`scripts/mcp/ui/static-pr-dossier.html`](../scripts/mcp/ui/static-pr-dossier.html) (`73.7 KB` template, `0` `node_modules` inputs) with a `<noscript>` Markdown fallback and zero external network URLs:
 
 ```bash
 node skills/pre-pr/scripts/pr-dossier.mjs --format html --out pr-dossier.html
