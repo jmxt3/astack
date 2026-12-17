@@ -38,6 +38,11 @@
       "type": "string",
       "minLength": 1
     },
+    "plainSummary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One or two short sentences, about 200 characters, for a reader who has not seen the code: what this change does, then what would go wrong if it merged now (skip that part when nothing would)."
+    },
     "findings": {
       "type": "array",
       "items": {
@@ -70,10 +75,36 @@
           },
           "file": { "type": "string", "minLength": 1 },
           "line": { "type": "integer", "minimum": 1 },
-          "ruleRef": { "type": "string" },
+          "ruleRef": {
+            "type": "string",
+            "description": "Rule name that starts the matching reviewMdCompliance violation, such as \"Invariant 2\"."
+          },
           "claim": { "type": "string", "minLength": 1 },
           "evidence": { "type": "string", "minLength": 1 },
-          "suggestedFix": { "type": "string", "minLength": 1 }
+          "suggestedFix": { "type": "string", "minLength": 1 },
+          "symbol": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the one function, class, or constant that must change, exactly as written in the file. The PR dossier lists a problem once when different reviewers name the same symbol in the same file."
+          },
+          "plain": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["problem", "fix"],
+            "description": "The same finding for a reader who has not seen the code. No file names, symbols, or IDs.",
+            "properties": {
+              "problem": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One sentence, about 90 characters: what goes wrong for a person."
+              },
+              "fix": {
+                "type": "string",
+                "minLength": 1,
+                "description": "One sentence, about 90 characters, starting with a verb."
+              }
+            }
+          }
         }
       }
     },

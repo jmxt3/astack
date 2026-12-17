@@ -43,13 +43,14 @@ Run the independent read-only Stage 5 evaluators in parallel (`Workspace: "inher
    - Spawn `security-auditor` (`agents/security-auditor.md`) whenever the diff touches auth, crypto, untrusted parsing/network/shell boundaries, hooks, `scripts/trust/**`, `.agents/**`, `REVIEW.md`, `sidecar.json`, `mcp_config.json`, dependencies, secrets, or Tier 2/3 files.
    - Persist validated output via `record_review_report` (`kind: "security"`) or `--record-report security --input -`.
 4. **Re-compile multi-axis dossier (no score merging):**
+   - Every report carries `plainSummary`, and every finding or smell carries `plain` (`problem`, `fix`) and, where one symbol owns the problem, `symbol`. The card leads with those words, and it lists a problem once when different reviewers name the same `symbol` in the same file. Keep the reviewers independent: never show one reviewer another's report, and never rewrite their words yourself.
    - Confirm `git status --short` in the parent workspace remains clean of auditor edits.
    - Re-run `compile_pr_dossier` in the parent conversation (rendering the unified multi-axis Review Findings PR Dossier card inline while the `AStack` sidecar Dossier view reflects all attached reports) and `pr-dossier.mjs` passing `--findings`, `--critique`, and (when run) `--security-findings`. Each axis renders separately without merging or reranking verdicts; `critic.position === "oppose"`, `prove-test: FAILED`, or any `security` `important` finding blocks `autoMergeEligible`.
 
 ## 3. Remediation Loop (3-Round Cap)
 
 - If `pr-verifier` reports `FAIL`, `design-critic` returns `oppose`, `prove-test` returns `FAILED`, or `security-auditor` reports an `important` finding, fix the verified issue, rerun verification, and re-run `/pre-pr` up to `maxReviewRounds` (default `3`).
-- At round 3 failure (or after two disproven hypotheses), stop autonomous retries (`roundState: "escalated"`) and escalate to the human reviewer with `<artifact-dir>/pr-review.md`.
+- At round 3 failure (or after two disproven hypotheses), stop autonomous retries (`roundState: "escalated"`) and escalate to the human reviewer with `<artifact-dir>/pr-review.md`. Start one more round only when the human approves it in chat; the dossier card's fix prompt states that approval.
 
 ## 4. Human Review Gate
 

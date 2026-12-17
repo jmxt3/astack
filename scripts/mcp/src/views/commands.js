@@ -44,8 +44,8 @@ export async function dispatchSlashPrompt(
   const manualMode = actions?.h2Policy?.manualOnlySkills ?? "copy_only";
   const copyOnly = !canSend || (manualOnly && manualMode === "copy_only");
   if (copyOnly) {
-    copyText(trimmed, label, setStatus);
-    return { mode: "copy_only", ok: true };
+    const copied = await copyText(trimmed, label, setStatus);
+    return { mode: "copy_only", ok: true, copied };
   }
   setStatus(`Sending ${label} to chat...`);
   try {
@@ -56,8 +56,10 @@ export async function dispatchSlashPrompt(
     setStatus(`Sent ${label} to chat.`);
     return { mode: "sent", ok: true };
   } catch (err) {
-    copyText(trimmed, label, (msg) => setStatus(`Could not send (${err?.message || "host error"}). ${msg}`));
-    return { mode: "copy_fallback", ok: false, error: err?.message || "host error" };
+    const copied = await copyText(trimmed, label, (msg) =>
+      setStatus(`Could not send (${err?.message || "host error"}). ${msg}`),
+    );
+    return { mode: "copy_fallback", ok: false, copied, error: err?.message || "host error" };
   }
 }
 

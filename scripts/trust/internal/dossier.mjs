@@ -227,6 +227,23 @@ function parseNumstatAndFirstLines(numstatText, diffText) {
   return [...stats.values()].map((entry) => ({ ...entry, firstLine: entry.firstLine ?? 1 }));
 }
 
+function readDisplayText(value) {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/**
+ * Reads the optional display fields of a finding or smell. A malformed one counts as missing: the validators
+ * ignore these fields on purpose, because bad wording must never cost us a report or its verdict.
+ */
+function readDisplayFields(item) {
+  const problem = readDisplayText(item.plain?.problem);
+  const fix = readDisplayText(item.plain?.fix);
+  return {
+    symbol: readDisplayText(item.symbol),
+    plain: problem || fix ? { problem, fix } : null,
+  };
+}
+
 /**
  * Validates a `findings.json` document emitted by `pr-verifier` or incident-replay evals.
  */
@@ -1592,13 +1609,19 @@ function buildGuardrailRows({
 
   const capPct = Math.round((assertionSummary.maxAllowedRatio ?? 0.25) * 100);
   const ratioPct = Math.round((assertionSummary.weakeningRatio ?? 0) * 100);
+  // One file can trip this check while the total ratio stays under the cap.
+  const weakenedFiles = assertionSummary.flaggedFiles?.length ?? 0;
+  const weakeningReason =
+    ratioPct > capPct || weakenedFiles === 0
+      ? `ratio ${ratioPct}% > ${capPct}% cap`
+      : `${weakenedFiles} test ${weakenedFiles === 1 ? "file" : "files"} over the ${capPct}% cap`;
   const testIntegrityRow = assertionSummary.flagged
     ? {
         id: "test_integrity",
         label: "Test integrity",
         tone: "err",
         status: "FAIL",
-        detail: `+${assertionSummary.added}/-${assertionSummary.removed} (ratio ${ratioPct}% > ${capPct}% cap)`,
+        detail: `+${assertionSummary.added}/-${assertionSummary.removed} (${weakeningReason})`,
       }
     : {
         id: "test_integrity",
@@ -1701,6 +1724,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: f.file || null,
       line: f.line || 1,
       uri: f.uri || null,
+      ...readDisplayFields(f),
     });
   }
   const criticItems = [];
@@ -1722,6 +1746,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: sm.file || null,
       line: sm.line ?? null,
       uri: sm.uri || null,
+      ...readDisplayFields(sm),
     });
   }
   if (
@@ -1766,6 +1791,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: f.file || null,
       line: f.line || 1,
       uri: f.uri || null,
+      ...readDisplayFields(f),
     });
   }
 
@@ -1785,6 +1811,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
         (verifierObj.attached
           ? `${verifierObj.counts.important} important · ${verifierObj.counts.nit} nit`
           : "Not run yet"),
+      plainSummary: verifierObj.plainSummary,
     },
     critic: {
       key: "critic",
@@ -1801,6 +1828,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
         (criticObj.attached
           ? `Cost ${criticObj.maintainabilityCost || "n/a"} · ${criticObj.smells.length} smell(s)`
           : "Adversarial design audit"),
+      plainSummary: criticObj.plainSummary,
     },
     security: {
       key: "security",
@@ -1817,6 +1845,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
         (securityObj.attached
           ? `${securityObj.importantCount} important · ${securityObj.counts.all} total`
           : "Conditional trust audit"),
+      plainSummary: securityObj.plainSummary,
     },
   };
 
@@ -2108,10 +2137,14 @@ export function buildDossierViewModel({
                   : basePolicy.riskPolicyModifiedInPr
                     ? ".agents/risk-policy.json was modified inside this PR."
                     : "A blocking risk signal fired on this diff.");
+    const round = Number(evidence.reviewRound ?? 0);
+    const maxRounds = Number(evidence.maxReviewRounds ?? 3);
     next =
-      importantCount > 0 || securityBlocked
-        ? "Fix the verified important findings and re-run /pre-pr on HEAD."
-        : "Resolve the failing guardrail above and re-run verification on HEAD.";
+      round >= maxRounds
+        ? `Review round limit reached (${round}/${maxRounds}). Stop and ask a human to approve another fix round.`
+        : importantCount > 0 || securityBlocked
+          ? "Fix the verified important findings and re-run /pre-pr on HEAD."
+          : "Resolve the failing guardrail above and re-run verification on HEAD.";
     primaryAction =
       importantCount > 0
         ? { id: "fix_important", label: `Fix ${importantCount} important` }
@@ -2206,6 +2239,7 @@ export function buildDossierViewModel({
     verdict,
     verdictTone,
     summary: findingsDoc?.summary ?? null,
+    plainSummary: readDisplayText(findingsDoc?.plainSummary),
     stale: verifierStale,
     verifiedHead: evidence.verifier?.headSha
       ? String(evidence.verifier.headSha).slice(0, 7)
@@ -2228,6 +2262,7 @@ export function buildDossierViewModel({
     stale: criticStale,
     headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
     strongestObjection: evCritic?.strongestObjection ?? null,
+    plainSummary: readDisplayText(evCritic?.plainSummary),
     assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
       ? evCritic.assumptionsIntroduced
       : [],
@@ -2248,6 +2283,7 @@ export function buildDossierViewModel({
     stale: securityStale,
     headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
     summary: evSec?.summary ?? null,
+    plainSummary: readDisplayText(evSec?.plainSummary),
     importantCount: securityImportantCount,
     counts: {
       all: securityFindingsDoc ? securityAllFindings.length : Number(evidence.security?.totalFindings ?? 0),
@@ -2313,6 +2349,7 @@ export function buildDossierViewModel({
     critic: criticObj,
     security: securityObj,
     reviewSummary,
+    missingMitigations: Array.isArray(ra?.missingMitigations) ? ra.missingMitigations : [],
     backPressure,
     actions: {
       canOpenPrReview: Boolean(prReviewUri),

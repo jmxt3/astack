@@ -33,15 +33,19 @@ export function renderErrorCard(title, message, root = null) {
   host.replaceChildren(shell);
 }
 
-export function copyText(text, label, onStatus = renderStatus) {
+/** Resolves to true only when the clipboard took the text. Otherwise the status shows it for a manual copy. */
+export async function copyText(text, label, onStatus = renderStatus) {
+  let copied = false;
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    navigator.clipboard.writeText(text).then(
-      () => onStatus(`Copied ${label}: ${text}`),
-      () => onStatus(`Copy ready (${label}): ${text}`),
-    );
-    return;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      copied = false;
+    }
   }
-  onStatus(`Copy ready (${label}): ${text}`);
+  onStatus(`${copied ? "Copied" : "Copy ready"} ${copied ? label : `(${label})`}: ${text}`);
+  return copied;
 }
 
 export function toneClass(tone) {

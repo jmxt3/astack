@@ -257,7 +257,7 @@ test("buildDossierPresentation maps all 4 decision modes and deduplicates cross-
   assert.equal(presBlocked.problems[0].by, "Found by all three reviewers");
   assert.equal(presBlocked.problems[0].where, "handoff.mjs:572");
   assert.equal(presBlocked.problems[1].by, "Found by Correctness");
-  assert.equal(presBlocked.whatNext.primary.label, "Fix all 2");
+  assert.equal(presBlocked.whatNext.primary.label, "Approve and fix all 2", "At the round limit the button says that it approves");
 
   const stale = buildDossierPresentation(makePayload({ freshness: "stale_head", verdict: "PASS" }));
   assert.equal(stale.headline, "Check it again");
@@ -358,7 +358,8 @@ test("renderPrDossier handles disclosures, copy-only vs sent working state, path
     const emptyPayload = makePayload({ freshness: "missing_receipts", tier: 0, category: "docs", verdict: null, files: [] });
     emptyPayload.viewModel.guardrails = [];
     renderPrDossier(dom.root, emptyPayload, {});
-    assert.match(dom.root.textContent, /Check it again/);
+    assert.match(dom.root.textContent, /Not checked yet/);
+    assert.match(dom.root.textContent, /Start the check/);
     dom.root.querySelector('[data-pd-panel-trigger="files"]').click();
     assert.match(dom.root.textContent, /No changed files against the base branch/);
     dom.root.querySelector('[data-pd-panel-trigger="checks"]').click();
@@ -444,7 +445,7 @@ test("renderPrDossier handles disclosures, copy-only vs sent working state, path
 
 test("buildDossierPresentation keeps unrelated line-1 items separate, prioritizes blocking items, and preserves guardrail blockers beside nits", () => {
   const unrelatedLine1 = makePayload({
-    verdict: "FAIL",
+    verdict: "PASS_WITH_NOTES",
     findings: [
       { id: "V1", severity: "nit", category: "correctness", file: "scripts/trust/internal/handoff.mjs", line: 1, claim: "Rename local helper variable", evidence: "Naming nit.", suggestedFix: "Use camelCase." },
     ],
@@ -468,5 +469,335 @@ test("buildDossierPresentation keeps unrelated line-1 items separate, prioritize
   assert.equal(presGuard.mode, "defect_blocked");
   assert.equal(presGuard.problems.length, 2, "Non-blocking nit must not hide guardrail blocker");
   assert.equal(presGuard.problemActionCount, 1);
-  assert.equal(presGuard.whatNext.primary.label, "Fix this problem");
+  assert.equal(presGuard.whatNext.primary.label, "Approve and fix it");
+});
+
+const HANDOFF = "scripts/trust/internal/handoff.mjs";
+const ALLOWLIST = "scripts/trust/internal/command-allowlist.mjs";
+
+function finding(id, file, line, symbol, claim, problem) {
+  return {
+    id,
+    severity: "important",
+    category: "security",
+    file,
+    line,
+    claim,
+    evidence: `${claim} (evidence).`,
+    suggestedFix: `Technical fix for ${id}.`,
+    ...(symbol ? { symbol } : {}),
+    ...(problem ? { plain: { problem, fix: `Plain fix for ${id}` } } : {}),
+  };
+}
+
+const CRITIC = {
+  position: "oppose",
+  strongestObjection: "Reads are denied",
+  assumptionsIntroduced: [],
+  maintainabilityCost: "high",
+  simplerAlternative: "Extract guards",
+  wouldStrangerUnderstand: false,
+};
+
+const CLEAR_CRITIC = { ...CRITIC, position: "no-objection", strongestObjection: "None", maintainabilityCost: "low", smells: [] };
+
+test("card joins findings only when different reviewers name the same symbol in the same file", () => {
+  const payload = makePayload({
+    verdict: "FAIL",
+    findings: [
+      finding("V1", HANDOFF, 572, "extractInvokedPackageScript", "misses =value flags", "Some npm commands are checked against the wrong folder"),
+      finding("V2", HANDOFF, 1060, "touchesCdPluginTrust", "partial verb denylist", "Some commands can delete protected files"),
+      finding("V3", HANDOFF, 40, "readPolicy", "reads policy twice", "The policy can change while it is read"),
+      finding("V4", HANDOFF, 44, "readPolicy", "ignores read errors", "A broken policy file is ignored"),
+    ],
+    securityFindings: [
+      finding("S1", HANDOFF, 531, "`extractInvokedPackageScript()`", "misses backslash escapes", "Npm can hide the script it runs"),
+      finding("S2", ALLOWLIST, 1060, "touchesCdPluginTrust", "same name, other file", "A copy of the guard is also incomplete"),
+      finding("S3", HANDOFF, 41, "readPolicy", "reads policy twice", "The policy can change while it is read"),
+    ],
+    critic: {
+      ...CRITIC,
+      smells: [{ kind: "parser", file: HANDOFF, line: 529, symbol: "extractInvokedPackageScript", detail: "drops taintedVars", plain: { problem: "Odd commands are read wrong", fix: "Share one parser" } }],
+    },
+  });
+  const pres = buildDossierPresentation(payload);
+  const joined = pres.problems.filter((p) => p.sources.length > 1);
+  assert.equal(joined.length, 1, "Lines 572, 531, and 529 join by symbol; another file and an ambiguous symbol do not");
+  assert.equal(joined[0].by, "Found by all three reviewers");
+  assert.equal(joined[0].title, "Some npm commands are checked against the wrong folder.");
+  assert.equal(joined[0].fix, "Plain fix for V1.");
+  assert.deepEqual(
+    joined[0].sources.map((source) => [source.label, source.text, source.where]),
+    [
+      ["Correctness", "misses =value flags (evidence).", "handoff.mjs:572"],
+      ["Design", "drops taintedVars.", "handoff.mjs:529"],
+      ["Security", "misses backslash escapes (evidence).", "handoff.mjs:531"],
+    ],
+    "Each reviewer's own words must survive the join",
+  );
+  assert.equal(pres.problems.length, 6);
+  assert.deepEqual(pres.reviewers.map((r) => r.statusText), ["Says no", "Says no", "Says no"]);
+});
+
+test("card leads with plain words and falls back to technical text for older reports", () => {
+  const blocked = makePayload({
+    verdict: "FAIL",
+    findings: [finding("V1", HANDOFF, 572, "extractInvokedPackageScript", "misses =value flags")],
+  });
+  const legacy = buildDossierPresentation(blocked);
+  assert.equal(legacy.problems[0].title, "misses =value flags.");
+  assert.equal(legacy.problems[0].fix, "Technical fix for V1.");
+  assert.match(legacy.whyText, /Correctness found 1 problem that must be fixed first\.$/);
+
+  blocked.findingsDoc.plainSummary = "This decides what agents may do. A risky change could merge by itself";
+  blocked.viewModel = buildDossierViewModel(blocked);
+  assert.equal(buildDossierPresentation(blocked).whyText, "This decides what agents may do. A risky change could merge by itself.");
+});
+
+test("card never turns a missing or undecided review into a yes", () => {
+  const governance = [{ id: "touches_governance", severity: 3, weight: 0.55, evidence: HANDOFF }];
+  const nobody = buildDossierPresentation(makePayload({ verdict: null, signals: governance }));
+  assert.equal(nobody.mode, "policy_gate");
+  assert.equal(nobody.headline, "Not checked yet");
+  assert.match(nobody.whyText, /We cannot say if it is safe until the reviewers look at it\.$/);
+  assert.equal(nobody.whatNext.primary.id, "check_again");
+  assert.equal(nobody.whatNext.secondary, null, "Nothing to approve before anyone has checked");
+
+  const undecided = buildDossierPresentation(makePayload({ verdict: "ESCALATE_HUMAN", signals: governance, critic: CLEAR_CRITIC, securityFindings: [] }));
+  assert.equal(undecided.reviewers[0].statusText, "Needs your call");
+  assert.equal(undecided.headline, "Your turn to decide");
+
+  const concerned = buildDossierPresentation(
+    makePayload({ verdict: "PASS", signals: governance, securityFindings: [], critic: { ...CLEAR_CRITIC, position: "concerns", strongestObjection: "Two owners" } }),
+  );
+  assert.equal(concerned.reviewers[1].statusText, "Has concerns");
+  assert.equal(concerned.headline, "Your turn to decide");
+});
+
+test("card lists failed checks beside reviewer problems, and the fix prompt names the same list", () => {
+  const payload = makePayload({
+    verdict: "FAIL",
+    findings: [finding("V1", HANDOFF, 572, "extractInvokedPackageScript", "misses =value flags", "Wrong folder")],
+    signals: [{ id: "scope_drift", severity: 3, weight: 0.55, evidence: "outside intent scope: README.md, LICENSE" }],
+  });
+  payload.evidence.intent = { ...payload.evidence.intent, inScope: false, driftedFiles: ["README.md", "LICENSE"] };
+  payload.findingsDoc.findings[0].ruleRef = "REVIEW.md#1";
+  payload.findingsDoc.reviewMdCompliance.violations = ["REVIEW.md#1"];
+  payload.viewModel = buildDossierViewModel(payload);
+  const pres = buildDossierPresentation(payload);
+  assert.deepEqual(
+    pres.problems.map((p) => [p.title, p.by]),
+    [
+      ["Wrong folder.", "Found by Correctness"],
+      ["It changed 2 files outside the plan you set.", "Found by automated checks"],
+    ],
+    "The scope signal and its guardrail are one problem; the finding names the broken rule",
+  );
+  assert.match(pres.whyText, /Correctness found 1 problem that must be fixed first\. Automated checks found 1 more\.$/);
+  assert.match(pres.whatNext.primary.prompt, /HEAD: 1\) findings\.json V1; 2\) intent_scope check\./);
+  assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after the 3-round limit\./);
+  assert.match(pres.footer.checks.lead, /^Two checks failed\./);
+
+  payload.evidence.reviewRound = 1;
+  payload.viewModel = buildDossierViewModel(payload);
+  const early = buildDossierPresentation(payload);
+  assert.equal(early.whatNext.sub, "Review try 1 of 3.", "An escalated round 1 has tries left");
+  assert.doesNotMatch(early.whatNext.primary.prompt, /I approve/);
+  assert.equal(early.whatNext.primary.label, "Fix all 2");
+
+  payload.findingsDoc.findings = [];
+  payload.viewModel = buildDossierViewModel(payload);
+  assert.ok(
+    buildDossierPresentation(payload).problems.some((p) => p.title === "The change breaks 1 rule in REVIEW.md." && p.by === "Found by Correctness"),
+  );
+});
+
+test("card marks only outdated answers as out of date and pins only the files worth reading", () => {
+  const files = [
+    { path: HANDOFF, line: 10, additions: 12, deletions: 2 },
+    { path: ALLOWLIST, line: 1, additions: 4, deletions: 0 },
+  ];
+  const staleNo = makePayload({ verdict: "PASS", files, critic: { ...CRITIC, smells: [{ kind: "x", file: HANDOFF, line: 5, detail: "Split ownership" }] } });
+  staleNo.evidence.critic.stale = true;
+  staleNo.viewModel = buildDossierViewModel(staleNo);
+  const pres = buildDossierPresentation(staleNo);
+  assert.deepEqual(pres.reviewers.map((r) => r.statusText), ["Says yes", "Said no on old code", "Not run"]);
+  assert.match(pres.howLead, /One of them saw an older version\./);
+  assert.deepEqual(pres.footer.files.priorityFiles.map((f) => f.name), ["handoff.mjs"]);
+  assert.equal(pres.footer.files.summary, "Read this one first. No problems were found in the other 1.");
+
+  const missing = buildDossierPresentation(makePayload({ verdict: "PASS", freshness: "missing_receipts", files }));
+  assert.equal(missing.reviewers[0].statusText, "Says yes");
+  assert.match(missing.whyText, /no passing test run is saved/);
+
+  const dirty = buildDossierPresentation(makePayload({ verdict: "PASS", freshness: "dirty_after_verify", files }));
+  assert.equal(dirty.reviewers[0].statusText, "Out of date");
+});
+
+test("renderPrDossier shows every reviewer's words in a joined problem and keeps notes apart from blockers", () => {
+  const dom = installDom();
+  try {
+    const nit = { ...finding("V9", HANDOFF, 900, "formatName", "naming nit", "One name is unclear"), severity: "nit" };
+    const payload = makePayload({
+      verdict: "FAIL",
+      findings: [finding("V1", HANDOFF, 572, "parse", "misses =value flags", "Wrong folder"), nit],
+      securityFindings: [finding("S1", HANDOFF, 531, "parse", "misses escapes", "Hidden script")],
+    });
+    renderPrDossier(dom.root, payload, {});
+    assert.match(dom.root.textContent, /Fix 1 problem, then check again\./);
+    dom.root.querySelector('[data-pd-panel-trigger="problems"]').click();
+    assert.match(dom.root.querySelector(".pd-prob-split").textContent, /do not block the merge/);
+    dom.root.querySelector('[data-pd-prob-idx="0"]').click();
+    assert.deepEqual(dom.root.querySelectorAll(".pd-source-name").map((el) => el.textContent), ["Correctness", "Security"]);
+    assert.deepEqual(dom.root.querySelectorAll(".pd-where-btn").map((el) => el.textContent), ["handoff.mjs:572", "handoff.mjs:531"]);
+    dom.root.querySelector('[data-pd-reviewer="verifier"]').click();
+    assert.match(dom.root.textContent, /Correctness found 1 of the 1/);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("card explains a test-integrity failure that comes from one file, not from the total", () => {
+  const payload = makePayload({ verdict: "PASS" });
+  payload.evidence.assertionDelta = { added: 71, removed: 15, weakeningRatio: 0.174, maxAllowedRatio: 0.25, flagged: true, flaggedFiles: ["tests/server.test.mjs"] };
+  payload.viewModel = buildDossierViewModel(payload);
+  const row = payload.viewModel.guardrails.find((gr) => gr.id === "test_integrity");
+  assert.equal(row.detail, "+71/-15 (1 test file over the 25% cap)", "17% is under the cap, so the row must not claim otherwise");
+  assert.equal(buildDossierPresentation(payload).problems[0].title, "One test file lost too many of its checks.");
+});
+
+const SCOPE_DRIFT = { id: "scope_drift", severity: 3, weight: 0.55, evidence: "outside intent scope: README.md" };
+
+test("card keeps an escalation visible beside its blockers, and a FAIL verdict beside its notes", () => {
+  const escalated = buildDossierPresentation(
+    makePayload({ verdict: "ESCALATE_HUMAN", findings: [finding("V1", HANDOFF, 5, "parse", "drops flags", "Wrong folder")] }),
+  );
+  assert.equal(escalated.state, "blocked");
+  assert.equal(escalated.reviewers[0].statusText, "Needs your call");
+  assert.equal(escalated.problems[0].blocking, true);
+  assert.match(escalated.whyText, /Correctness found 1 problem that must be fixed first\.$/);
+
+  const nit = { ...finding("V9", HANDOFF, 900, "formatName", "naming nit", "One name is unclear"), severity: "nit" };
+  const failed = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [nit], signals: [SCOPE_DRIFT] }));
+  assert.equal(failed.reviewers[0].statusText, "Says no");
+  assert.equal(failed.problemActionCount, 2, "A note must not stand in for the FAIL verdict");
+  assert.match(failed.whatNext.primary.prompt, /findings\.json verdict/);
+  assert.match(failed.whatNext.primary.prompt, /scope_drift|intent_scope/);
+});
+
+test("card never joins different or ambiguous symbols, whatever the report order", () => {
+  const twin = (id, symbol) => ({ ...finding(id, HANDOFF, 5, symbol, "reads the header twice"), evidence: "Same words." });
+  const sameReviewer = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [twin("V1", "parseHeader"), twin("V2", "parseBody")] }));
+  assert.equal(sameReviewer.problems.length, 2);
+
+  const ambiguous = [twin("V1", "readPolicy"), { ...twin("V2", "readPolicy"), line: 7 }];
+  for (const findings of [ambiguous, [...ambiguous].reverse()]) {
+    const pres = buildDossierPresentation(makePayload({ verdict: "FAIL", findings, securityFindings: [twin("S1", null)] }));
+    assert.equal(pres.problems.length, 3, "A finding without a symbol cannot pick one of two candidates");
+  }
+});
+
+test("card keeps the evidence when the claim is not the title", () => {
+  const item = { ...finding("V1", HANDOFF, 5, "parse", "The parser drops the folder flag", "Wrong folder"), evidence: "Observed with --dir=x." };
+  const pres = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [item] }));
+  assert.equal(pres.problems[0].sources[0].text, "The parser drops the folder flag. Observed with --dir=x.");
+});
+
+test("card hides only the parts of a failed check that a finding describes", () => {
+  const payload = makePayload({ verdict: "FAIL", findings: [{ ...finding("V1", HANDOFF, 5, "parse", "drops flags", "Wrong folder"), ruleRef: "Invariant 2" }] });
+  payload.findingsDoc.reviewMdCompliance.violations = ["Invariant 2: no downgrade", "Invariant 20: keep logs"];
+  payload.evidence.assertionDelta = { added: 1, removed: 9, weakeningRatio: 0.9, maxAllowedRatio: 0.25, flagged: true, flaggedFiles: ["a.test.mjs", "b.test.mjs"] };
+  payload.findingsDoc.findings.push({ ...finding("V2", "a.test.mjs", 3, null, "removes asserts", "A test checks less"), category: "test_weakening" });
+  payload.viewModel = buildDossierViewModel(payload);
+  const problems = buildDossierPresentation(payload).problems;
+  const rule = problems.find((p) => /REVIEW\.md/.test(p.title));
+  assert.equal(rule.title, "The change breaks 1 rule in REVIEW.md.");
+  assert.equal(rule.sources[0].text, "Invariant 20: keep logs.");
+  const weakened = problems.find((p) => p.title === "One test file lost too many of its checks.");
+  assert.equal(weakened.file, "b.test.mjs");
+
+  payload.findingsDoc.findings[0].ruleRef = undefined;
+  payload.viewModel = buildDossierViewModel(payload);
+  assert.ok(buildDossierPresentation(payload).problems.some((p) => p.title === "The change breaks 2 rules in REVIEW.md."));
+});
+
+test("card keeps a sidecar permission failure apart from an import failure", () => {
+  const pres = buildDossierPresentation(
+    makePayload({
+      verdict: "PASS",
+      signals: [
+        { id: "bundled_sidecar_permissions", severity: 3, weight: 0.75, evidence: "permission keys added in sidecars/a/sidecar.json" },
+        { id: "cross_zone_import", severity: 2, weight: 0.45, evidence: "scripts/a.mjs imports sidecars/b.mjs" },
+      ],
+    }),
+  );
+  const told = pres.problems.map((p) => [p.title, p.fix, p.sources[0].text]);
+  assert.equal(told.length, 2);
+  assert.ok(told.some(([title, fix, text]) => /sidecar asks for new permissions/.test(title) && /permission keys/.test(fix) && /sidecar\.json/.test(text)));
+  assert.ok(told.some(([title, fix, text]) => /crosses a boundary/.test(title) && /public entry point/.test(fix) && /imports/.test(text)));
+  assert.match(pres.footer.checks.lead, /^One check failed\./, "The Checks drawer still shows one Trust boundaries row");
+});
+
+test("fix prompt gives every problem its own exact reference", () => {
+  const prompt = buildDossierPresentation(
+    makePayload({
+      verdict: "FAIL",
+      findings: [
+        finding("V/1", HANDOFF, 5, "a", "first", "First"),
+        finding("V1", HANDOFF, 50, "b", "second", "Second"),
+        finding("DUP", HANDOFF, 90, "c", "third", "Third"),
+        finding("DUP", HANDOFF, 130, "d", "fourth", "Fourth"),
+      ],
+      securityFindings: [finding("V1", ALLOWLIST, 5, "e", "fifth", "Fifth")],
+      critic: { ...CRITIC, smells: [{ kind: "x", file: ALLOWLIST, line: 300, symbol: "f", detail: "sixth" }] },
+    }),
+  ).whatNext.primary.prompt;
+  for (const ref of ["findings.json finding 1", "findings.json V1", "findings.json finding 3", "findings.json finding 4", "security-findings.json V1", "critique.json smell 1"]) {
+    assert.ok(prompt.includes(`) ${ref}`), `Missing ${ref} in: ${prompt}`);
+  }
+});
+
+test("renderPrDossier opens all notes from a filtered list, and says copied only when the clipboard worked", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const concerned = makePayload({
+      verdict: "PASS",
+      tier: 1,
+      category: "docs",
+      files: [],
+      securityFindings: [{ ...finding("S1", "", 1, null, "small risk"), severity: "nit" }],
+      critic: { ...CLEAR_CRITIC, position: "concerns", strongestObjection: "Two owners" },
+    });
+    renderPrDossier(dom.root, concerned, {});
+    const readNotes = () => dom.root.querySelector('[data-pd-action="read_notes"]');
+    assert.ok(readNotes(), dom.root.textContent);
+    dom.root.querySelector('[data-pd-reviewer="critic"]').click();
+    assert.ok(dom.root.querySelector(".pd-filter-bar"));
+    readNotes().click();
+    assert.ok(dom.root.querySelector(".pd-problems"), "The action must open the list, never close it");
+    assert.equal(dom.root.querySelector(".pd-filter-bar"), null);
+    assert.equal(dom.root.querySelector('[data-pd-prob-idx="0"]').focused, true);
+
+    globalThis.navigator.clipboard.writeText = async () => {
+      throw new Error("denied");
+    };
+    const statuses = [];
+    renderPrDossier(
+      dom.root,
+      makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "parse", "drops flags", "Wrong folder")] }),
+      { setStatus: (msg) => statuses.push(msg) },
+    );
+    dom.root.querySelector('[data-pd-action="fix_all"]').click();
+    await tick();
+    assert.doesNotMatch(dom.root.textContent, /copied/i);
+    dom.root.querySelector('[data-pd-panel-trigger="problems"]').click();
+    dom.root.querySelector('[data-pd-prob-idx="0"]').click();
+    dom.root.querySelector(".pd-where-btn").click();
+    await tick();
+    assert.equal(dom.root.querySelector(".pd-where-btn").textContent, "handoff.mjs:5");
+    assert.match(statuses.at(-1), /^Copy ready \(file path\): .*handoff\.mjs:5$/);
+  } finally {
+    dom.cleanup();
+  }
 });

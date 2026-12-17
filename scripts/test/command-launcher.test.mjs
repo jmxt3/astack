@@ -766,8 +766,9 @@ test("Control Tower interactive controls mutate only on gestures, show trust-gat
     renderPrDossier(panelA, dossierData, dossierActions);
 
     const fixBtn = panelA.querySelectorAll("button").find((b) => b.getAttribute("data-pd-action") === "fix_all");
-    assert.ok(fixBtn, "Expected Fix all 2 primary button");
-    assert.match(fixBtn.textContent, /Fix all 2/);
+    assert.ok(fixBtn, "Expected Fix all primary button");
+    // Two reviewer blockers plus the fixture's own failed scope check, which must never hide behind them.
+    assert.match(fixBtn.textContent, /Fix all 3/);
     fixBtn.click();
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(sendCalls, 1, "Manual-skill Fix all button must resolve copy_only with zero sendMessage calls");
@@ -777,7 +778,8 @@ test("Control Tower interactive controls mutate only on gestures, show trust-gat
     const designBtn = panelA.querySelectorAll("button").find((b) => b.getAttribute("data-pd-reviewer") === "critic");
     assert.ok(designBtn, "Expected Design reviewer filter button");
     designBtn.click();
-    assert.match(panelA.textContent, /Design found 1 of the 2/);
+    assert.match(panelA.textContent, /Design found 1 of the 3/);
+    assert.match(panelA.textContent, /Show all/);
 
     const panelB = document.createElement("div");
     renderPrDossier(panelB, dossierData, dossierActions);
