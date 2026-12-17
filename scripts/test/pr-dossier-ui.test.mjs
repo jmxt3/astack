@@ -358,7 +358,8 @@ test("renderPrDossier handles disclosures, copy-only vs sent working state, path
     const emptyPayload = makePayload({ freshness: "missing_receipts", tier: 0, category: "docs", verdict: null, files: [] });
     emptyPayload.viewModel.guardrails = [];
     renderPrDossier(dom.root, emptyPayload, {});
-    assert.match(dom.root.textContent, /Check it again/);
+    assert.match(dom.root.textContent, /Not checked yet/);
+    assert.match(dom.root.textContent, /Start the check/);
     dom.root.querySelector('[data-pd-panel-trigger="files"]').click();
     assert.match(dom.root.textContent, /No changed files against the base branch/);
     dom.root.querySelector('[data-pd-panel-trigger="checks"]').click();
@@ -469,4 +470,196 @@ test("buildDossierPresentation keeps unrelated line-1 items separate, prioritize
   assert.equal(presGuard.problems.length, 2, "Non-blocking nit must not hide guardrail blocker");
   assert.equal(presGuard.problemActionCount, 1);
   assert.equal(presGuard.whatNext.primary.label, "Fix this problem");
+});
+
+const HANDOFF = "scripts/trust/internal/handoff.mjs";
+const ALLOWLIST = "scripts/trust/internal/command-allowlist.mjs";
+
+function finding(id, file, line, symbol, claim, problem) {
+  return {
+    id,
+    severity: "important",
+    category: "security",
+    file,
+    line,
+    claim,
+    evidence: `${claim} (evidence).`,
+    suggestedFix: `Technical fix for ${id}.`,
+    ...(symbol ? { symbol } : {}),
+    ...(problem ? { plain: { problem, fix: `Plain fix for ${id}` } } : {}),
+  };
+}
+
+const CRITIC = {
+  position: "oppose",
+  strongestObjection: "Reads are denied",
+  assumptionsIntroduced: [],
+  maintainabilityCost: "high",
+  simplerAlternative: "Extract guards",
+  wouldStrangerUnderstand: false,
+};
+
+const CLEAR_CRITIC = { ...CRITIC, position: "no-objection", strongestObjection: "None", maintainabilityCost: "low", smells: [] };
+
+test("card joins findings only when different reviewers name the same symbol in the same file", () => {
+  const payload = makePayload({
+    verdict: "FAIL",
+    findings: [
+      finding("V1", HANDOFF, 572, "extractInvokedPackageScript", "misses =value flags", "Some npm commands are checked against the wrong folder"),
+      finding("V2", HANDOFF, 1060, "touchesCdPluginTrust", "partial verb denylist", "Some commands can delete protected files"),
+      finding("V3", HANDOFF, 40, "readPolicy", "reads policy twice", "The policy can change while it is read"),
+      finding("V4", HANDOFF, 44, "readPolicy", "ignores read errors", "A broken policy file is ignored"),
+    ],
+    securityFindings: [
+      finding("S1", HANDOFF, 531, "`extractInvokedPackageScript()`", "misses backslash escapes", "Npm can hide the script it runs"),
+      finding("S2", ALLOWLIST, 1060, "touchesCdPluginTrust", "same name, other file", "A copy of the guard is also incomplete"),
+      finding("S3", HANDOFF, 41, "readPolicy", "reads policy twice", "The policy can change while it is read"),
+    ],
+    critic: {
+      ...CRITIC,
+      smells: [{ kind: "parser", file: HANDOFF, line: 529, symbol: "extractInvokedPackageScript", detail: "drops taintedVars", plain: { problem: "Odd commands are read wrong", fix: "Share one parser" } }],
+    },
+  });
+  const pres = buildDossierPresentation(payload);
+  const joined = pres.problems.filter((p) => p.sources.length > 1);
+  assert.equal(joined.length, 1, "Lines 572, 531, and 529 join by symbol; another file and an ambiguous symbol do not");
+  assert.equal(joined[0].by, "Found by all three reviewers");
+  assert.equal(joined[0].title, "Some npm commands are checked against the wrong folder.");
+  assert.equal(joined[0].fix, "Plain fix for V1.");
+  assert.deepEqual(
+    joined[0].sources.map((source) => [source.label, source.text, source.where]),
+    [
+      ["Correctness", "misses =value flags.", "handoff.mjs:572"],
+      ["Design", "drops taintedVars.", "handoff.mjs:529"],
+      ["Security", "misses backslash escapes.", "handoff.mjs:531"],
+    ],
+    "Each reviewer's own words must survive the join",
+  );
+  assert.equal(pres.problems.length, 6);
+  assert.deepEqual(pres.reviewers.map((r) => r.statusText), ["Says no", "Says no", "Says no"]);
+});
+
+test("card leads with plain words and falls back to technical text for older reports", () => {
+  const blocked = makePayload({
+    verdict: "FAIL",
+    findings: [finding("V1", HANDOFF, 572, "extractInvokedPackageScript", "misses =value flags")],
+  });
+  const legacy = buildDossierPresentation(blocked);
+  assert.equal(legacy.problems[0].title, "misses =value flags.");
+  assert.equal(legacy.problems[0].fix, "Technical fix for V1.");
+  assert.match(legacy.whyText, /Correctness found 1 problem that must be fixed first\.$/);
+
+  blocked.findingsDoc.plainSummary = "This decides what agents may do. A risky change could merge by itself";
+  blocked.viewModel = buildDossierViewModel(blocked);
+  assert.equal(buildDossierPresentation(blocked).whyText, "This decides what agents may do. A risky change could merge by itself.");
+});
+
+test("card never turns a missing or undecided review into a yes", () => {
+  const governance = [{ id: "touches_governance", severity: 3, weight: 0.55, evidence: HANDOFF }];
+  const nobody = buildDossierPresentation(makePayload({ verdict: null, signals: governance }));
+  assert.equal(nobody.mode, "policy_gate");
+  assert.equal(nobody.headline, "Not checked yet");
+  assert.match(nobody.whyText, /We cannot say if it is safe until the reviewers look at it\.$/);
+  assert.equal(nobody.whatNext.primary.id, "check_again");
+  assert.equal(nobody.whatNext.secondary, null, "Nothing to approve before anyone has checked");
+
+  const undecided = buildDossierPresentation(makePayload({ verdict: "ESCALATE_HUMAN", signals: governance, critic: CLEAR_CRITIC, securityFindings: [] }));
+  assert.equal(undecided.reviewers[0].statusText, "Needs your call");
+  assert.equal(undecided.headline, "Your turn to decide");
+
+  const concerned = buildDossierPresentation(
+    makePayload({ verdict: "PASS", signals: governance, securityFindings: [], critic: { ...CLEAR_CRITIC, position: "concerns", strongestObjection: "Two owners" } }),
+  );
+  assert.equal(concerned.reviewers[1].statusText, "Has concerns");
+  assert.equal(concerned.headline, "Your turn to decide");
+});
+
+test("card lists failed checks beside reviewer problems, and the fix prompt names the same list", () => {
+  const payload = makePayload({
+    verdict: "FAIL",
+    findings: [finding("V1", HANDOFF, 572, "extractInvokedPackageScript", "misses =value flags", "Wrong folder")],
+    signals: [{ id: "scope_drift", severity: 3, weight: 0.55, evidence: "outside intent scope: README.md, LICENSE" }],
+  });
+  payload.evidence.intent = { ...payload.evidence.intent, inScope: false, driftedFiles: ["README.md", "LICENSE"] };
+  payload.findingsDoc.reviewMdCompliance.violations = ["REVIEW.md#1"];
+  payload.viewModel = buildDossierViewModel(payload);
+  const pres = buildDossierPresentation(payload);
+  assert.deepEqual(
+    pres.problems.map((p) => [p.title, p.by]),
+    [
+      ["Wrong folder.", "Found by Correctness"],
+      ["It changed 2 files outside the plan you set.", "Found by automated checks"],
+    ],
+    "The scope signal and its guardrail are one problem; the rule break is already told by the verifier finding",
+  );
+  assert.match(pres.whyText, /Correctness found 1 problem that must be fixed first\. Automated checks found 1 more\.$/);
+  assert.match(pres.whatNext.primary.prompt, /1\) V1; 2\) intent_scope check\./);
+  assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after the 3-round limit\./);
+  assert.match(pres.footer.checks.lead, /^Two checks failed\./);
+
+  payload.evidence.reviewRound = 1;
+  payload.viewModel = buildDossierViewModel(payload);
+  const early = buildDossierPresentation(payload);
+  assert.equal(early.whatNext.sub, "Review try 1 of 3.", "An escalated round 1 has tries left");
+  assert.doesNotMatch(early.whatNext.primary.prompt, /I approve/);
+
+  payload.findingsDoc.findings = [];
+  payload.viewModel = buildDossierViewModel(payload);
+  assert.ok(
+    buildDossierPresentation(payload).problems.some((p) => p.title === "The change breaks 1 rule in REVIEW.md." && p.by === "Found by Correctness"),
+  );
+});
+
+test("card marks only outdated answers as out of date and pins only the files worth reading", () => {
+  const files = [
+    { path: HANDOFF, line: 10, additions: 12, deletions: 2 },
+    { path: ALLOWLIST, line: 1, additions: 4, deletions: 0 },
+  ];
+  const staleNo = makePayload({ verdict: "PASS", files, critic: { ...CRITIC, smells: [{ kind: "x", file: HANDOFF, line: 5, detail: "Split ownership" }] } });
+  staleNo.evidence.critic.stale = true;
+  staleNo.viewModel = buildDossierViewModel(staleNo);
+  const pres = buildDossierPresentation(staleNo);
+  assert.deepEqual(pres.reviewers.map((r) => r.statusText), ["Says yes", "Said no on old code", "Not run"]);
+  assert.match(pres.howLead, /One of them saw an older version\./);
+  assert.deepEqual(pres.footer.files.priorityFiles.map((f) => f.name), ["handoff.mjs"]);
+  assert.equal(pres.footer.files.summary, "Read this one first. No problems were found in the other 1.");
+
+  const missing = buildDossierPresentation(makePayload({ verdict: "PASS", freshness: "missing_receipts", files }));
+  assert.equal(missing.reviewers[0].statusText, "Says yes");
+  assert.match(missing.whyText, /no passing test run is saved/);
+
+  const dirty = buildDossierPresentation(makePayload({ verdict: "PASS", freshness: "dirty_after_verify", files }));
+  assert.equal(dirty.reviewers[0].statusText, "Out of date");
+});
+
+test("renderPrDossier shows every reviewer's words in a joined problem and keeps notes apart from blockers", () => {
+  const dom = installDom();
+  try {
+    const nit = { ...finding("V9", HANDOFF, 900, "formatName", "naming nit", "One name is unclear"), severity: "nit" };
+    const payload = makePayload({
+      verdict: "FAIL",
+      findings: [finding("V1", HANDOFF, 572, "parse", "misses =value flags", "Wrong folder"), nit],
+      securityFindings: [finding("S1", HANDOFF, 531, "parse", "misses escapes", "Hidden script")],
+    });
+    renderPrDossier(dom.root, payload, {});
+    assert.match(dom.root.textContent, /Fix 1 problem, then check again\./);
+    dom.root.querySelector('[data-pd-panel-trigger="problems"]').click();
+    assert.match(dom.root.querySelector(".pd-prob-split").textContent, /do not block the merge/);
+    dom.root.querySelector('[data-pd-prob-idx="0"]').click();
+    assert.deepEqual(dom.root.querySelectorAll(".pd-source-name").map((el) => el.textContent), ["Correctness", "Security"]);
+    assert.deepEqual(dom.root.querySelectorAll(".pd-where-btn").map((el) => el.textContent), ["handoff.mjs:572", "handoff.mjs:531"]);
+    dom.root.querySelector('[data-pd-reviewer="verifier"]').click();
+    assert.match(dom.root.textContent, /Correctness found 1 of the 1/);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("card explains a test-integrity failure that comes from one file, not from the total", () => {
+  const payload = makePayload({ verdict: "PASS" });
+  payload.evidence.assertionDelta = { added: 71, removed: 15, weakeningRatio: 0.174, maxAllowedRatio: 0.25, flagged: true, flaggedFiles: ["tests/server.test.mjs"] };
+  payload.viewModel = buildDossierViewModel(payload);
+  const row = payload.viewModel.guardrails.find((gr) => gr.id === "test_integrity");
+  assert.equal(row.detail, "+71/-15 (1 test file over the 25% cap)", "17% is under the cap, so the row must not claim otherwise");
+  assert.equal(buildDossierPresentation(payload).problems[0].title, "One test file lost too many of its checks.");
 });

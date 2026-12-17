@@ -80,7 +80,7 @@ function buildDossierScenario(scenario) {
       security: { attached: false },
       clusters: makeClusters(files),
     };
-    const findingsDoc = { schemaVersion: 1, headSha, baseSha: headSha, round: 1, verdict: "PASS", summary: "A diagram replaces a table, and no code changed.", findings: [], dropped: [], reviewMdCompliance: { checked: true, violations: [] } };
+    const findingsDoc = { schemaVersion: 1, headSha, baseSha: headSha, round: 1, verdict: "PASS", summary: "PASS: docs-only diff, 0 findings.", plainSummary: "This makes the README easier to follow. A diagram replaces a table, and no code changed.", findings: [], dropped: [], reviewMdCompliance: { checked: true, violations: [] } };
     return { workspaceDir: ".", evidence, findingsDoc, critiqueDoc: evidence.critic, securityFindingsDoc: null, viewModel: buildDossierViewModel({ evidence, findingsDoc, critiqueDoc: evidence.critic }) };
   }
 
@@ -119,7 +119,7 @@ function buildDossierScenario(scenario) {
     return { workspaceDir: ".", evidence, findingsDoc, critiqueDoc: evidence.critic, securityFindingsDoc, viewModel: buildDossierViewModel({ evidence, findingsDoc, critiqueDoc: evidence.critic, securityFindingsDoc }) };
   }
 
-  if (scenario === "your-turn") {
+  if (scenario === "your-turn" || scenario === "unchecked") {
     const files = [
       { path: "scripts/trust/internal/trust-level.mjs", line: 10, additions: 50, deletions: 8 },
       { path: "scripts/trust/index.d.mts", line: 1, additions: 24, deletions: 0 },
@@ -164,7 +164,19 @@ function buildDossierScenario(scenario) {
       security: { attached: true, verdict: "PASS", headSha, stale: false, importantCount: 0, totalFindings: 0 },
       clusters: makeClusters(files),
     };
-    const findingsDoc = { schemaVersion: 1, headSha, baseSha: headSha, round: 1, verdict: "PASS", summary: "All checks passed.", findings: [], dropped: [], reviewMdCompliance: { checked: true, violations: [] } };
+    if (scenario === "unchecked") {
+      const unreviewed = {
+        ...evidence,
+        reviewRound: 0,
+        roundState: "open",
+        verifier: { verdict: null, headSha: null, stale: false, importantCount: 0, reviewViolationCount: 0 },
+        proveTest: { attached: false },
+        critic: { attached: false },
+        security: { attached: false },
+      };
+      return { workspaceDir: ".", evidence: unreviewed, findingsDoc: null, critiqueDoc: null, securityFindingsDoc: null, viewModel: buildDossierViewModel({ evidence: unreviewed }) };
+    }
+    const findingsDoc = { schemaVersion: 1, headSha, baseSha: headSha, round: 1, verdict: "PASS", summary: "PASS: 0 blocking findings.", plainSummary: "This change gives the Control Tower a clearer layout.", findings: [], dropped: [], reviewMdCompliance: { checked: true, violations: [] } };
     const securityFindingsDoc = { schemaVersion: 1, headSha, baseSha: headSha, round: 1, verdict: "PASS", summary: "All trust boundaries intact.", findings: [], dropped: [], reviewMdCompliance: { checked: true, violations: [] } };
     return { workspaceDir: ".", evidence, findingsDoc, critiqueDoc: evidence.critic, securityFindingsDoc, viewModel: buildDossierViewModel({ evidence, findingsDoc, critiqueDoc: evidence.critic, securityFindingsDoc }) };
   }
@@ -258,11 +270,11 @@ function buildDossierScenario(scenario) {
       simplerAlternative: "Let read-only commands skip evaluateDecisionTable.",
       wouldStrangerUnderstand: false,
       smells: [
-        { kind: "prefix-flag-gap", file: "scripts/trust/internal/handoff.mjs", line: 572, detail: "extractInvokedPackageScript misses --prefix=sub and trailing folder flags, then inspects the root package.json." },
-        { kind: "partial-denylist", file: "scripts/trust/internal/handoff.mjs", line: 1060, detail: "touchesCdPluginTrust leaves out bun, deno, find and tar inside PLUGIN_DATA." },
-        { kind: "entry-only-hash", file: "scripts/trust/internal/command-allowlist.mjs", line: 354, detail: "verifyCanonicalFileMatchesBase compares the entry file only, without following its local imports." },
-        { kind: "read-bypass-missing", file: "scripts/trust/internal/handoff.mjs", line: 1823, detail: "Allowlisted L2+ reads fall through to evaluateDecisionTable and are denied when residual risk is blocked." },
-        { kind: "weak-proof-spec", file: ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts", line: 1382, detail: "verify-trust-boundary.ts accepts any valid decision on read specs and never asserts that it is allow." },
+        { kind: "asymmetric-parser", file: "scripts/trust/internal/handoff.mjs", line: 529, symbol: "extractInvokedPackageScript", detail: "extractInvokedPackageScript misses post-run =value and trailing folder flags.", plain: { problem: "Commands that name a folder in an unusual way are read wrong.", fix: "Read folder options the same way everywhere." } },
+        { kind: "partial-denylist", file: "scripts/trust/internal/handoff.mjs", line: 520, symbol: "touchesCdPluginTrust", detail: "PROTECTED_DIR_DANGEROUS_VERBS omits bun, deno, find, and tar instead of denying by default.", plain: { problem: "The list of dangerous commands will always miss one.", fix: "List what is safe instead of what is dangerous." } },
+        { kind: "entry-only-hash", file: "scripts/trust/internal/command-allowlist.mjs", line: 354, symbol: "verifyCanonicalFileMatchesBase", detail: "verifyCanonicalFileMatchesBase checks only the entry file, not its local imports.", plain: { problem: "A script counts as trusted even when the code it loads changed.", fix: "Check everything the script loads." } },
+        { kind: "hidden-behavior-change", file: "scripts/trust/internal/handoff.mjs", line: 1823, symbol: "evaluateTrustGate", detail: "Allowlisted L2+ reads fall through to evaluateDecisionTable and are denied when residual risk is blocked.", plain: { problem: "Safe read-only commands are blocked for the most trusted agents.", fix: "Let read-only commands skip this decision." } },
+        { kind: "weak-proof-spec", file: ".agents/skills/verify-trust-boundary-formal/scripts/verify-trust-boundary.ts", line: 1382, symbol: "VALID_WIRE_DECISIONS", detail: "verify-trust-boundary.ts accepts any valid decision on read specs and never asserts that it is allow.", plain: { problem: "The safety proof does not notice when a safe command is blocked.", fix: "Make the proof fail when a read-only command is denied." } },
       ],
     },
     security: { attached: true, verdict: "FAIL", headSha, stale: false, importantCount: 6, totalFindings: 6 },
@@ -275,10 +287,11 @@ function buildDossierScenario(scenario) {
     round: 3,
     verdict: "FAIL",
     summary: "Round 3 reached maxReviewRounds cap with 3 important findings.",
+    plainSummary: "This change decides what agents can do without asking you. Right now, a risky change could merge with nobody approving it.",
     findings: [
-      { id: "VER-R3-001", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1711, claim: "A risky change can merge by itself if it also touches docs or tests", evidence: "resolveActiveGateState returns the lowest-level category instead of the highest-risk one, so docs or tests can downgrade a core or governance merge.", suggestedFix: "Judge a mixed change by its riskiest part." },
-      { id: "VER-R3-002", severity: "important", category: "correctness", file: "scripts/trust/internal/handoff.mjs", line: 572, claim: "Some npm commands are checked against the wrong folder", evidence: "extractInvokedPackageScript misses --prefix=sub and trailing folder flags, then inspects the root package.json.", suggestedFix: "Read the folder option wherever it appears in the command." },
-      { id: "VER-R3-003", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1060, claim: "Commands like find and bun can delete files in a protected folder", evidence: "touchesCdPluginTrust uses a partial list of blocked verbs. It leaves out bun, deno, find and tar inside PLUGIN_DATA.", suggestedFix: "Block everything there except a short list of safe commands." },
+      { id: "VER-R3-001", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1711, symbol: "resolveActiveGateState", claim: "resolveActiveGateState returns the lowest-level category instead of the highest-risk one", evidence: "docs or tests at L0 downgrade a core or governance merge to legacy.tier0AutoMerge.", suggestedFix: "Pass the dominant category to evaluateDecisionTable.", plain: { problem: "A risky change can merge by itself if it also touches docs or tests.", fix: "Judge a mixed change by its riskiest part." } },
+      { id: "VER-R3-002", severity: "important", category: "correctness", file: "scripts/trust/internal/handoff.mjs", line: 572, symbol: "extractInvokedPackageScript", claim: "extractInvokedPackageScript misses =value folder flags after run and trailing folder flags", evidence: "npm run --prefix=sub test inspects the root package.json instead of sub/package.json.", suggestedFix: "Parse PKG_MANAGER_DIR_FLAGS across all arguments before --.", plain: { problem: "Some npm commands are checked against the wrong folder.", fix: "Read the folder option wherever it appears in the command." } },
+      { id: "VER-R3-003", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1060, symbol: "touchesCdPluginTrust", claim: "touchesCdPluginTrust uses a partial verb denylist inside PLUGIN_DATA", evidence: "find . -mindepth 1 -delete returns allow.", suggestedFix: "Deny every command there except pure navigation verbs.", plain: { problem: "Commands like find and bun can delete files in a protected folder.", fix: "Block everything there except a short list of safe commands." } },
     ],
     dropped: [{ claim: "Shell subshell expansion bypass", reason: "Verified quoted heredoc parser rejects unescaped command substitution." }],
     reviewMdCompliance: { checked: true, violations: ["Invariant 2: governance downgrade", "Invariant 5: partial denylist"] },
@@ -291,12 +304,12 @@ function buildDossierScenario(scenario) {
     verdict: "FAIL",
     summary: "6 security findings found.",
     findings: [
-      { id: "SEC-R3-001", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1711, claim: "Mixed-category PRs can downgrade governance gate", evidence: "resolveActiveGateState picks lowest category.", suggestedFix: "Judge a mixed change by its riskiest part." },
-      { id: "SEC-R3-002", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 572, claim: "Folder flag parsing bypass in package script inspection", evidence: "Misses --prefix=sub.", suggestedFix: "Read the folder option wherever it appears in the command." },
-      { id: "SEC-R3-003", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1060, claim: "Partial verb denylist leaves protected folder exposed", evidence: "Missing bun, deno, find, tar.", suggestedFix: "Block everything there except a short list of safe commands." },
-      { id: "SEC-R3-004", severity: "important", category: "security", file: "scripts/trust/internal/command-allowlist.mjs", line: 354, claim: "A trusted script can load changed code that nobody checked", evidence: "verifyCanonicalFileMatchesBase compares the entry file only, without following its local imports.", suggestedFix: "Check the files a script loads, not only the script." },
-      { id: "SEC-R3-005", severity: "important", category: "security", file: "scripts/trust/internal/command-allowlist.mjs", line: 1223, claim: "A test command can sneak in its own config file", evidence: "validateDirectVerifyRunner allows flag-like values after -t, such as --config=/tmp/evil.mjs.", suggestedFix: "Reject a test filter that starts with a dash." },
-      { id: "SEC-R3-006", severity: "important", category: "security", file: "scripts/trust/internal/command-allowlist.mjs", line: 183, claim: "Searching a parent folder can reach protected files inside it", evidence: "isCoreAncestorDir misses parents such as skills, which contains skills/security-audit.", suggestedFix: "Treat a folder as protected if anything inside it is." },
+      { id: "SEC-R3-001", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 1709, symbol: "resolveActiveGateState", claim: "Mixed-category PRs can downgrade the governance gate", evidence: "governance L2 with docs L0 yields the docs category.", suggestedFix: "Pass the highest-risk category.", plain: { problem: "A change to core code can merge itself when docs are part of it.", fix: "Use the riskiest part of the change to decide." } },
+      { id: "SEC-R3-002", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 531, symbol: "extractInvokedPackageScript", claim: "Backslash escapes, late folder flags, and workspace flags bypass package script inspection", evidence: "node --r\\un test:nested bypasses isProtectedTrustShellCommand.", suggestedFix: "Unescape first, then fail closed on workspace flags.", plain: { problem: "Some npm commands can hide which script they really run.", fix: "Read every way npm can name a script or folder." } },
+      { id: "SEC-R3-003", severity: "important", category: "security", file: "scripts/trust/internal/handoff.mjs", line: 520, symbol: "touchesCdPluginTrust", claim: "PROTECTED_DIR_DANGEROUS_VERBS omits bun, deno, find, sed, awk, and tar", evidence: "bun -e with the working directory set to the data folder returns allow.", suggestedFix: "Deny by default inside PLUGIN_DATA.", plain: { problem: "Some commands can still change files in a protected folder.", fix: "Block everything there except moving between folders." } },
+      { id: "SEC-R3-004", severity: "important", category: "security", file: "scripts/trust/internal/command-allowlist.mjs", line: 354, symbol: "verifyCanonicalFileMatchesBase", claim: "verifyCanonicalFileMatchesBase skips the static import closure", evidence: "A modified scripts/catalog.mjs runs under permissionOverrides.", suggestedFix: "Compare every static local import with the base ref.", plain: { problem: "A trusted script can load changed code that nobody checked.", fix: "Check the files a script loads, not only the script." } },
+      { id: "SEC-R3-005", severity: "important", category: "security", file: "scripts/trust/internal/command-allowlist.mjs", line: 1223, symbol: "validateDirectVerifyRunner", claim: "validateDirectVerifyRunner allows flag-like values after -t", evidence: "vitest run -t --config=/tmp/evil.mjs returns allowed.", suggestedFix: "Reject values that start with a dash.", plain: { problem: "A test command can sneak in its own config file.", fix: "Reject a test filter that starts with a dash." } },
+      { id: "SEC-R3-006", severity: "important", category: "security", file: "scripts/trust/internal/command-allowlist.mjs", line: 183, symbol: "isCoreAncestorDir", claim: "isCoreAncestorDir misses parents such as skills, which contains skills/security-audit", evidence: "rg -n fixture skills searches skills/security-audit under the lower category.", suggestedFix: "Classify a parent folder by its most protected child.", plain: { problem: "Searching a parent folder can reach protected files inside it.", fix: "Treat a folder as protected if anything inside it is." } },
     ],
     dropped: [],
     reviewMdCompliance: { checked: true, violations: [] },

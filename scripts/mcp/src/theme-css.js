@@ -585,7 +585,10 @@ export const PR_DOSSIER_CSS = `
   }
   .pd-detail-key { font-size: 14px; color: var(--pd-fg-3); }
   .pd-detail-val { color: var(--pd-fg); text-wrap: pretty; }
-  .pd-detail-code-col { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .pd-detail-code-col { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+  .pd-source { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+  .pd-source-name { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--pd-fg); }
+  .pd-prob-split { margin: 0; padding: 16px 0 8px; border-top: 1px solid var(--pd-border); font-size: 13px; line-height: 18px; color: var(--pd-fg-3); }
   .pd-detail-tech { font-size: 14px; line-height: 21px; color: var(--pd-fg-2); overflow-wrap: anywhere; }
   .pd-where-btn {
     appearance: none;
