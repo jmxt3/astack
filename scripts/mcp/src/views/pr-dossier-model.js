@@ -40,9 +40,19 @@ const CHECK_NAMES = {
 const CHECK_BY_SIGNAL = {
   deletes_assertions: "test_integrity",
   scope_drift: "intent_scope",
-  bundled_sidecar_permissions: "trust_boundaries",
-  cross_zone_import: "trust_boundaries",
   prove_test_failed: "prove_test",
+};
+
+/** Two different failures that share the one "Trust boundaries" guardrail row. */
+const BOUNDARY_FAILURES = {
+  bundled_sidecar_permissions: {
+    title: "A bundled sidecar asks for new permissions.",
+    fix: "Remove those permission keys, or ask a person to approve them.",
+  },
+  cross_zone_import: {
+    title: "The change crosses a boundary between parts of the code.",
+    fix: "Go through the public entry point instead.",
+  },
 };
 
 const REVIEWER_SIGNALS = new Set(["critic_opposed", "security_failed"]);
@@ -141,11 +151,13 @@ function classifyReviewerState(spec, axis, { mode, freshness, hasGovOrSecTrigger
   const outOfDate = Boolean(axis.stale) || (mode === "stale_evidence" && freshness === "dirty_after_verify");
   const told = (answer, ringState, statusText) => ({ answer, ringState, statusText, attached: true, outOfDate });
 
-  if (axis.tone === "err" || blockingCount > 0 || status === "FAIL" || status === "oppose") {
+  // An escalation stays a question for a person even when it lists blockers. The problem list shows those.
+  const escalated = status === "ESCALATE_HUMAN";
+  if (!escalated && (axis.tone === "err" || blockingCount > 0 || status === "FAIL" || status === "oppose")) {
     return told("no", "blocked", outOfDate ? "Said no on old code" : "Says no");
   }
   if (outOfDate) return told("old", "stale", "Out of date");
-  if (status === "ESCALATE_HUMAN") return told("ask", "notes", "Needs your call");
+  if (escalated) return told("ask", "notes", "Needs your call");
   if (status === "concerns") return told("concerns", "notes", "Has concerns");
   if (status !== "PASS" && status !== "PASS_WITH_NOTES" && status !== "no-objection") {
     return told("none", "not_run", "No answer yet");
@@ -226,6 +238,7 @@ function findAmbiguousKeys(items) {
 }
 
 function canMergeFindingItems(group, candidate, ambiguousKeys) {
+  if (group.symbolKey && candidate.symbolKey && group.symbolKey !== candidate.symbolKey) return false;
   if (group.items.some((it) => it.axis === candidate.axis)) {
     return (
       group.file &&
@@ -238,9 +251,8 @@ function canMergeFindingItems(group, candidate, ambiguousKeys) {
   if (!group.file || !candidate.file || group.file !== candidate.file) {
     return false;
   }
-  if (group.symbolKey && candidate.symbolKey) {
-    return group.symbolKey === candidate.symbolKey && !ambiguousKeys.has(candidate.symbolKey);
-  }
+  if (ambiguousKeys.has(group.symbolKey) || ambiguousKeys.has(candidate.symbolKey)) return false;
+  if (group.symbolKey && candidate.symbolKey) return true;
   // Reports without a symbol: join only on a shared rule or wording, close together in the file.
   const sameRule = Boolean(group.ruleRef && candidate.ruleRef && group.ruleRef === candidate.ruleRef);
   const relatedCopy = keywordsOverlap(
@@ -302,12 +314,21 @@ function describeLocation(file, line) {
   };
 }
 
+/** The claim plus its evidence, without the evidence when it only repeats the claim. */
+function claimWithEvidence(item, claim) {
+  // A critique has one objection for the whole change, so it is not evidence for a single smell.
+  const evidence = item.axis === "critic" ? "" : ensureSentence(item.evidence);
+  const bare = (text) => text.toLowerCase().replace(/[.!?]$/, "");
+  if (!evidence || bare(claim).includes(bare(evidence))) return claim;
+  return bare(evidence).includes(bare(claim)) ? evidence : `${claim} ${evidence}`;
+}
+
 /** One reviewer's own words about a problem, so joining duplicates never hides what each one wrote. */
 function describeSource(item, title) {
   const claim = ensureSentence(itemDisplayTitle(item));
   return {
     label: REVIEWER_SPECS.find((sp) => sp.key === item.axis)?.label ?? null,
-    text: claim.toLowerCase() === title.toLowerCase() ? pickTechNote(item, title) : claim,
+    text: claim.toLowerCase() === title.toLowerCase() ? pickTechNote(item, title) : claimWithEvidence(item, claim),
     uri: item.uri || null,
     ...describeLocation(item.file, item.line),
   };
@@ -331,7 +352,7 @@ function describeProblemGroup(group, idx) {
     sources: reviewerSpecs
       .flatMap((sp) => group.items.filter((it) => it.axis === sp.key))
       .map((it) => describeSource(it, title)),
-    sourceIds: group.items.map((it) => it.id).filter(Boolean),
+    refs: group.items.map((it) => it.ref),
     reviewers,
     reviewerKeys: reviewerSpecs.map((sp) => sp.key),
     blocking: group.items.some((it) => Boolean(it.blocking)),
@@ -368,7 +389,7 @@ function describeFailedGuardrail(row, vm) {
     return {
       title: weakened.length > 0 ? perFile : total,
       fix: "Put the removed checks back, or explain why the behavior changed.",
-      tech,
+      tech: weakened.length > 1 ? `${tech} Files: ${weakened.map((f) => f.path).join(", ")}.` : tech,
       file: first?.path,
       line: first?.line,
       uri: first?.uri,
@@ -382,13 +403,7 @@ function describeFailedGuardrail(row, vm) {
       tech,
     };
   }
-  if (row.id === "trust_boundaries") {
-    return {
-      title: "The change crosses a boundary between parts of the code.",
-      fix: "Go through the public entry point instead.",
-      tech,
-    };
-  }
+  if (row.id === "trust_boundaries") return { ...BOUNDARY_FAILURES.cross_zone_import, tech };
   return { title: `${row.label} failed.`, fix: "Resolve this check and run the check again.", tech };
 }
 
@@ -410,6 +425,20 @@ function collectFailedChecks(vm) {
   }
   for (const sig of vm.signals || []) {
     if (sig.tone !== "err" || REVIEWER_SIGNALS.has(sig.id)) continue;
+    const boundary = BOUNDARY_FAILURES[sig.id];
+    if (boundary) {
+      failed.delete("trust_boundaries");
+      failed.set(sig.id, {
+        id: sig.id,
+        rowId: "trust_boundaries",
+        ...boundary,
+        tech: ensureSentence(sig.evidence || boundary.title),
+        file: sig.file,
+        line: sig.line,
+        uri: sig.uri,
+      });
+      continue;
+    }
     const key = CHECK_BY_SIGNAL[sig.id] ?? sig.id;
     const known = failed.get(key);
     if (known) {
@@ -432,17 +461,36 @@ function collectFailedChecks(vm) {
   return [...failed.values()];
 }
 
-/** True when a blocking finding already describes the failure that this check reports. */
-function isToldByReviewer(check, vm) {
+/** True when a finding's `ruleRef` names this violation, such as "Invariant 2" for "Invariant 2: no downgrade". */
+function namesRule(ruleRef, violation) {
+  const ref = plainText(ruleRef).toLowerCase();
+  const text = plainText(String(violation ?? "")).toLowerCase();
+  return Boolean(ref) && text.startsWith(ref) && !/^\w/.test(text.slice(ref.length));
+}
+
+/** Drops the parts of a failed check that a blocking finding already describes. Null when nothing is left. */
+function keepUntoldParts(check, vm) {
   const blocking = (vm.reviewSummary?.items || []).filter((it) => it.blocking);
-  if (check.id === "review_md") {
-    return check.axis === "verifier" && blocking.some((it) => it.axis === "verifier");
+  let parts;
+  let narrow;
+  let isTold;
+  if (check.id === "review_md" && check.axis === "verifier") {
+    parts = vm.verifier?.reviewMdViolations ?? [];
+    isTold = (violation) => blocking.some((it) => namesRule(it.ruleRef, violation));
+    narrow = (left) => ({ ...vm, verifier: { ...vm.verifier, reviewMdViolations: left } });
+  } else if (check.id === "test_integrity") {
+    parts = vm.assertionSummary?.flaggedFiles ?? [];
+    isTold = (file) =>
+      blocking.some((it) => it.category === "test_weakening" && normalizePath(it.file) === normalizePath(file.path));
+    narrow = (left) => ({ ...vm, assertionSummary: { ...vm.assertionSummary, flaggedFiles: left } });
+  } else {
+    return check;
   }
-  if (check.id === "test_integrity") {
-    const flagged = new Set((vm.assertionSummary?.flaggedFiles || []).map((f) => normalizePath(f.path)));
-    return blocking.some((it) => it.category === "test_weakening" && flagged.has(normalizePath(it.file)));
-  }
-  return false;
+  const left = parts.filter((part) => !isTold(part));
+  if (left.length === parts.length) return check;
+  if (left.length === 0) return null;
+  const row = (vm.guardrails || []).find((gr) => gr.id === check.id) ?? { id: check.id, detail: check.tech };
+  return { ...check, ...describeFailedGuardrail(row, narrow(left)) };
 }
 
 function describeCheckProblem(check) {
@@ -455,26 +503,30 @@ function describeCheckProblem(check) {
     fix: check.fix,
     ...location,
     sources: [{ label: null, text: check.tech, ...location }],
-    sourceIds: [check.id],
+    refs: [check.ref ?? `${check.id} check`],
     reviewers: spec ? [spec.label] : [],
     reviewerKeys: spec ? [spec.key] : [],
     blocking: true,
   };
 }
 
-/** Blocking problems that no finding describes: failed checks, and a reviewer who says no but lists nothing. */
+/** Blocking problems that no finding describes: failed checks, and a reviewer who says no but lists no blocker. */
 function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
-  const unlisted = failedChecks.filter((check) => !isToldByReviewer(check, vm)).map(describeCheckProblem);
-  const isListed = (key) => [...problems, ...unlisted].some((p) => p.reviewerKeys.includes(key));
+  const unlisted = failedChecks
+    .map((check) => keepUntoldParts(check, vm))
+    .filter(Boolean)
+    .map(describeCheckProblem);
+  const isListed = (key) => [...problems, ...unlisted].some((p) => p.blocking && p.reviewerKeys.includes(key));
   for (const rev of reviewers) {
     if (rev.answer !== "no" || isListed(rev.key)) continue;
     unlisted.push(
       describeCheckProblem({
         id: `${rev.key}_says_no`,
+        ref: `${REPORT_FILES[rev.key]} verdict`,
         axis: rev.key,
         title: ensureSentence(trimWords(rev.plainSummary || rev.summary || `${rev.label} says no`, 160)),
         fix: "Read what this reviewer wrote in the full report.",
-        tech: ensureSentence(rev.summary || "The report lists no separate findings."),
+        tech: ensureSentence(rev.summary || "The report lists no blocking findings."),
       }),
     );
   }
@@ -492,11 +544,27 @@ function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
   return unlisted;
 }
 
+/**
+ * Points at one entry of one report. Uses the ID only when it is safe to put in a prompt and unique in that
+ * report. Otherwise uses the position, so two entries never share a reference.
+ */
+function reportRef(item, peers) {
+  const file = REPORT_FILES[item.axis] ?? "report";
+  const position = peers.indexOf(item) + 1;
+  if (item.axis === "critic") {
+    return item.id === "CRITIC-1" ? `${file} strongestObjection` : `${file} smell ${position}`;
+  }
+  const id = String(item.id ?? "");
+  const isExact = /^[\w.:-]{1,48}$/.test(id) && peers.filter((it) => String(it.id ?? "") === id).length === 1;
+  return isExact ? `${file} ${id}` : `${file} finding ${position}`;
+}
+
 function synthesizeProblems(vm, { state, reviewers, failedChecks }) {
   const rawItems = Array.isArray(vm.reviewSummary?.items) ? vm.reviewSummary.items : [];
   const items = rawItems.map((raw) => {
     const item = {
       ...raw,
+      ref: reportRef(raw, rawItems.filter((it) => it.axis === raw.axis)),
       file: normalizePath(raw.file),
       line: Number.isInteger(raw.line) && raw.line > 0 ? raw.line : null,
     };
@@ -562,7 +630,7 @@ function explainBlocked({ summary, reviewers, problems, touchesGov }) {
   const objection = summaryFrom(reviewers, ["no"]);
   if (objection) return objection;
   const blocking = problems.filter((p) => p.blocking);
-  const against = reviewers.filter((r) => r.answer === "no");
+  const against = reviewers.filter((r) => r.answer === "no" || blocking.some((p) => p.reviewerKeys.includes(r.key)));
   let reason;
   if (against.length > 0) {
     const found = blocking.filter((p) => p.reviewerKeys.length > 0).length;
@@ -731,7 +799,7 @@ function collectOpenChecks(vm, { failedIds, missing }) {
 }
 
 function buildChecksSection(vm, { failedChecks, missing }) {
-  const failedIds = new Set(failedChecks.map((check) => check.id));
+  const failedIds = new Set(failedChecks.map((check) => check.rowId ?? check.id));
   const open = collectOpenChecks(vm, { failedIds, missing });
   const passed = (vm.guardrails || [])
     .filter((row) => row.tone === "ok" && !failedIds.has(row.id))
@@ -741,7 +809,7 @@ function buildChecksSection(vm, { failedChecks, missing }) {
   const attention = [...failedChecks.map((check) => check.title), ...open];
   let lead;
   if (failedChecks.length > 0) {
-    lead = `${countWord(failedChecks.length, true)} ${failedChecks.length === 1 ? "check" : "checks"} failed. ${attention.join(" ")}`;
+    lead = `${countWord(failedIds.size, true)} ${failedIds.size === 1 ? "check" : "checks"} failed. ${attention.join(" ")}`;
   } else if (attention.length > 0) {
     lead = attention.join(" ");
   } else if (passed.length > 0) {
@@ -773,19 +841,11 @@ function buildHowLead(reviewers) {
   return old > 0 ? `${lead} ${countWord(old, true)} of them saw an older version.` : lead;
 }
 
-/** Names each problem by its report IDs, so the agents fix the same list that the card shows. */
+/** Names each problem by its report entries, so the agents fix the same list that the card shows. */
 function buildFixPrompt(problems, { outOfTries, maxReviewRounds }) {
-  const reports = Object.entries(REPORT_FILES)
-    .filter(([key]) => problems.some((p) => p.reviewerKeys.includes(key)))
-    .map(([, file]) => file);
-  const from = reports.length > 0 ? ` from ${joinNatural(reports)}` : "";
-  const safeId = (id) => String(id).replace(/[^\w.:-]/g, "").slice(0, 48);
-  const list = problems
-    .map((p, idx) => `${idx + 1}) ${p.sourceIds.map(safeId).join(" = ")}${p.reviewerKeys.length === 0 ? " check" : ""}`)
-    .join("; ");
-  const smellHint = /\bSM-\d/.test(list) ? " SM-n is the nth smell in critique.json." : "";
+  const list = problems.map((p, idx) => `${idx + 1}) ${p.refs.join(" = ")}`).join("; ");
   const approval = outOfTries ? ` I approve one more fix round after the ${maxReviewRounds}-round limit.` : "";
-  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}${from}, then re-verify on HEAD: ${list}.${smellHint}${approval}`;
+  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}, then re-verify on HEAD: ${list}.${approval}`;
 }
 
 function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds }) {
@@ -797,9 +857,12 @@ function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRo
     sub = `The agents used all ${maxReviewRounds} tries, so they need your OK.`;
   } else if (asker) {
     sub = `${asker.label} wants a person to decide.`;
-  } else if (reviewers.some((r) => r.answer === "no" && r.outOfDate)) {
+  } else if (reviewers.some((r) => r.outOfDate && blockingProblems.some((p) => p.reviewerKeys.includes(r.key)))) {
     sub = "Some answers are about older code, so a new check may clear them.";
   }
+  // At the limit the prompt also approves another round, so the button has to say that.
+  const fixLabel = count === 1 ? "Fix this problem" : `Fix all ${count}`;
+  const approveLabel = count === 1 ? "Approve and fix it" : `Approve and fix all ${count}`;
   return {
     lead: `Fix ${plural(count, "problem")}, then check again.`,
     sub,
@@ -807,7 +870,7 @@ function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRo
     workingSub: "This card updates after the next check.",
     primary: {
       id: "fix_all",
-      label: count === 1 ? "Fix this problem" : `Fix all ${count}`,
+      label: outOfTries ? approveLabel : fixLabel,
       prompt: buildFixPrompt(blockingProblems, { outOfTries, maxReviewRounds }),
     },
     secondary: {

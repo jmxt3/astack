@@ -120,6 +120,28 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     rerender();
   };
 
+  /** Always ends with every note visible, whatever filter or panel was open before. */
+  const openAllNotes = () => {
+    uiState.panel = "problems";
+    uiState.who = null;
+    uiState.pick = -1;
+    uiState.copiedKey = null;
+    scrollTargetPanel = "problems";
+    rerender();
+    safeFocusByAttr(targetRoot, "data-pd-prob-idx", "0");
+  };
+
+  /** Says "copied" on a button only after the clipboard took the text. The status line survives the redraw. */
+  const showCopyResult = async (copyKey, copy) => {
+    let lastStatus = "";
+    const copied = await copy((msg) => {
+      lastStatus = msg;
+    });
+    uiState.copiedKey = copied ? copyKey : null;
+    rerender();
+    if (lastStatus) setStatus(lastStatus);
+  };
+
   const openReviewerProblems = (axisKey) => {
     if (uiState.panel === "problems" && uiState.who === axisKey && !uiState.working) {
       uiState.who = null;
@@ -135,9 +157,13 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   };
 
   const handleDispatchAction = async (prompt, label, copyKey) => {
+    let lastStatus = "";
     const res = await dispatchSlashPrompt(prompt, {
       actions,
-      setStatus,
+      setStatus: (msg) => {
+        lastStatus = msg;
+        setStatus(msg);
+      },
       label,
       manualOnly: true,
     });
@@ -150,8 +176,9 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       rerender();
       return;
     }
-    uiState.copiedKey = copyKey;
+    uiState.copiedKey = res?.copied ? copyKey : null;
     rerender();
+    if (lastStatus) setStatus(lastStatus);
   };
 
   const openFileOrCopy = (uri, filePath, line, copyKey) => {
@@ -159,11 +186,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       actions.openFile(uri, filePath, line || 1);
       return;
     }
-    copyText(`${filePath}:${line || 1}`, "file path", setStatus);
-    if (copyKey) {
-      uiState.copiedKey = copyKey;
-      rerender();
-    }
+    void showCopyResult(copyKey, (onStatus) => copyText(`${filePath}:${line || 1}`, "file path", onStatus));
   };
 
   const card = domEl("section", "pd-card");
@@ -295,7 +318,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
             rerender();
           }
         } else if (pri.id === "read_notes") {
-          togglePanel("problems");
+          openAllNotes();
         } else if (pri.id === "full_report") {
           togglePanel("report");
         } else if (pri.id === "open_pr") {
@@ -574,9 +597,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       "pd-quiet pd-undo-copy",
       uiState.copiedKey === "undo" ? "Copied" : "Copy",
       () => {
-        copyText(pres.footer.undo, "undo command", setStatus);
-        uiState.copiedKey = "undo";
-        rerender();
+        void showCopyResult("undo", (onStatus) => copyText(pres.footer.undo, "undo command", onStatus));
       },
     );
     box.appendChild(copyBtn);

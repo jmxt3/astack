@@ -33,7 +33,7 @@ Emit valid JSON matching `skills/pre-pr/scripts/findings-schema.json`:
 - `plainSummary`: what the change does, then what goes wrong if it merges now (skip that part when nothing does); 1 or 2 short sentences
 - `findings`: array of `{ id, severity ("important" | "nit" | "pre_existing"), category, file, line, claim, evidence, suggestedFix, ruleRef?, symbol?, plain: { problem, fix } }`
 - `dropped`: array of `{ claim, reason }`
-- `reviewMdCompliance`: `{ checked: boolean, violations: string[] }`
+- `reviewMdCompliance`: `{ checked: boolean, violations: string[] }`. Start each violation with its rule name, such as `Invariant 2: ...`. When a finding covers that violation, put the same rule name in its `ruleRef`, so the dossier does not list it twice.
 
 ### Write for a reader who has not seen the code
 
