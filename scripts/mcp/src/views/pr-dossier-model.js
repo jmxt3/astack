@@ -149,10 +149,10 @@ function classifyReviewerState(spec, axis, { mode, freshness, hasGovOrSecTrigger
   const blockingCount = Number(axis.blockingCount ?? 0);
   const totalCount = Number(axis.totalCount ?? 0);
   const outOfDate = Boolean(axis.stale) || (mode === "stale_evidence" && freshness === "dirty_after_verify");
-  const told = (answer, ringState, statusText) => ({ answer, ringState, statusText, attached: true, outOfDate });
-
   // An escalation stays a question for a person even when it lists blockers. The problem list shows those.
   const escalated = status === "ESCALATE_HUMAN";
+  const told = (answer, ringState, statusText) => ({ answer, ringState, statusText, attached: true, outOfDate, escalated });
+
   if (!escalated && (axis.tone === "err" || blockingCount > 0 || status === "FAIL" || status === "oppose")) {
     return told("no", "blocked", outOfDate ? "Said no on old code" : "Says no");
   }
@@ -238,6 +238,7 @@ function findAmbiguousKeys(items) {
 }
 
 function canMergeFindingItems(group, candidate, ambiguousKeys) {
+  if (ambiguousKeys.has(group.symbolKey) || ambiguousKeys.has(candidate.symbolKey)) return false;
   if (group.symbolKey && candidate.symbolKey && group.symbolKey !== candidate.symbolKey) return false;
   if (group.items.some((it) => it.axis === candidate.axis)) {
     return (
@@ -251,7 +252,6 @@ function canMergeFindingItems(group, candidate, ambiguousKeys) {
   if (!group.file || !candidate.file || group.file !== candidate.file) {
     return false;
   }
-  if (ambiguousKeys.has(group.symbolKey) || ambiguousKeys.has(candidate.symbolKey)) return false;
   if (group.symbolKey && candidate.symbolKey) return true;
   // Reports without a symbol: join only on a shared rule or wording, close together in the file.
   const sameRule = Boolean(group.ruleRef && candidate.ruleRef && group.ruleRef === candidate.ruleRef);
@@ -316,8 +316,8 @@ function describeLocation(file, line) {
 
 /** The claim plus its evidence, without the evidence when it only repeats the claim. */
 function claimWithEvidence(item, claim) {
-  // A critique has one objection for the whole change, so it is not evidence for a single smell.
-  const evidence = item.axis === "critic" ? "" : ensureSentence(item.evidence);
+  // A critique has one objection for the whole change, so the evidence for a single smell is its own detail.
+  const evidence = ensureSentence(item.axis === "critic" ? item.detail : item.evidence);
   const bare = (text) => text.toLowerCase().replace(/[.!?]$/, "");
   if (!evidence || bare(claim).includes(bare(evidence))) return claim;
   return bare(evidence).includes(bare(claim)) ? evidence : `${claim} ${evidence}`;
@@ -335,10 +335,13 @@ function describeSource(item, title) {
 }
 
 function describeProblemGroup(group, idx) {
-  const ranked = sortByBlockingAndAxis(group.items);
+  const blockers = group.items.filter((it) => it.blocking);
+  // A note that joined a blocker must not word the blocker or become work in the fix prompt.
+  const speakers = blockers.length > 0 ? blockers : group.items;
+  const ranked = sortByBlockingAndAxis(speakers);
   const worded = ranked.find((it) => plainText(it.plain?.problem));
   const lead = worded ?? ranked[0];
-  const title = worded ? ensureSentence(plainText(worded.plain.problem)) : pickClearestTitle(group.items);
+  const title = worded ? ensureSentence(plainText(worded.plain.problem)) : pickClearestTitle(speakers);
   const plainFix = [lead, ...ranked].map((it) => plainText(it.plain?.fix)).find(Boolean);
   const reviewerSpecs = REVIEWER_SPECS.filter((sp) => group.items.some((it) => it.axis === sp.key));
   const reviewers = reviewerSpecs.map((sp) => sp.label);
@@ -346,16 +349,17 @@ function describeProblemGroup(group, idx) {
     id: group.items[0]?.id || `P-${idx + 1}`,
     title,
     by: reviewers.length === 3 ? "Found by all three reviewers" : `Found by ${reviewers.join(" and ")}`,
-    fix: plainFix ? ensureSentence(plainFix) : pickBestFix(group.items),
+    fix: plainFix ? ensureSentence(plainFix) : pickBestFix(speakers),
     uri: lead.uri || group.uri,
     ...describeLocation(group.file, lead.line || group.line),
     sources: reviewerSpecs
       .flatMap((sp) => group.items.filter((it) => it.axis === sp.key))
       .map((it) => describeSource(it, title)),
-    refs: group.items.map((it) => it.ref),
+    refs: speakers.map((it) => it.ref),
+    reportKeys: speakers.map((it) => it.axis),
     reviewers,
     reviewerKeys: reviewerSpecs.map((sp) => sp.key),
-    blocking: group.items.some((it) => Boolean(it.blocking)),
+    blocking: blockers.length > 0,
   };
 }
 
@@ -493,8 +497,12 @@ function keepUntoldParts(check, vm) {
   return { ...check, ...describeFailedGuardrail(row, narrow(left)) };
 }
 
-function describeCheckProblem(check) {
+function describeCheckProblem(check, axes) {
   const spec = REVIEWER_SPECS.find((sp) => sp.key === check.axis);
+  const axis = spec ? axes?.[spec.key] : null;
+  const ref = check.ref ?? `${check.id} check`;
+  // Without an attached report, the prompt carries the result the person saw.
+  const recorded = axis?.attached ? "" : promptQuote(check.tech);
   const location = { uri: check.uri || null, ...describeLocation(normalizePath(check.file), check.line) };
   return {
     id: check.id,
@@ -503,7 +511,8 @@ function describeCheckProblem(check) {
     fix: check.fix,
     ...location,
     sources: [{ label: null, text: check.tech, ...location }],
-    refs: [check.ref ?? `${check.id} check`],
+    refs: [recorded ? `${ref} (recorded result: "${recorded}")` : ref],
+    reportKeys: axis?.attached || axis?.reportFile ? [spec.key] : [],
     reviewers: spec ? [spec.label] : [],
     reviewerKeys: spec ? [spec.key] : [],
     blocking: true,
@@ -512,22 +521,26 @@ function describeCheckProblem(check) {
 
 /** Blocking problems that no finding describes: failed checks, and a reviewer who says no but lists no blocker. */
 function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
+  const axes = vm.reviewSummary?.axes;
   const unlisted = failedChecks
     .map((check) => keepUntoldParts(check, vm))
     .filter(Boolean)
-    .map(describeCheckProblem);
-  const isListed = (key) => [...problems, ...unlisted].some((p) => p.blocking && p.reviewerKeys.includes(key));
+    .map((check) => describeCheckProblem(check, axes));
+  const isListed = (key) => [...problems, ...unlisted].some((p) => p.blocking && p.reportKeys.includes(key));
   for (const rev of reviewers) {
     if (rev.answer !== "no" || isListed(rev.key)) continue;
     unlisted.push(
-      describeCheckProblem({
-        id: `${rev.key}_says_no`,
-        ref: `${REPORT_FILES[rev.key]} verdict`,
-        axis: rev.key,
-        title: ensureSentence(trimWords(rev.plainSummary || rev.summary || `${rev.label} says no`, 160)),
-        fix: "Read what this reviewer wrote in the full report.",
-        tech: ensureSentence(rev.summary || "The report lists no blocking findings."),
-      }),
+      describeCheckProblem(
+        {
+          id: `${rev.key}_says_no`,
+          ref: `${REPORT_FILES[rev.key]} verdict`,
+          axis: rev.key,
+          title: ensureSentence(trimWords(rev.plainSummary || rev.summary || `${rev.label} says no`, 160)),
+          fix: "Read what this reviewer wrote in the full report.",
+          tech: ensureSentence(rev.summary || "The report lists no blocking findings."),
+        },
+        axes,
+      ),
     );
   }
   if (unlisted.length === 0 && !problems.some((p) => p.blocking)) {
@@ -548,15 +561,39 @@ function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
  * Points at one entry of one report. Uses the ID only when it is safe to put in a prompt and unique in that
  * report. Otherwise uses the position, so two entries never share a reference.
  */
+/**
+ * Writes a path into a prompt. Any path beyond plain characters becomes a JSON string, with backticks and
+ * hidden characters escaped, so it reads as one name and cannot end its own quotes.
+ */
+function promptPath(value) {
+  const text = String(value ?? "");
+  if (!text || text.length > 400) return "";
+  if (/^[\w./:@+-]+$/.test(text)) return text;
+  const escapeUnits = (char) =>
+    Array.from({ length: char.length }, (_, i) => `\\u${char.charCodeAt(i).toString(16).padStart(4, "0")}`).join("");
+  return JSON.stringify(text).replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S} ]|`/gu, escapeUnits);
+}
+
+/** Quotes a recorded check result in a prompt, without characters that could end the quote or hide text. */
+function promptQuote(value) {
+  const text = String(value ?? "")
+    .replace(/["`\u201c\u201d]/g, "'")
+    .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S} ]+/gu, " ");
+  return trimWords(text.trim(), 160);
+}
+
 function reportRef(item, peers) {
   const file = REPORT_FILES[item.axis] ?? "report";
   const position = peers.indexOf(item) + 1;
-  if (item.axis === "critic") {
-    return item.id === "CRITIC-1" ? `${file} strongestObjection` : `${file} smell ${position}`;
-  }
+  if (item.axis === "critic" && item.id === "CRITIC-1") return `${file} strongestObjection`;
   const id = String(item.id ?? "");
-  const isExact = /^[\w.:-]{1,48}$/.test(id) && peers.filter((it) => String(it.id ?? "") === id).length === 1;
-  return isExact ? `${file} ${id}` : `${file} finding ${position}`;
+  const isExact =
+    item.axis !== "critic" && /^[\w.:-]{1,48}$/.test(id) && peers.filter((it) => String(it.id ?? "") === id).length === 1;
+  const entry = isExact ? id : `${item.axis === "critic" ? "smell" : "finding"} ${position}`;
+  // The location lets the agent notice a report that was replaced after the person read this card.
+  const { fullWhere } = describeLocation(normalizePath(item.file), item.line);
+  const where = promptPath(fullWhere);
+  return `${file} ${entry}${where ? ` (${where})` : ""}`;
 }
 
 function synthesizeProblems(vm, { state, reviewers, failedChecks }) {
@@ -842,25 +879,56 @@ function buildHowLead(reviewers) {
 }
 
 /** Names each problem by its report entries, so the agents fix the same list that the card shows. */
-function buildFixPrompt(problems, { outOfTries, maxReviewRounds }) {
-  const list = problems.map((p, idx) => `${idx + 1}) ${p.refs.join(" = ")}`).join("; ");
-  const approval = outOfTries ? ` I approve one more fix round after the ${maxReviewRounds}-round limit.` : "";
-  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}, then re-verify on HEAD: ${list}.${approval}`;
+/** Names each report the prompt relies on by its file, the commit it reviewed, and its fingerprint. */
+function describeReports(problems, axes) {
+  const used = new Set(problems.flatMap((p) => p.reportKeys));
+  return Object.entries(REPORT_FILES)
+    .filter(([key]) => used.has(key))
+    .map(([key, file]) => {
+      const commit = String(axes?.[key]?.verifiedHead ?? "");
+      const digest = String(axes?.[key]?.reportFile?.sha256 ?? "");
+      const localPath = String(axes?.[key]?.reportFile?.localPath ?? "");
+      const isWindowsPath = /^(?:[A-Za-z]:\\|\\\\)/.test(localPath);
+      const filePath = promptPath(isWindowsPath ? localPath.replace(/\\/g, "/") : localPath);
+      const facts = [
+        filePath ? `file ${filePath}` : "",
+        /^[0-9a-f]{7,40}$/i.test(commit) ? `reviewed commit ${commit}` : "",
+        /^[0-9a-f]{64}$/i.test(digest) ? `sha256 ${digest.slice(0, 12)}` : "",
+      ].filter(Boolean);
+      return facts.length > 0 ? `${file} (${facts.join(", ")})` : file;
+    });
 }
 
-function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds }) {
+function buildFixPrompt(problems, { needsApproval, reviewRound, axes }) {
+  const list = problems.map((p, idx) => `${idx + 1}) ${p.refs.join(" = ")}`).join("; ");
+  const reports = describeReports(problems, axes);
+  const recheck =
+    reports.length > 0
+      ? ` Before you edit, check that these are still the same reports: ${reports.join("; ")}. If one changed, stop and ask me again.`
+      : "";
+  const approval = needsApproval
+    ? ` I approve one more fix round${reviewRound > 0 ? ` after round ${reviewRound}` : ""}, for this list only.`
+    : "";
+  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}, then re-verify on HEAD: ${list}.${recheck}${approval}`;
+}
+
+function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds, roundState, axes }) {
   const count = blockingProblems.length;
   const outOfTries = reviewRound >= maxReviewRounds;
-  const asker = reviewers.find((r) => r.answer === "ask");
+  // An out-of-date escalation still needs a person. Only a new review can withdraw it.
+  const asker = reviewers.find((r) => r.escalated);
+  const needsApproval = outOfTries || Boolean(asker) || roundState === "escalated";
   let sub = reviewRound > 0 ? `Review try ${reviewRound} of ${maxReviewRounds}.` : "";
   if (outOfTries) {
     sub = `The agents used all ${maxReviewRounds} tries, so they need your OK.`;
   } else if (asker) {
     sub = `${asker.label} wants a person to decide.`;
+  } else if (needsApproval) {
+    sub = "The agents stopped early, so they need your OK.";
   } else if (reviewers.some((r) => r.outOfDate && blockingProblems.some((p) => p.reviewerKeys.includes(r.key)))) {
     sub = "Some answers are about older code, so a new check may clear them.";
   }
-  // At the limit the prompt also approves another round, so the button has to say that.
+  // After an escalation the prompt also approves another round, so the button has to say that.
   const fixLabel = count === 1 ? "Fix this problem" : `Fix all ${count}`;
   const approveLabel = count === 1 ? "Approve and fix it" : `Approve and fix all ${count}`;
   return {
@@ -870,8 +938,8 @@ function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRo
     workingSub: "This card updates after the next check.",
     primary: {
       id: "fix_all",
-      label: outOfTries ? approveLabel : fixLabel,
-      prompt: buildFixPrompt(blockingProblems, { outOfTries, maxReviewRounds }),
+      label: needsApproval ? approveLabel : fixLabel,
+      prompt: buildFixPrompt(blockingProblems, { needsApproval, reviewRound, axes }),
     },
     secondary: {
       id: "toggle_problems",
@@ -1015,7 +1083,14 @@ export function buildDossierPresentation(data, { snapshotBadge = null } = {}) {
   let headline = HEADLINES[state];
   let whatNext;
   if (state === "blocked") {
-    whatNext = nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds });
+    whatNext = nextWhenBlocked({
+      reviewers,
+      blockingProblems,
+      reviewRound,
+      maxReviewRounds,
+      roundState,
+      axes: vm.reviewSummary?.axes,
+    });
   } else if (state === "your_turn") {
     if (absent || reviewers.some((r) => r.answer === "ask" || r.answer === "concerns")) headline = "Your turn to decide";
     whatNext = nextWhenYourTurn({ files, checks, noteCount, absent, touchesGov });

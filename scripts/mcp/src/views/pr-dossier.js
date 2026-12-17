@@ -9,6 +9,24 @@ import {
 
 const dossierRootState = new WeakMap();
 
+/**
+ * Identifies a dossier by what a person acts on: the commit, the review, its problems, and the prompt.
+ * Counts such as the number of changed files can differ after a refresh without making it another dossier.
+ */
+function dossierIdentity(data, pres) {
+  const { header, reviewSummary } = data.viewModel;
+  const reports = Object.values(reviewSummary?.axes ?? {}).map((axis) => [axis?.status, axis?.verifiedHead, axis?.reportFile?.sha256]);
+  return JSON.stringify([
+    data.workspaceDir,
+    header?.shortHead,
+    header?.reviewRound,
+    pres.mode,
+    reports,
+    pres.problems,
+    pres.whatNext?.primary?.prompt,
+  ]);
+}
+
 const VALID_AXES = new Set(["verifier", "critic", "security"]);
 
 function isSafeLocalFileUri(uri) {
@@ -73,6 +91,8 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       animatedHero: false,
       lastDataStamp: null,
       keyCleanup: null,
+      identity: null,
+      late: new Map(),
     };
     dossierRootState.set(stateKey, uiState);
   }
@@ -86,6 +106,19 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     uiState.who = null;
   }
   uiState.lastDataStamp = dataStamp;
+  const identity = dossierIdentity(data, pres);
+  if (uiState.identity !== null && uiState.identity !== identity) {
+    uiState.working = false;
+    uiState.copiedKey = null;
+  }
+  uiState.identity = identity;
+  const late = uiState.late.get(identity);
+  if (late) {
+    uiState.late.delete(identity);
+    Object.assign(uiState, late.change);
+    // A host may build its status line only after this render.
+    if (late.status) queueMicrotask(() => currentView()?.setStatus(late.status));
+  }
 
   const canDispatchChat = !actions?.readOnly && !snapshotBadge && actions?.mode !== "static";
   const canOpenLocalFile = !snapshotBadge && actions?.mode !== "static";
@@ -106,6 +139,29 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
 
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
+  const card = domEl("section", "pd-card");
+  uiState.view = { identity, card, targetRoot, rerender, setStatus };
+  /**
+   * The view that shows this dossier now, for async work that finishes late. The host may have redrawn it
+   * with new actions or in a new panel. Null when another dossier, tab, or error replaced it.
+   */
+  const currentView = () => {
+    const { view } = uiState;
+    const isShown = view.card.parentNode === view.targetRoot && view.targetRoot.isConnected !== false;
+    return isShown && view.identity === identity ? view : null;
+  };
+  /** Shows the result of async work now, or when the person comes back to this dossier. */
+  const settle = (change, status) => {
+    const view = currentView();
+    if (!view) {
+      // Keyed by dossier, so showing another one in between does not lose this result.
+      uiState.late.set(identity, { change: { ...uiState.late.get(identity)?.change, ...change }, status });
+      return;
+    }
+    Object.assign(uiState, change);
+    view.rerender();
+    if (status) view.setStatus(status);
+  };
   const hostCaps = actions?.hostCaps || {};
 
   let scrollTargetPanel = null;
@@ -137,9 +193,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     const copied = await copy((msg) => {
       lastStatus = msg;
     });
-    uiState.copiedKey = copied ? copyKey : null;
-    rerender();
-    if (lastStatus) setStatus(lastStatus);
+    settle({ copiedKey: copied ? copyKey : null }, lastStatus);
   };
 
   const openReviewerProblems = (axisKey) => {
@@ -162,23 +216,16 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       actions,
       setStatus: (msg) => {
         lastStatus = msg;
-        setStatus(msg);
+        currentView()?.setStatus(msg);
       },
       label,
       manualOnly: true,
     });
     if (res?.mode === "sent" && res?.ok) {
-      uiState.working = true;
-      uiState.panel = null;
-      uiState.who = null;
-      uiState.pick = -1;
-      uiState.copiedKey = null;
-      rerender();
+      settle({ working: true, panel: null, who: null, pick: -1, copiedKey: null }, lastStatus);
       return;
     }
-    uiState.copiedKey = res?.copied ? copyKey : null;
-    rerender();
-    if (lastStatus) setStatus(lastStatus);
+    settle({ copiedKey: res?.copied ? copyKey : null }, lastStatus);
   };
 
   const openFileOrCopy = (uri, filePath, line, copyKey) => {
@@ -189,7 +236,6 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     void showCopyResult(copyKey, (onStatus) => copyText(`${filePath}:${line || 1}`, "file path", onStatus));
   };
 
-  const card = domEl("section", "pd-card");
   card.setAttribute("aria-label", "AStack PR dossier");
 
   // 1. Header: Concentric 3-ring emblem + plain verdict + subtle context line
@@ -634,12 +680,11 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
         uiState.copiedKey === "ctx" ? "Summary attached" : "Attach summary to chat",
         async () => {
           try {
-            await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
-            uiState.copiedKey = "ctx";
-            setStatus("Attached dossier summary to your next message.");
-            rerender();
+            const res = await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
+            if (res?.isError === true) throw new Error(res.errorMessage || "Host rejected context update");
+            settle({ copiedKey: "ctx" }, "Attached dossier summary to your next message.");
           } catch (err) {
-            setStatus(`Could not attach context: ${err.message}`);
+            settle({ copiedKey: null }, `Could not attach context: ${err?.message || "host error"}`);
           }
         },
       );

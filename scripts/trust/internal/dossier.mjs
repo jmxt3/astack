@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -920,6 +921,14 @@ export function compilePrDossier({
   const { boundaries } = loadBoundaries(workspaceDir);
   const clusters = clusterChangedFiles(fileEntries);
 
+  // The exact report files shown, so a fix prompt names the right file and can tell when it was replaced.
+  const reportFiles = { verifier: null, critic: null, security: null };
+  const readReport = (axis, reportPath) => {
+    const bytes = fs.readFileSync(reportPath);
+    reportFiles[axis] = { localPath: reportPath, sha256: createHash("sha256").update(bytes).digest("hex") };
+    return JSON.parse(bytes.toString("utf8"));
+  };
+
   let findingsDoc = null;
   let resolvedFindingsPath = findingsPath ? path.resolve(workspaceDir, findingsPath) : null;
   if (!resolvedFindingsPath && trustDir) {
@@ -931,7 +940,7 @@ export function compilePrDossier({
     if (fs.existsSync(candidate)) resolvedFindingsPath = candidate;
   }
   if (resolvedFindingsPath && fs.existsSync(resolvedFindingsPath)) {
-    const rawFindings = JSON.parse(fs.readFileSync(resolvedFindingsPath, "utf8"));
+    const rawFindings = readReport("verifier", resolvedFindingsPath);
     const errors = validateFindingsDocument(rawFindings);
     if (errors.length > 0) {
       throw new Error(`Invalid findings.json (${resolvedFindingsPath}): ${errors.join("; ")}`);
@@ -953,7 +962,7 @@ export function compilePrDossier({
     if (fs.existsSync(candidate)) resolvedCritiquePath = candidate;
   }
   if (resolvedCritiquePath && fs.existsSync(resolvedCritiquePath)) {
-    const rawCritique = JSON.parse(fs.readFileSync(resolvedCritiquePath, "utf8"));
+    const rawCritique = readReport("critic", resolvedCritiquePath);
     const critiqueErrors = validateCritiqueDocument(rawCritique);
     if (critiqueErrors.length > 0) {
       throw new Error(`Invalid critique.json (${resolvedCritiquePath}): ${critiqueErrors.join("; ")}`);
@@ -975,7 +984,7 @@ export function compilePrDossier({
     if (fs.existsSync(candidate)) resolvedSecurityPath = candidate;
   }
   if (resolvedSecurityPath && fs.existsSync(resolvedSecurityPath)) {
-    const rawSec = JSON.parse(fs.readFileSync(resolvedSecurityPath, "utf8"));
+    const rawSec = readReport("security", resolvedSecurityPath);
     const secErrors = validateFindingsDocument(rawSec);
     if (secErrors.length > 0) {
       throw new Error(`Invalid security-findings.json (${resolvedSecurityPath}): ${secErrors.join("; ")}`);
@@ -1391,6 +1400,7 @@ export function compilePrDossier({
     proveTest,
     critic,
     security,
+    reportFiles,
     backPressure,
     clusters,
     screenshots: screenshots.filter(Boolean),
@@ -1804,6 +1814,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: verifierObj.attached ? verifierObj.verdictTone : "neutral",
       stale: verifierObj.stale,
       verifiedHead: verifierObj.verifiedHead,
+      reportFile: verifierObj.reportFile,
       blockingCount: verifierObj.counts.important,
       totalCount: verifierObj.counts.all,
       summary:
@@ -1821,6 +1832,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: criticObj.attached ? criticObj.tone : "neutral",
       stale: criticObj.stale,
       verifiedHead: criticObj.headSha,
+      reportFile: criticObj.reportFile,
       blockingCount: criticObj.position === "oppose" ? Math.max(1, criticItems.length) : 0,
       totalCount: criticItems.length,
       summary:
@@ -1838,6 +1850,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: securityObj.attached ? securityObj.tone : "neutral",
       stale: securityObj.stale,
       verifiedHead: securityObj.headSha,
+      reportFile: securityObj.reportFile,
       blockingCount: securityObj.importantCount,
       totalCount: securityObj.counts.all,
       summary:
@@ -2142,9 +2155,11 @@ export function buildDossierViewModel({
     next =
       round >= maxRounds
         ? `Review round limit reached (${round}/${maxRounds}). Stop and ask a human to approve another fix round.`
-        : importantCount > 0 || securityBlocked
-          ? "Fix the verified important findings and re-run /pre-pr on HEAD."
-          : "Resolve the failing guardrail above and re-run verification on HEAD.";
+        : evidence.roundState === "escalated" || securityVerdict === "ESCALATE_HUMAN"
+          ? "The review was escalated. Stop and ask a human to approve another fix round."
+          : importantCount > 0 || securityBlocked
+            ? "Fix the verified important findings and re-run /pre-pr on HEAD."
+            : "Resolve the failing guardrail above and re-run verification on HEAD.";
     primaryAction =
       importantCount > 0
         ? { id: "fix_important", label: `Fix ${importantCount} important` }
@@ -2244,6 +2259,7 @@ export function buildDossierViewModel({
     verifiedHead: evidence.verifier?.headSha
       ? String(evidence.verifier.headSha).slice(0, 7)
       : null,
+    reportFile: evidence.reportFiles?.verifier ?? null,
     reviewMdChecked: Boolean(findingsDoc?.reviewMdCompliance?.checked),
     reviewMdViolations: reviewViolations,
     counts: {
@@ -2261,6 +2277,7 @@ export function buildDossierViewModel({
     tone: criticTone,
     stale: criticStale,
     headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
+    reportFile: evidence.reportFiles?.critic ?? null,
     strongestObjection: evCritic?.strongestObjection ?? null,
     plainSummary: readDisplayText(evCritic?.plainSummary),
     assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
@@ -2282,6 +2299,7 @@ export function buildDossierViewModel({
     tone: securityTone,
     stale: securityStale,
     headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
+    reportFile: evidence.reportFiles?.security ?? null,
     summary: evSec?.summary ?? null,
     plainSummary: readDisplayText(evSec?.plainSummary),
     importantCount: securityImportantCount,

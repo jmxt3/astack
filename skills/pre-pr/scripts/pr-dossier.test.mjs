@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -326,6 +327,13 @@ test("compilePrDossier preserves rebase match across repeated runs, rejects stal
     const runSha1 = compilePrDossier({ cwd: repo, baseRef: "main", artifactDir, findingsPath: customFindings });
     assert.equal(runSha1.evidence.freshness, "fresh");
     assert.equal(runSha1.evidence.roundState, "verified");
+    const sha256 = createHash("sha256").update(fs.readFileSync(customFindings)).digest("hex");
+    assert.deepEqual(
+      buildDossierViewModel({ evidence: runSha1.evidence, findingsDoc: runSha1.findingsDoc }).reviewSummary.axes.verifier.reportFile,
+      { localPath: path.resolve(customFindings), sha256 },
+      "The card carries the path and fingerprint of the report file it shows",
+    );
+    assert.equal(runSha1.evidence.reportFiles.security, null);
 
     execFileSync("git", ["commit", "--amend", "-m", "rebased commit message"], { cwd: repo, stdio: "ignore" });
     const sha2 = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
@@ -1904,8 +1912,12 @@ test("plain-language report fields never decide if a report is valid, and reach 
   assert.deepEqual(vm.missingMitigations, ["prove_test_proven"]);
   assert.match(vm.decision.next, /Review round limit reached \(3\/3\)\. Stop and ask a human/);
   assert.match(
-    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1 }, findingsDoc, critiqueDoc }).decision.next,
+    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1, roundState: "fixing" }, findingsDoc, critiqueDoc }).decision.next,
     /Fix the verified important findings/,
+  );
+  assert.match(
+    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1 }, findingsDoc, critiqueDoc }).decision.next,
+    /The review was escalated\. Stop and ask a human/,
   );
 
   for (const [name, list] of [["findings", "findings"], ["critique", "smells"]]) {
@@ -1913,5 +1925,15 @@ test("plain-language report fields never decide if a report is valid, and reach 
     assert.ok(schema.properties.plainSummary, `${name}-schema.json must allow plainSummary`);
     assert.deepEqual(schema.properties[list].items.properties.plain.required, ["problem", "fix"]);
     assert.equal(schema.required.includes("plainSummary"), false, "Older reports must stay valid");
+  }
+});
+
+test("sanitizePortableData drops report locations whatever their folder, and keeps fingerprints", () => {
+  for (const localPath of ["/data/secret team/round-one.json", "C:\\my reviews\\round-one.json", "/work/round-one.json"]) {
+    const out = sanitizePortableData(
+      { evidence: { verifier: { verdict: "PASS", findingsPath: localPath }, critic: { position: "oppose", critiquePath: localPath }, reportFiles: { verifier: { localPath, sha256: "a".repeat(64) } } } },
+      "/repo",
+    );
+    assert.deepEqual(out, { evidence: { verifier: { verdict: "PASS" }, critic: { position: "oppose" }, reportFiles: { verifier: { sha256: "a".repeat(64) } } } });
   }
 });

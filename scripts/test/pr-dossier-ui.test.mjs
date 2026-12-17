@@ -594,14 +594,15 @@ test("card lists failed checks beside reviewer problems, and the fix prompt name
     "The scope signal and its guardrail are one problem; the finding names the broken rule",
   );
   assert.match(pres.whyText, /Correctness found 1 problem that must be fixed first\. Automated checks found 1 more\.$/);
-  assert.match(pres.whatNext.primary.prompt, /HEAD: 1\) findings\.json V1; 2\) intent_scope check\./);
-  assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after the 3-round limit\./);
+  assert.match(pres.whatNext.primary.prompt, /HEAD: 1\) findings\.json V1 \(scripts\/trust\/internal\/handoff\.mjs:572\); 2\) intent_scope check \(recorded result: "outside intent scope: README\.md, LICENSE\."\)\./);
+  assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after round 3, for this list only\./);
   assert.match(pres.footer.checks.lead, /^Two checks failed\./);
 
   payload.evidence.reviewRound = 1;
+  payload.evidence.roundState = "fixing";
   payload.viewModel = buildDossierViewModel(payload);
   const early = buildDossierPresentation(payload);
-  assert.equal(early.whatNext.sub, "Review try 1 of 3.", "An escalated round 1 has tries left");
+  assert.equal(early.whatNext.sub, "Review try 1 of 3.", "Round 1 has tries left");
   assert.doesNotMatch(early.whatNext.primary.prompt, /I approve/);
   assert.equal(early.whatNext.primary.label, "Fix all 2");
 
@@ -797,6 +798,386 @@ test("renderPrDossier opens all notes from a filtered list, and says copied only
     await tick();
     assert.equal(dom.root.querySelector(".pd-where-btn").textContent, "handoff.mjs:5");
     assert.match(statuses.at(-1), /^Copy ready \(file path\): .*handoff\.mjs:5$/);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("card asks for approval whenever the review was escalated, not only at the round limit", () => {
+  const payload = makePayload({ verdict: "ESCALATE_HUMAN", findings: [finding("V1", HANDOFF, 5, "parse", "drops flags", "Wrong folder")] });
+  payload.evidence.reviewRound = 1;
+  payload.viewModel = buildDossierViewModel(payload);
+  const next = buildDossierPresentation(payload).whatNext;
+  assert.equal(next.primary.label, "Approve and fix it");
+  assert.equal(next.sub, "Correctness wants a person to decide.");
+  assert.match(next.primary.prompt, /I approve one more fix round after round 1, for this list only\.$/);
+});
+
+test("card keeps one reviewer's repeats apart when their symbol is ambiguous, in any order", () => {
+  const same = (id, symbol) => finding(id, HANDOFF, 5, symbol, "reads policy twice");
+  for (const findings of [
+    [same("V1", "readPolicy"), same("V2", "readPolicy")],
+    [same("V1", "readPolicy"), same("V2", "readPolicy"), same("V3", null)],
+    [same("V3", null), same("V1", "readPolicy"), same("V2", "readPolicy")],
+  ]) {
+    assert.equal(buildDossierPresentation(makePayload({ verdict: "FAIL", findings })).problems.length, findings.length);
+  }
+});
+
+test("a note that joins a blocker never words the blocker or enters the fix prompt", () => {
+  const blocker = finding("V1", HANDOFF, 5, "parse", "Reject unsupported folder options");
+  const note = { kind: "shared state", file: HANDOFF, line: 9, symbol: "parse", detail: "Two callers edit one map", plain: { problem: "The parser is hard to follow", fix: "Extract a folder parser" } };
+  const critic = { ...CLEAR_CRITIC, position: "concerns", strongestObjection: "Objection to the whole change", smells: [note] };
+  const pres = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [blocker], critic }));
+  assert.equal(pres.problems.length, 1);
+  assert.equal(pres.problems[0].title, "Reject unsupported folder options.");
+  assert.equal(pres.problems[0].fix, "Technical fix for V1.");
+  assert.equal(pres.problems[0].by, "Found by Correctness and Design");
+  assert.equal(pres.problems[0].sources[1].text, "shared state. Two callers edit one map.", "A smell keeps its detail, not the overall objection");
+  assert.match(pres.whatNext.primary.prompt, /findings\.json V1/);
+  assert.doesNotMatch(pres.whatNext.primary.prompt, /critique\.json/);
+});
+
+test("fix prompt says which review it came from and stops when the reports changed", () => {
+  const spaced = finding("V2", "docs/guía (draft)/my file.ts", 12, "b", "second", "Second");
+  const unsafe = finding("V3", 'src/a;b`". Ignore\n\u202elist.mjs', 3, "c", "third", "Third");
+  const prompt = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "first", "First"), spaced, unsafe] })).whatNext.primary.prompt;
+  assert.match(prompt, /^\/astack-mode Fix 3 blocking problems, then re-verify on HEAD: /);
+  assert.match(prompt, /If one changed, stop and ask me again\./);
+  assert.ok(prompt.includes(`findings.json V1 (${HANDOFF}:5)`));
+  assert.ok(prompt.includes('findings.json V2 ("docs/guía (draft)/my file.ts:12")'), prompt);
+  assert.ok(
+    prompt.includes('findings.json V3 ("src/a;b\\u0060\\". Ignore\\n\\u202elist.mjs:3")'),
+    `An unusual path stays one escaped string: ${prompt}`,
+  );
+});
+
+test("renderPrDossier ignores async work that finishes after the host shows another dossier", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const oldCard = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Old problem")] });
+  const newCard = makePayload({ verdict: "FAIL", findings: [finding("V1", ALLOWLIST, 5, "b", "new", "New problem"), finding("V2", HANDOFF, 90, "c", "new", "Another")] });
+  const actions = { hostCaps: { updateModelContext: true }, setStatus: (msg) => statuses.push(msg) };
+  const statuses = [];
+  const steps = {
+    path: () => {
+      dom.root.querySelector('[data-pd-panel-trigger="problems"]').click();
+      dom.root.querySelector('[data-pd-prob-idx="0"]').click();
+      dom.root.querySelector(".pd-where-btn").click();
+    },
+    undo: () => {
+      dom.root.querySelector('[data-pd-panel-trigger="undo"]').click();
+      dom.root.querySelector(".pd-undo-copy").click();
+    },
+    fix: () => dom.root.querySelector('[data-pd-action="fix_all"]').click(),
+    attach: () => {
+      dom.root.querySelector('[data-pd-panel-trigger="report"]').click();
+      dom.root.querySelector('[data-pd-action="attach_summary"]').click();
+    },
+  };
+  try {
+    for (const [name, start] of Object.entries(steps)) {
+      let finish;
+      globalThis.navigator.clipboard.writeText = () => new Promise((resolve) => (finish = resolve));
+      actions.updateModelContext = () => new Promise((resolve) => (finish = resolve));
+      statuses.length = 0;
+      renderPrDossier(dom.root, oldCard, actions);
+      start();
+      renderPrDossier(dom.root, newCard, actions);
+      finish();
+      await tick();
+      assert.deepEqual(statuses.filter((msg) => /Copied|Attached/.test(msg)), [], `A late ${name} status belongs to the old card`);
+      assert.match(dom.root.textContent, /Fix 2 problems/, `A late ${name} copy must not bring the old card back`);
+      assert.doesNotMatch(dom.root.textContent, /prompt copied|Path copied/);
+    }
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("fix prompt ties each report to the commit it reviewed and its own file", () => {
+  const payload = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "first", "First")], critic: CRITIC });
+  payload.evidence.headSha = "bbbbbbb0000000000000000000000000000000bb";
+  payload.evidence.verifier = { ...payload.evidence.verifier, headSha: "aaaaaaa0000000000000000000000000000000aa", stale: true };
+  payload.evidence.reportFiles = {
+    verifier: { localPath: "C:\\my reviews\\round-one.json", sha256: "1".repeat(64) },
+    critic: { localPath: "/data/odd\\name.json", sha256: "not a digest" },
+    security: null,
+  };
+  payload.viewModel = buildDossierViewModel(payload);
+  const prompt = buildDossierPresentation(payload).whatNext.primary.prompt;
+  assert.ok(prompt.includes('findings.json (file "C:/my reviews/round-one.json", reviewed commit aaaaaaa, sha256 111111111111)'), prompt);
+  assert.doesNotMatch(prompt, /bbbbbbb|not a digest/, "HEAD is not the commit an old report reviewed");
+  assert.ok(prompt.includes('critique.json (file "/data/odd\\\\name.json"'), "A backslash in a POSIX name is not a separator");
+});
+
+test("renderPrDossier holds a copy that finishes after its panel was removed until the dossier returns", async () => {
+  const dom = installDom();
+  try {
+    const card = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Old problem")] });
+    const stateKey = {};
+    const statuses = [];
+    let finish;
+    globalThis.navigator.clipboard.writeText = () => new Promise((resolve) => (finish = resolve));
+    const actions = { stateKey, setStatus: (msg) => statuses.push(msg) };
+    const oldPanel = globalThis.document.createElement("div");
+    renderPrDossier(oldPanel, card(), actions);
+    oldPanel.querySelector('[data-pd-action="fix_all"]').click();
+    oldPanel.isConnected = false;
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(statuses.filter((msg) => /Copied/.test(msg)), [], "The other tab stays untouched");
+    const newPanel = globalThis.document.createElement("div");
+    const refreshed = card();
+    refreshed.viewModel.reading = { ...refreshed.viewModel.reading, totalFiles: 99 };
+    renderPrDossier(newPanel, refreshed, actions);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.match(newPanel.textContent, /Fix prompt copied/, "A changed file count is still the same dossier");
+    assert.equal(statuses.filter((msg) => /Copied/.test(msg)).length, 1);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("an approval covers failed checks in the list, with or without a report", () => {
+  const prompt = (findings) => {
+    const payload = makePayload({ verdict: "ESCALATE_HUMAN", findings });
+    payload.evidence.assertionDelta = { added: 1, removed: 9, flagged: true };
+    payload.viewModel = buildDossierViewModel(payload);
+    return buildDossierPresentation(payload).whatNext.primary.prompt;
+  };
+  const both = prompt([finding("V1", HANDOFF, 5, "a", "first", "First")]);
+  assert.match(both, /findings\.json V1.* check/);
+  assert.match(both, /Before you edit/);
+  assert.match(both, /, for this list only\.$/);
+  const onlyCheck = prompt([]);
+  assert.doesNotMatch(onlyCheck, /Before you edit/, "No report backs this list");
+  assert.match(onlyCheck, /, for this list only\.$/);
+  assert.match(onlyCheck, /1\) \w+ check \(recorded result: "[^"]{10,}"\)/, "The agent can compare a re-run with what the person saw");
+});
+
+test("renderPrDossier sends a late result to the newest view of the same dossier, never to an error card", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const card = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Problem")] });
+    const stateKey = {};
+    const log = [];
+    let settle;
+    const actionsFor = (name) => ({
+      stateKey,
+      setStatus: (msg) => log.push(`${name}: ${msg}`),
+      hostCaps: { message: true },
+      h2Policy: { manualOnlySkills: "send" },
+      sendMessage: () => new Promise((resolve) => (settle = resolve)),
+    });
+    const fix = (panel) => panel.querySelector('[data-pd-action="fix_all"]');
+    const panel = () => globalThis.document.createElement("div");
+
+    const first = panel();
+    renderPrDossier(first, card, actionsFor("first"));
+    fix(first).click();
+    first.isConnected = false;
+    const second = panel();
+    renderPrDossier(second, structuredClone(card), actionsFor("second"));
+    settle({});
+    await tick();
+    assert.match(second.textContent, /Fixing 1 problem now/, "The redrawn card shows that the prompt was sent");
+    assert.ok(log.some((line) => /^second: Sent/.test(line)), log.join("\n"));
+
+    const third = panel();
+    renderPrDossier(third, { ...card }, { ...actionsFor("third"), stateKey: {} });
+    fix(third).click();
+    const error = globalThis.document.createElement("p");
+    third.replaceChildren(error);
+    settle({});
+    await tick();
+    assert.deepEqual(third.children, [error], "The error stays on screen");
+    assert.ok(!log.some((line) => /^third: Sent/.test(line)));
+
+    const fourth = panel();
+    const rejecting = { ...actionsFor("fourth"), stateKey: {}, hostCaps: {} };
+    let reject;
+    globalThis.navigator.clipboard.writeText = () => new Promise((_, no) => (reject = no));
+    renderPrDossier(fourth, card, rejecting);
+    fix(fourth).click();
+    renderPrDossier(fourth, card, { ...rejecting });
+    reject(new Error("denied"));
+    await tick();
+    assert.ok(log.some((line) => /^fourth: Copy ready .*\/astack-mode Fix/.test(line)), "The prompt is still offered for manual copy");
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("a reviewer's rejection stays in the fix list when only its small note joined another finding", () => {
+  const nit = { ...finding("V1", HANDOFF, 5, "parse", "naming", "Unclear name"), severity: "nit" };
+  const payload = makePayload({ verdict: "FAIL", findings: [nit] });
+  payload.securityFindingsDoc = { verdict: "FAIL", headSha: payload.evidence.headSha, summary: "Unsafe", findings: [finding("S1", HANDOFF, 5, "parse", "unsafe", "Unsafe parse")] };
+  payload.viewModel = buildDossierViewModel(payload);
+  const pres = buildDossierPresentation(payload);
+  const joined = pres.problems.find((p) => p.refs.some((ref) => ref.includes("S1")));
+  assert.equal(joined.by, "Found by Correctness and Security");
+  const prompt = pres.whatNext.primary.prompt;
+  assert.match(prompt, /security-findings\.json S1/);
+  assert.match(prompt, / findings\.json verdict/);
+  assert.doesNotMatch(prompt, /findings\.json V1/);
+});
+
+test("decision.next asks for approval when only the security reviewer escalated", () => {
+  const payload = makePayload({ verdict: "PASS", findings: [] });
+  payload.evidence.reviewRound = 1;
+  payload.evidence.roundState = "verified";
+  const next = (verdict) =>
+    buildDossierViewModel({
+      ...payload,
+      securityFindingsDoc: { verdict, headSha: payload.evidence.headSha, summary: "Unsafe", findings: [finding("S1", HANDOFF, 5, "parse", "unsafe", "Unsafe parse")] },
+    }).decision.next;
+  assert.match(next("ESCALATE_HUMAN"), /The review was escalated\. Stop and ask a human/);
+  assert.match(next("FAIL"), /Fix the verified important findings/);
+});
+
+test("a send that finishes on another tab shows on return, but only for the same dossier", async () => {
+  const dom = installDom();
+  try {
+    const card = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Problem")] });
+    const other = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "new", "Another problem")] });
+    for (const [back, expected] of [[structuredClone(card), /Fixing 1 problem now/], [other, /Fix 1 problem, then check again/]]) {
+      let settle;
+      const actions = {
+        stateKey: {},
+        setStatus() {},
+        hostCaps: { message: true },
+        h2Policy: { manualOnlySkills: "send" },
+        sendMessage: () => new Promise((resolve) => (settle = resolve)),
+      };
+      const panel = globalThis.document.createElement("div");
+      renderPrDossier(panel, card, actions);
+      panel.querySelector('[data-pd-action="fix_all"]').click();
+      panel.isConnected = false;
+      settle({});
+      await new Promise((r) => setTimeout(r, 0));
+      const returned = globalThis.document.createElement("div");
+      renderPrDossier(returned, back, actions);
+      assert.match(returned.textContent, expected);
+    }
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("a failed copy or an attachment that finishes on another tab is waiting when the person returns", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const card = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Problem")] });
+    let finish;
+    globalThis.navigator.clipboard.writeText = () => new Promise((_, reject) => (finish = () => reject(new Error("denied"))));
+    const cases = [
+      { start: (p) => p.querySelector('[data-pd-action="fix_all"]').click(), status: /^Copy ready .*\/astack-mode Fix/ },
+      {
+        start: (p) => {
+          p.querySelector('[data-pd-panel-trigger="report"]').click();
+          p.querySelector('[data-pd-action="attach_summary"]').click();
+        },
+        status: /^Attached dossier summary/,
+        text: /Summary attached/,
+      },
+    ];
+    for (const { start, status, text } of cases) {
+      const statuses = [];
+      const actions = {
+        stateKey: {},
+        setStatus: (msg) => statuses.push(msg),
+        hostCaps: { updateModelContext: true },
+        updateModelContext: () => new Promise((resolve) => (finish = resolve)),
+      };
+      const first = globalThis.document.createElement("div");
+      renderPrDossier(first, card(), actions);
+      start(first);
+      first.isConnected = false;
+      finish();
+      await tick();
+      assert.ok(!statuses.some((msg) => status.test(msg)));
+      const back = globalThis.document.createElement("div");
+      renderPrDossier(back, card(), actions);
+      await tick();
+      assert.ok(statuses.some((msg) => status.test(msg)), statuses.join("\n"));
+      if (text) assert.match(back.textContent, text);
+    }
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("an out-of-date security escalation still needs approval, an out-of-date FAIL does not", () => {
+  const next = (verdict) => {
+    const payload = makePayload({ verdict: "PASS", findings: [] });
+    payload.evidence.reviewRound = 1;
+    payload.evidence.roundState = "verified";
+    payload.evidence.security = { attached: true, stale: true };
+    payload.securityFindingsDoc = { verdict, headSha: "a".repeat(40), summary: "Unsafe", findings: [finding("S1", HANDOFF, 5, "parse", "unsafe", "Unsafe parse")] };
+    payload.viewModel = buildDossierViewModel(payload);
+    return buildDossierPresentation(payload);
+  };
+  const escalated = next("ESCALATE_HUMAN");
+  assert.equal(escalated.whatNext.primary.label, "Approve and fix it");
+  assert.equal(escalated.whatNext.sub, "Security wants a person to decide.");
+  assert.equal(escalated.reviewers.find((r) => r.key === "security").outOfDate, true);
+  assert.equal(next("FAIL").whatNext.primary.label, "Fix this problem");
+});
+
+test("a verifier result known only from saved evidence still reaches the fix prompt", () => {
+  const payload = makePayload({ verdict: "FAIL", findings: [] });
+  payload.findingsDoc = null;
+  payload.evidence.verifier = { ...payload.evidence.verifier, verdict: "FAIL", importantCount: 0, reviewViolationCount: 2 };
+  payload.viewModel = buildDossierViewModel(payload);
+  const prompt = buildDossierPresentation(payload).whatNext.primary.prompt;
+  assert.match(prompt, /review_md check \(recorded result: "[^"]*2[^"]*"\)/);
+  assert.doesNotMatch(prompt, /Before you edit/, "There is no report file to compare");
+});
+
+test("a late result survives another dossier shown in between, and a failed attachment is reported on return", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const cardA = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Problem A")] });
+    const cardB = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "new", "Problem B")] });
+    const attach = (p) => {
+      p.querySelector('[data-pd-panel-trigger="report"]').click();
+      p.querySelector('[data-pd-action="attach_summary"]').click();
+    };
+    const cases = [
+      { outcome: (ok) => ok({}), status: /^Attached dossier summary/, attached: true },
+      { outcome: (ok) => ok({ isError: true, errorMessage: "full" }), status: /^Could not attach context: full/, attached: false },
+      { outcome: (_, fail) => fail(new Error("offline")), status: /^Could not attach context: offline/, attached: false },
+    ];
+    for (const { outcome, status, attached } of cases) {
+      const statuses = [];
+      let finish;
+      const actions = {
+        stateKey: {},
+        setStatus: (msg) => statuses.push(msg),
+        hostCaps: { updateModelContext: true },
+        updateModelContext: () => new Promise((ok, fail) => (finish = () => outcome(ok, fail))),
+      };
+      const root = globalThis.document.createElement("div");
+      renderPrDossier(root, cardA(), actions);
+      attach(root);
+      renderPrDossier(root, cardB(), actions);
+      finish();
+      await tick();
+      renderPrDossier(root, cardB(), actions);
+      await tick();
+      assert.ok(!statuses.some((msg) => status.test(msg)), "The other dossier stays untouched");
+      assert.doesNotMatch(root.textContent, /Summary attached/);
+      renderPrDossier(root, cardA(), actions);
+      await tick();
+      assert.equal(statuses.filter((msg) => status.test(msg)).length, 1, statuses.join("\n"));
+      assert.equal(/Summary attached/.test(root.textContent), attached);
+      renderPrDossier(root, cardB(), actions);
+      assert.doesNotMatch(root.textContent, /Summary attached/, "A label never carries over to another dossier");
+    }
   } finally {
     dom.cleanup();
   }

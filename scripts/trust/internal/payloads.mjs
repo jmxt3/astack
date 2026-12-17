@@ -218,6 +218,9 @@ function normalizeWorkspaceRoot(workspaceDir) {
   return resolved.length > 1 ? resolved.replace(/\/+$/, "") : resolved;
 }
 
+/** Fields that only make sense on this machine. Dropped by name, because a path can have any prefix or contain spaces. */
+const MACHINE_LOCAL_KEYS = new Set(["localPath", "findingsPath", "critiquePath"]);
+
 /**
  * Recursively strips machine-local absolute paths and `file://` URIs from an exported payload.
  */
@@ -258,6 +261,7 @@ export function sanitizePortableData(value, workspaceDir) {
       const next = {};
       let strippedPrReviewUri = false;
       for (const [k, v] of Object.entries(node)) {
+        if (MACHINE_LOCAL_KEYS.has(k)) continue;
         if ((k === "uri" || /Uri$/i.test(k)) && typeof v === "string" && looksLikeAbsoluteOrFilePath(v)) {
           if (k === "prReviewUri") strippedPrReviewUri = true;
           continue;
