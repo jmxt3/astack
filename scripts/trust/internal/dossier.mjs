@@ -2142,7 +2142,9 @@ export function buildDossierViewModel({
     next =
       round >= maxRounds
         ? `Review round limit reached (${round}/${maxRounds}). Stop and ask a human to approve another fix round.`
-        : importantCount > 0 || securityBlocked
+        : evidence.roundState === "escalated"
+          ? "The review was escalated. Stop and ask a human to approve another fix round."
+          : importantCount > 0 || securityBlocked
           ? "Fix the verified important findings and re-run /pre-pr on HEAD."
           : "Resolve the failing guardrail above and re-run verification on HEAD.";
     primaryAction =

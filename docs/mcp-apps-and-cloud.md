@@ -70,10 +70,11 @@ The card never writes its own opinion. It shows what the Stage 5 reviewers wrote
 | **Problem and fix** | `plain.problem` and `plain.fix` on each finding or smell |
 | **In the code** | Each reviewer's own `claim` with its `evidence`, or the smell `detail`, with a link to the line |
 
-- **Duplicates.** The card lists a problem once when different reviewers name the same `symbol` in the same file. When one reviewer uses a `symbol` twice, those findings stay separate. Joining never changes a verdict or a blocking flag.
+- **Duplicates.** The card lists a problem once when different reviewers name the same `symbol` in the same file. When one reviewer uses a `symbol` twice, those findings stay separate. Joining never changes a verdict or a blocking flag, and a note never words a blocking problem.
 - **Failed checks.** Every failed automatic check is on the list, even when reviewers also found problems. The card leaves out only the parts that a blocking finding already covers: a `REVIEW.md` violation that starts with the finding's `ruleRef`, or a weakened test file with a `test_weakening` finding.
 - **Escalations.** `ESCALATE_HUMAN` always reads "Needs your call", even when the report also lists blockers.
-- **Round limit.** After the last review round, the fix button reads "Approve and fix", because the prompt it copies also approves one more round.
+- **Approval.** After the last review round, or when a reviewer escalates, the fix button reads "Approve and fix", because the prompt it copies also approves one more round.
+- **Fix prompt.** It names only blocking entries, the reviewed commit, and each entry's location. It tells the agent to stop if a report changed since then.
 - **No answer yet.** When `pr-verifier` has not run, the card says "Not checked yet" and offers no **Approve** button.
 - **Older reports.** These fields are optional, and a malformed one counts as missing, so bad wording never invalidates a report. Without them, the card shows the technical `claim` and joins findings only when their wording and lines are close.
 
@@ -83,7 +84,7 @@ Run `node scripts/mcp/dev-host.mjs` and pick a **Scenario** to see each state.
 
 Both the PR Dossier CLI and the Architecture Audit CLI export standalone static artifacts that share the same payloads and view renderers as the MCP App views.
 
-- **Export a standalone PR Dossier HTML report.** This writes [`scripts/mcp/ui/static-pr-dossier.html`](../scripts/mcp/ui/static-pr-dossier.html) (`72.3 KB` template, `0` `node_modules` inputs) with a `<noscript>` Markdown fallback and zero external network URLs:
+- **Export a standalone PR Dossier HTML report.** This writes [`scripts/mcp/ui/static-pr-dossier.html`](../scripts/mcp/ui/static-pr-dossier.html) (`73.0 KB` template, `0` `node_modules` inputs) with a `<noscript>` Markdown fallback and zero external network URLs:
 
 ```bash
 node skills/pre-pr/scripts/pr-dossier.mjs --format html --out pr-dossier.html

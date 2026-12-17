@@ -238,6 +238,7 @@ function findAmbiguousKeys(items) {
 }
 
 function canMergeFindingItems(group, candidate, ambiguousKeys) {
+  if (ambiguousKeys.has(group.symbolKey) || ambiguousKeys.has(candidate.symbolKey)) return false;
   if (group.symbolKey && candidate.symbolKey && group.symbolKey !== candidate.symbolKey) return false;
   if (group.items.some((it) => it.axis === candidate.axis)) {
     return (
@@ -251,7 +252,6 @@ function canMergeFindingItems(group, candidate, ambiguousKeys) {
   if (!group.file || !candidate.file || group.file !== candidate.file) {
     return false;
   }
-  if (ambiguousKeys.has(group.symbolKey) || ambiguousKeys.has(candidate.symbolKey)) return false;
   if (group.symbolKey && candidate.symbolKey) return true;
   // Reports without a symbol: join only on a shared rule or wording, close together in the file.
   const sameRule = Boolean(group.ruleRef && candidate.ruleRef && group.ruleRef === candidate.ruleRef);
@@ -316,8 +316,8 @@ function describeLocation(file, line) {
 
 /** The claim plus its evidence, without the evidence when it only repeats the claim. */
 function claimWithEvidence(item, claim) {
-  // A critique has one objection for the whole change, so it is not evidence for a single smell.
-  const evidence = item.axis === "critic" ? "" : ensureSentence(item.evidence);
+  // A critique has one objection for the whole change, so the evidence for a single smell is its own detail.
+  const evidence = ensureSentence(item.axis === "critic" ? item.detail : item.evidence);
   const bare = (text) => text.toLowerCase().replace(/[.!?]$/, "");
   if (!evidence || bare(claim).includes(bare(evidence))) return claim;
   return bare(evidence).includes(bare(claim)) ? evidence : `${claim} ${evidence}`;
@@ -335,10 +335,13 @@ function describeSource(item, title) {
 }
 
 function describeProblemGroup(group, idx) {
-  const ranked = sortByBlockingAndAxis(group.items);
+  const blockers = group.items.filter((it) => it.blocking);
+  // A note that joined a blocker must not word the blocker or become work in the fix prompt.
+  const speakers = blockers.length > 0 ? blockers : group.items;
+  const ranked = sortByBlockingAndAxis(speakers);
   const worded = ranked.find((it) => plainText(it.plain?.problem));
   const lead = worded ?? ranked[0];
-  const title = worded ? ensureSentence(plainText(worded.plain.problem)) : pickClearestTitle(group.items);
+  const title = worded ? ensureSentence(plainText(worded.plain.problem)) : pickClearestTitle(speakers);
   const plainFix = [lead, ...ranked].map((it) => plainText(it.plain?.fix)).find(Boolean);
   const reviewerSpecs = REVIEWER_SPECS.filter((sp) => group.items.some((it) => it.axis === sp.key));
   const reviewers = reviewerSpecs.map((sp) => sp.label);
@@ -346,16 +349,16 @@ function describeProblemGroup(group, idx) {
     id: group.items[0]?.id || `P-${idx + 1}`,
     title,
     by: reviewers.length === 3 ? "Found by all three reviewers" : `Found by ${reviewers.join(" and ")}`,
-    fix: plainFix ? ensureSentence(plainFix) : pickBestFix(group.items),
+    fix: plainFix ? ensureSentence(plainFix) : pickBestFix(speakers),
     uri: lead.uri || group.uri,
     ...describeLocation(group.file, lead.line || group.line),
     sources: reviewerSpecs
       .flatMap((sp) => group.items.filter((it) => it.axis === sp.key))
       .map((it) => describeSource(it, title)),
-    refs: group.items.map((it) => it.ref),
+    refs: speakers.map((it) => it.ref),
     reviewers,
     reviewerKeys: reviewerSpecs.map((sp) => sp.key),
-    blocking: group.items.some((it) => Boolean(it.blocking)),
+    blocking: blockers.length > 0,
   };
 }
 
@@ -551,12 +554,14 @@ function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
 function reportRef(item, peers) {
   const file = REPORT_FILES[item.axis] ?? "report";
   const position = peers.indexOf(item) + 1;
-  if (item.axis === "critic") {
-    return item.id === "CRITIC-1" ? `${file} strongestObjection` : `${file} smell ${position}`;
-  }
+  if (item.axis === "critic" && item.id === "CRITIC-1") return `${file} strongestObjection`;
   const id = String(item.id ?? "");
-  const isExact = /^[\w.:-]{1,48}$/.test(id) && peers.filter((it) => String(it.id ?? "") === id).length === 1;
-  return isExact ? `${file} ${id}` : `${file} finding ${position}`;
+  const isExact =
+    item.axis !== "critic" && /^[\w.:-]{1,48}$/.test(id) && peers.filter((it) => String(it.id ?? "") === id).length === 1;
+  const entry = isExact ? id : `${item.axis === "critic" ? "smell" : "finding"} ${position}`;
+  // The location lets the agent notice a report that was replaced after the person read this card.
+  const { fullWhere } = describeLocation(normalizePath(item.file), item.line);
+  return `${file} ${entry}${fullWhere && /^[\w./:@+-]{1,160}$/.test(fullWhere) ? ` (${fullWhere})` : ""}`;
 }
 
 function synthesizeProblems(vm, { state, reviewers, failedChecks }) {
@@ -842,25 +847,31 @@ function buildHowLead(reviewers) {
 }
 
 /** Names each problem by its report entries, so the agents fix the same list that the card shows. */
-function buildFixPrompt(problems, { outOfTries, maxReviewRounds }) {
+function buildFixPrompt(problems, { needsApproval, outOfTries, maxReviewRounds, shortHead }) {
   const list = problems.map((p, idx) => `${idx + 1}) ${p.refs.join(" = ")}`).join("; ");
-  const approval = outOfTries ? ` I approve one more fix round after the ${maxReviewRounds}-round limit.` : "";
-  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}, then re-verify on HEAD: ${list}.${approval}`;
+  const reviewed = /^[0-9a-f]{7,40}$/i.test(shortHead) ? ` from the review of ${shortHead}` : "";
+  const recheck = " If a report no longer matches these entries, stop and tell me before you edit.";
+  const afterLimit = outOfTries ? ` after the ${maxReviewRounds}-round limit` : "";
+  const approval = needsApproval ? ` I approve one more fix round${afterLimit}.` : "";
+  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}${reviewed}, then re-verify on HEAD: ${list}.${recheck}${approval}`;
 }
 
-function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds }) {
+function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds, roundState, shortHead }) {
   const count = blockingProblems.length;
   const outOfTries = reviewRound >= maxReviewRounds;
   const asker = reviewers.find((r) => r.answer === "ask");
+  const needsApproval = outOfTries || Boolean(asker) || roundState === "escalated";
   let sub = reviewRound > 0 ? `Review try ${reviewRound} of ${maxReviewRounds}.` : "";
   if (outOfTries) {
     sub = `The agents used all ${maxReviewRounds} tries, so they need your OK.`;
   } else if (asker) {
     sub = `${asker.label} wants a person to decide.`;
+  } else if (needsApproval) {
+    sub = "The agents stopped early, so they need your OK.";
   } else if (reviewers.some((r) => r.outOfDate && blockingProblems.some((p) => p.reviewerKeys.includes(r.key)))) {
     sub = "Some answers are about older code, so a new check may clear them.";
   }
-  // At the limit the prompt also approves another round, so the button has to say that.
+  // After an escalation the prompt also approves another round, so the button has to say that.
   const fixLabel = count === 1 ? "Fix this problem" : `Fix all ${count}`;
   const approveLabel = count === 1 ? "Approve and fix it" : `Approve and fix all ${count}`;
   return {
@@ -870,8 +881,8 @@ function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRo
     workingSub: "This card updates after the next check.",
     primary: {
       id: "fix_all",
-      label: outOfTries ? approveLabel : fixLabel,
-      prompt: buildFixPrompt(blockingProblems, { outOfTries, maxReviewRounds }),
+      label: needsApproval ? approveLabel : fixLabel,
+      prompt: buildFixPrompt(blockingProblems, { needsApproval, outOfTries, maxReviewRounds, shortHead }),
     },
     secondary: {
       id: "toggle_problems",
@@ -1015,7 +1026,14 @@ export function buildDossierPresentation(data, { snapshotBadge = null } = {}) {
   let headline = HEADLINES[state];
   let whatNext;
   if (state === "blocked") {
-    whatNext = nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds });
+    whatNext = nextWhenBlocked({
+      reviewers,
+      blockingProblems,
+      reviewRound,
+      maxReviewRounds,
+      roundState,
+      shortHead: String(vm.header?.shortHead || ""),
+    });
   } else if (state === "your_turn") {
     if (absent || reviewers.some((r) => r.answer === "ask" || r.answer === "concerns")) headline = "Your turn to decide";
     whatNext = nextWhenYourTurn({ files, checks, noteCount, absent, touchesGov });

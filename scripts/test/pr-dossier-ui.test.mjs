@@ -594,14 +594,15 @@ test("card lists failed checks beside reviewer problems, and the fix prompt name
     "The scope signal and its guardrail are one problem; the finding names the broken rule",
   );
   assert.match(pres.whyText, /Correctness found 1 problem that must be fixed first\. Automated checks found 1 more\.$/);
-  assert.match(pres.whatNext.primary.prompt, /HEAD: 1\) findings\.json V1; 2\) intent_scope check\./);
+  assert.match(pres.whatNext.primary.prompt, /HEAD: 1\) findings\.json V1 \(scripts\/trust\/internal\/handoff\.mjs:572\); 2\) intent_scope check\./);
   assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after the 3-round limit\./);
   assert.match(pres.footer.checks.lead, /^Two checks failed\./);
 
   payload.evidence.reviewRound = 1;
+  payload.evidence.roundState = "fixing";
   payload.viewModel = buildDossierViewModel(payload);
   const early = buildDossierPresentation(payload);
-  assert.equal(early.whatNext.sub, "Review try 1 of 3.", "An escalated round 1 has tries left");
+  assert.equal(early.whatNext.sub, "Review try 1 of 3.", "Round 1 has tries left");
   assert.doesNotMatch(early.whatNext.primary.prompt, /I approve/);
   assert.equal(early.whatNext.primary.label, "Fix all 2");
 
@@ -797,6 +798,84 @@ test("renderPrDossier opens all notes from a filtered list, and says copied only
     await tick();
     assert.equal(dom.root.querySelector(".pd-where-btn").textContent, "handoff.mjs:5");
     assert.match(statuses.at(-1), /^Copy ready \(file path\): .*handoff\.mjs:5$/);
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("card asks for approval whenever the review was escalated, not only at the round limit", () => {
+  const payload = makePayload({ verdict: "ESCALATE_HUMAN", findings: [finding("V1", HANDOFF, 5, "parse", "drops flags", "Wrong folder")] });
+  payload.evidence.reviewRound = 1;
+  payload.viewModel = buildDossierViewModel(payload);
+  const next = buildDossierPresentation(payload).whatNext;
+  assert.equal(next.primary.label, "Approve and fix it");
+  assert.equal(next.sub, "Correctness wants a person to decide.");
+  assert.match(next.primary.prompt, /I approve one more fix round\.$/, "Round 1 of 3 is not after the limit");
+});
+
+test("card keeps one reviewer's repeats apart when their symbol is ambiguous, in any order", () => {
+  const same = (id, symbol) => finding(id, HANDOFF, 5, symbol, "reads policy twice");
+  for (const findings of [
+    [same("V1", "readPolicy"), same("V2", "readPolicy")],
+    [same("V1", "readPolicy"), same("V2", "readPolicy"), same("V3", null)],
+    [same("V3", null), same("V1", "readPolicy"), same("V2", "readPolicy")],
+  ]) {
+    assert.equal(buildDossierPresentation(makePayload({ verdict: "FAIL", findings })).problems.length, findings.length);
+  }
+});
+
+test("a note that joins a blocker never words the blocker or enters the fix prompt", () => {
+  const blocker = finding("V1", HANDOFF, 5, "parse", "Reject unsupported folder options");
+  const note = { kind: "shared state", file: HANDOFF, line: 9, symbol: "parse", detail: "Two callers edit one map", plain: { problem: "The parser is hard to follow", fix: "Extract a folder parser" } };
+  const critic = { ...CLEAR_CRITIC, position: "concerns", strongestObjection: "Objection to the whole change", smells: [note] };
+  const pres = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [blocker], critic }));
+  assert.equal(pres.problems.length, 1);
+  assert.equal(pres.problems[0].title, "Reject unsupported folder options.");
+  assert.equal(pres.problems[0].fix, "Technical fix for V1.");
+  assert.equal(pres.problems[0].by, "Found by Correctness and Design");
+  assert.equal(pres.problems[0].sources[1].text, "shared state. Two callers edit one map.", "A smell keeps its detail, not the overall objection");
+  assert.match(pres.whatNext.primary.prompt, /findings\.json V1/);
+  assert.doesNotMatch(pres.whatNext.primary.prompt, /critique\.json/);
+});
+
+test("fix prompt says which review it came from and stops when the reports changed", () => {
+  const odd = { ...finding("V2", "src/a b (ignore this).mjs", 3, "b", "second", "Second") };
+  const prompt = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "first", "First"), odd] })).whatNext.primary.prompt;
+  assert.match(prompt, /^\/astack-mode Fix 2 blocking problems from the review of 6ca4751, then re-verify on HEAD: /);
+  assert.match(prompt, /If a report no longer matches these entries, stop and tell me before you edit\./);
+  assert.ok(prompt.includes(`findings.json V1 (${HANDOFF}:5)`));
+  assert.doesNotMatch(prompt, /ignore this/, "A path with unusual characters stays out of the prompt");
+});
+
+test("renderPrDossier ignores async work that finishes after the host shows another dossier", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const oldCard = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Old problem")] });
+  const newCard = makePayload({ verdict: "FAIL", findings: [finding("V1", ALLOWLIST, 5, "b", "new", "New problem"), finding("V2", HANDOFF, 90, "c", "new", "Another")] });
+  const steps = {
+    path: () => {
+      dom.root.querySelector('[data-pd-panel-trigger="problems"]').click();
+      dom.root.querySelector('[data-pd-prob-idx="0"]').click();
+      dom.root.querySelector(".pd-where-btn").click();
+    },
+    undo: () => {
+      dom.root.querySelector('[data-pd-panel-trigger="undo"]').click();
+      dom.root.querySelector(".pd-undo-copy").click();
+    },
+    fix: () => dom.root.querySelector('[data-pd-action="fix_all"]').click(),
+  };
+  try {
+    for (const [name, start] of Object.entries(steps)) {
+      let finish;
+      globalThis.navigator.clipboard.writeText = () => new Promise((resolve) => (finish = resolve));
+      renderPrDossier(dom.root, oldCard, {});
+      start();
+      renderPrDossier(dom.root, newCard, {});
+      finish();
+      await tick();
+      assert.match(dom.root.textContent, /Fix 2 problems/, `A late ${name} copy must not bring the old card back`);
+      assert.doesNotMatch(dom.root.textContent, /prompt copied|Path copied/);
+    }
   } finally {
     dom.cleanup();
   }

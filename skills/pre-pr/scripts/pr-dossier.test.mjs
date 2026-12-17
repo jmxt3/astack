@@ -1904,8 +1904,12 @@ test("plain-language report fields never decide if a report is valid, and reach 
   assert.deepEqual(vm.missingMitigations, ["prove_test_proven"]);
   assert.match(vm.decision.next, /Review round limit reached \(3\/3\)\. Stop and ask a human/);
   assert.match(
-    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1 }, findingsDoc, critiqueDoc }).decision.next,
+    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1, roundState: "fixing" }, findingsDoc, critiqueDoc }).decision.next,
     /Fix the verified important findings/,
+  );
+  assert.match(
+    buildDossierViewModel({ evidence: { ...evidence, reviewRound: 1 }, findingsDoc, critiqueDoc }).decision.next,
+    /The review was escalated\. Stop and ask a human/,
   );
 
   for (const [name, list] of [["findings", "findings"], ["critique", "smells"]]) {
