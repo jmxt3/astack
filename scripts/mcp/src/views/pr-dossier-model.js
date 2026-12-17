@@ -499,6 +499,9 @@ function keepUntoldParts(check, vm) {
 
 function describeCheckProblem(check) {
   const spec = REVIEWER_SPECS.find((sp) => sp.key === check.axis);
+  const ref = check.ref ?? `${check.id} check`;
+  // No report backs this check, so the prompt carries the result the person saw.
+  const recorded = spec ? "" : promptQuote(check.tech);
   const location = { uri: check.uri || null, ...describeLocation(normalizePath(check.file), check.line) };
   return {
     id: check.id,
@@ -507,7 +510,7 @@ function describeCheckProblem(check) {
     fix: check.fix,
     ...location,
     sources: [{ label: null, text: check.tech, ...location }],
-    refs: [check.ref ?? `${check.id} check`],
+    refs: [recorded ? `${ref} (recorded result: "${recorded}")` : ref],
     reportKeys: spec ? [spec.key] : [],
     reviewers: spec ? [spec.label] : [],
     reviewerKeys: spec ? [spec.key] : [],
@@ -521,7 +524,7 @@ function collectUnlistedBlockers(vm, { reviewers, failedChecks, problems }) {
     .map((check) => keepUntoldParts(check, vm))
     .filter(Boolean)
     .map(describeCheckProblem);
-  const isListed = (key) => [...problems, ...unlisted].some((p) => p.blocking && p.reviewerKeys.includes(key));
+  const isListed = (key) => [...problems, ...unlisted].some((p) => p.blocking && p.reportKeys.includes(key));
   for (const rev of reviewers) {
     if (rev.answer !== "no" || isListed(rev.key)) continue;
     unlisted.push(
@@ -562,6 +565,14 @@ function promptPath(value, maxLength = 160) {
   if (!text || text.length > maxLength) return "";
   if (/^[\w./:@+-]+$/.test(text)) return text;
   return /^[\p{L}\p{N}\p{M} \w./:@+\-()[\]{}~,=&#$%!']+$/u.test(text) ? `"${text}"` : "";
+}
+
+/** Quotes a recorded check result in a prompt, without characters that could end the quote or hide text. */
+function promptQuote(value) {
+  const text = String(value ?? "")
+    .replace(/["`\u201c\u201d]/g, "'")
+    .replace(/[^\p{L}\p{N}\p{M}\p{P}\p{S} ]+/gu, " ");
+  return trimWords(text.trim(), 160);
 }
 
 function reportRef(item, peers) {
@@ -869,7 +880,7 @@ function describeReports(problems, axes) {
     .map(([key, file]) => {
       const commit = String(axes?.[key]?.verifiedHead ?? "");
       const digest = String(axes?.[key]?.reportFile?.sha256 ?? "");
-      const filePath = promptPath(String(axes?.[key]?.reportFile?.path ?? "").replace(/\\/g, "/"), 400);
+      const filePath = promptPath(String(axes?.[key]?.reportFile?.localPath ?? "").replace(/\\/g, "/"), 400);
       const facts = [
         filePath ? `file ${filePath}` : "",
         /^[0-9a-f]{7,40}$/i.test(commit) ? `reviewed commit ${commit}` : "",

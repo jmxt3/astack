@@ -9,6 +9,11 @@ import {
 
 const dossierRootState = new WeakMap();
 
+/** A refresh delivers the same dossier as a new object, so compare what the card shows. */
+function isSameDossier(a, b) {
+  return a === b || JSON.stringify(a?.viewModel) === JSON.stringify(b?.viewModel);
+}
+
 const VALID_AXES = new Set(["verifier", "critic", "security"]);
 
 function isSafeLocalFileUri(uri) {
@@ -73,6 +78,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       animatedHero: false,
       lastDataStamp: null,
       keyCleanup: null,
+      sentFor: null,
     };
     dossierRootState.set(stateKey, uiState);
   }
@@ -86,6 +92,10 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     uiState.who = null;
   }
   uiState.lastDataStamp = dataStamp;
+  if (uiState.sentFor) {
+    uiState.working = isSameDossier(uiState.sentFor, data);
+    uiState.sentFor = null;
+  }
 
   const canDispatchChat = !actions?.readOnly && !snapshotBadge && actions?.mode !== "static";
   const canOpenLocalFile = !snapshotBadge && actions?.mode !== "static";
@@ -115,7 +125,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   const currentView = () => {
     const { view } = uiState;
     const isShown = view.card.parentNode === view.targetRoot && view.targetRoot.isConnected !== false;
-    return view.data === data && isShown ? view : null;
+    return isShown && isSameDossier(view.data, data) ? view : null;
   };
   const hostCaps = actions?.hostCaps || {};
 
@@ -181,7 +191,11 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       manualOnly: true,
     });
     const view = currentView();
-    if (!view) return;
+    if (!view) {
+      // The chat already has the prompt, so the card must say so when the person comes back to it.
+      if (res?.mode === "sent" && res?.ok && isSameDossier(uiState.view.data, data)) uiState.sentFor = data;
+      return;
+    }
     if (res?.mode === "sent" && res?.ok) {
       uiState.working = true;
       uiState.panel = null;

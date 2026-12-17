@@ -50,7 +50,7 @@ Run the independent read-only Stage 5 evaluators in parallel (`Workspace: "inher
 ## 3. Remediation Loop (3-Round Cap)
 
 - If `pr-verifier` reports `FAIL`, `design-critic` returns `oppose`, `prove-test` returns `FAILED`, or `security-auditor` reports an `important` finding, fix the verified issue, rerun verification, and re-run `/pre-pr` up to `maxReviewRounds` (default `3`).
-- At round 3 failure (or after two disproven hypotheses), stop autonomous retries (`roundState: "escalated"`) and escalate to the human reviewer with `<artifact-dir>/pr-review.md`. Start one more round only when the human approves it in chat; the dossier card's fix prompt states that approval. It covers only the round and the numbered list in that prompt. Before editing, compare the SHA-256 prefix of each report file named there, and re-run each listed check that has no report. Ask again if a file changed or has no fingerprint, if a check now fails for another reason, or if a later round already ran.
+- At round 3 failure (or after two disproven hypotheses), stop autonomous retries (`roundState: "escalated"`) and escalate to the human reviewer with `<artifact-dir>/pr-review.md`. Start one more round only when the human approves it in chat; the dossier card's fix prompt states that approval. It covers only the round and the numbered list in that prompt. Before editing, compare the SHA-256 prefix of each report file named there, and re-run each listed check that has no report. Ask again if a file changed or has no fingerprint, if a check now fails for a reason other than its recorded result, or if a later round already ran.
 
 ## 4. Human Review Gate
 

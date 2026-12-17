@@ -925,7 +925,7 @@ export function compilePrDossier({
   const reportFiles = { verifier: null, critic: null, security: null };
   const readReport = (axis, reportPath) => {
     const bytes = fs.readFileSync(reportPath);
-    reportFiles[axis] = { path: reportPath, sha256: createHash("sha256").update(bytes).digest("hex") };
+    reportFiles[axis] = { localPath: reportPath, sha256: createHash("sha256").update(bytes).digest("hex") };
     return JSON.parse(bytes.toString("utf8"));
   };
 
@@ -2155,11 +2155,11 @@ export function buildDossierViewModel({
     next =
       round >= maxRounds
         ? `Review round limit reached (${round}/${maxRounds}). Stop and ask a human to approve another fix round.`
-        : evidence.roundState === "escalated"
+        : evidence.roundState === "escalated" || securityVerdict === "ESCALATE_HUMAN"
           ? "The review was escalated. Stop and ask a human to approve another fix round."
           : importantCount > 0 || securityBlocked
-          ? "Fix the verified important findings and re-run /pre-pr on HEAD."
-          : "Resolve the failing guardrail above and re-run verification on HEAD.";
+            ? "Fix the verified important findings and re-run /pre-pr on HEAD."
+            : "Resolve the failing guardrail above and re-run verification on HEAD.";
     primaryAction =
       importantCount > 0
         ? { id: "fix_important", label: `Fix ${importantCount} important` }

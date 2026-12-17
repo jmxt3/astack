@@ -330,7 +330,7 @@ test("compilePrDossier preserves rebase match across repeated runs, rejects stal
     const sha256 = createHash("sha256").update(fs.readFileSync(customFindings)).digest("hex");
     assert.deepEqual(
       buildDossierViewModel({ evidence: runSha1.evidence, findingsDoc: runSha1.findingsDoc }).reviewSummary.axes.verifier.reportFile,
-      { path: path.resolve(customFindings), sha256 },
+      { localPath: path.resolve(customFindings), sha256 },
       "The card carries the path and fingerprint of the report file it shows",
     );
     assert.equal(runSha1.evidence.reportFiles.security, null);
@@ -1925,5 +1925,15 @@ test("plain-language report fields never decide if a report is valid, and reach 
     assert.ok(schema.properties.plainSummary, `${name}-schema.json must allow plainSummary`);
     assert.deepEqual(schema.properties[list].items.properties.plain.required, ["problem", "fix"]);
     assert.equal(schema.required.includes("plainSummary"), false, "Older reports must stay valid");
+  }
+});
+
+test("sanitizePortableData drops report locations whatever their folder, and keeps fingerprints", () => {
+  for (const localPath of ["/data/secret team/round-one.json", "C:\\my reviews\\round-one.json", "/work/round-one.json"]) {
+    const out = sanitizePortableData(
+      { evidence: { verifier: { verdict: "PASS", findingsPath: localPath }, reportFiles: { verifier: { localPath, sha256: "a".repeat(64) } } } },
+      "/repo",
+    );
+    assert.deepEqual(out, { evidence: { verifier: { verdict: "PASS" }, reportFiles: { verifier: { sha256: "a".repeat(64) } } } });
   }
 });
