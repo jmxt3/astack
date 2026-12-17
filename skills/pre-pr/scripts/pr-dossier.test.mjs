@@ -1827,7 +1827,7 @@ test("renderGitHubPrProof auto-redacts Windows/POSIX home paths and validatePrBo
 });
 
 
-test("plain-language report fields validate by type, never by length, and reach the dossier view model", () => {
+test("plain-language report fields never decide if a report is valid, and reach the dossier view model", () => {
   const headSha = "a".repeat(40);
   const finding = {
     id: "V1",
@@ -1869,15 +1869,11 @@ test("plain-language report fields validate by type, never by length, and reach 
   assert.deepEqual(validateFindingsDocument(findingsDoc, { requireHeadSha: true }), []);
   assert.deepEqual(validateCritiqueDocument(critiqueDoc), []);
 
-  const badFindings = validateFindingsDocument({ ...findingsDoc, plainSummary: " ", findings: [{ ...finding, symbol: "", plain: { problem: "x" } }] });
-  assert.deepEqual(badFindings, [
-    "plainSummary must be a non-empty string when present",
-    "findings[0].symbol must be a non-empty string when present",
-    "findings[0].plain.fix must be a non-empty string",
-  ]);
-  assert.deepEqual(validateCritiqueDocument({ ...critiqueDoc, smells: [{ ...critiqueDoc.smells[0], plain: "text" }] }), [
-    "smells[0].plain must be an object when present",
-  ]);
+  // Bad wording must not cost us the verdict: these reports stay valid and the bad fields count as missing.
+  const badFindings = { ...findingsDoc, plainSummary: " ", findings: [{ ...finding, symbol: 7, plain: { problem: "Wrong folder.", fix: "" } }] };
+  const badCritique = { ...critiqueDoc, plainSummary: ["x"], smells: [{ ...critiqueDoc.smells[0], symbol: " ", plain: "text" }] };
+  assert.deepEqual(validateFindingsDocument(badFindings, { requireHeadSha: true }), []);
+  assert.deepEqual(validateCritiqueDocument(badCritique), []);
 
   const evidence = {
     headSha,
@@ -1895,6 +1891,14 @@ test("plain-language report fields validate by type, never by length, and reach 
     ["verifier", "parse", finding.plain.problem],
     ["critic", "parse", finding.plain.problem],
   ]);
+  const badVm = buildDossierViewModel({ evidence, findingsDoc: badFindings, critiqueDoc: badCritique });
+  assert.equal(badVm.verifier.verdict, "FAIL");
+  assert.deepEqual(badVm.reviewSummary.items.map((item) => [item.symbol, item.plain]), [
+    [null, { problem: "Wrong folder.", fix: null }],
+    [null, null],
+  ]);
+  assert.equal(badVm.reviewSummary.axes.verifier.plainSummary, null);
+  assert.equal(badVm.reviewSummary.axes.critic.plainSummary, null);
   assert.equal(vm.reviewSummary.axes.verifier.plainSummary, findingsDoc.plainSummary);
   assert.equal(vm.reviewSummary.axes.critic.plainSummary, critiqueDoc.plainSummary);
   assert.deepEqual(vm.missingMitigations, ["prove_test_proven"]);

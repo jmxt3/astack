@@ -227,30 +227,21 @@ function parseNumstatAndFirstLines(numstatText, diffText) {
   return [...stats.values()].map((entry) => ({ ...entry, firstLine: entry.firstLine ?? 1 }));
 }
 
-/**
- * Checks the optional display fields shared by every reviewer report. Length is guidance in the schemas,
- * never a reason to reject (and lose) a report that found a defect.
- */
-function validateDisplayFields(item, at, errors) {
-  if (item.symbol !== undefined && (typeof item.symbol !== "string" || !item.symbol.trim())) {
-    errors.push(`${at}.symbol must be a non-empty string when present`);
-  }
-  if (item.plain === undefined) return;
-  if (!item.plain || typeof item.plain !== "object" || Array.isArray(item.plain)) {
-    errors.push(`${at}.plain must be an object when present`);
-    return;
-  }
-  for (const key of ["problem", "fix"]) {
-    if (typeof item.plain[key] !== "string" || !item.plain[key].trim()) {
-      errors.push(`${at}.plain.${key} must be a non-empty string`);
-    }
-  }
+function readDisplayText(value) {
+  return typeof value === "string" && value.trim() ? value : null;
 }
 
-function validatePlainSummary(doc, errors) {
-  if (doc.plainSummary !== undefined && (typeof doc.plainSummary !== "string" || !doc.plainSummary.trim())) {
-    errors.push("plainSummary must be a non-empty string when present");
-  }
+/**
+ * Reads the optional display fields of a finding or smell. A malformed one counts as missing: the validators
+ * ignore these fields on purpose, because bad wording must never cost us a report or its verdict.
+ */
+function readDisplayFields(item) {
+  const problem = readDisplayText(item.plain?.problem);
+  const fix = readDisplayText(item.plain?.fix);
+  return {
+    symbol: readDisplayText(item.symbol),
+    plain: problem || fix ? { problem, fix } : null,
+  };
 }
 
 /**
@@ -275,7 +266,6 @@ export function validateFindingsDocument(doc, { requireHeadSha = false } = {}) {
   if (typeof doc.summary !== "string" || !doc.summary.trim()) {
     errors.push("summary must be a non-empty string");
   }
-  validatePlainSummary(doc, errors);
   if (!Array.isArray(doc.findings)) {
     errors.push("findings must be an array");
   } else {
@@ -298,7 +288,6 @@ export function validateFindingsDocument(doc, { requireHeadSha = false } = {}) {
       if (!Number.isInteger(f.line) || f.line < 1) {
         errors.push(`findings[${idx}].line must be integer >= 1`);
       }
-      validateDisplayFields(f, `findings[${idx}]`, errors);
     });
   }
   if (!Array.isArray(doc.dropped)) {
@@ -331,7 +320,6 @@ export function validateCritiqueDocument(doc) {
   if (typeof doc.strongestObjection !== "string" || !doc.strongestObjection.trim()) {
     errors.push("strongestObjection must be a non-empty string");
   }
-  validatePlainSummary(doc, errors);
   if (!Array.isArray(doc.assumptionsIntroduced)) {
     errors.push("assumptionsIntroduced must be an array");
   } else {
@@ -366,7 +354,6 @@ export function validateCritiqueDocument(doc) {
       if (s.line !== undefined && (!Number.isInteger(s.line) || s.line < 1)) {
         errors.push(`smells[${idx}].line must be integer >= 1 when present`);
       }
-      validateDisplayFields(s, `smells[${idx}]`, errors);
     });
   }
   return errors;
@@ -1737,8 +1724,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: f.file || null,
       line: f.line || 1,
       uri: f.uri || null,
-      symbol: f.symbol ?? null,
-      plain: f.plain ?? null,
+      ...readDisplayFields(f),
     });
   }
   const criticItems = [];
@@ -1760,8 +1746,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: sm.file || null,
       line: sm.line ?? null,
       uri: sm.uri || null,
-      symbol: sm.symbol ?? null,
-      plain: sm.plain ?? null,
+      ...readDisplayFields(sm),
     });
   }
   if (
@@ -1806,8 +1791,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       file: f.file || null,
       line: f.line || 1,
       uri: f.uri || null,
-      symbol: f.symbol ?? null,
-      plain: f.plain ?? null,
+      ...readDisplayFields(f),
     });
   }
 
@@ -2255,7 +2239,7 @@ export function buildDossierViewModel({
     verdict,
     verdictTone,
     summary: findingsDoc?.summary ?? null,
-    plainSummary: findingsDoc?.plainSummary ?? null,
+    plainSummary: readDisplayText(findingsDoc?.plainSummary),
     stale: verifierStale,
     verifiedHead: evidence.verifier?.headSha
       ? String(evidence.verifier.headSha).slice(0, 7)
@@ -2278,7 +2262,7 @@ export function buildDossierViewModel({
     stale: criticStale,
     headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
     strongestObjection: evCritic?.strongestObjection ?? null,
-    plainSummary: evCritic?.plainSummary ?? null,
+    plainSummary: readDisplayText(evCritic?.plainSummary),
     assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
       ? evCritic.assumptionsIntroduced
       : [],
@@ -2299,7 +2283,7 @@ export function buildDossierViewModel({
     stale: securityStale,
     headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
     summary: evSec?.summary ?? null,
-    plainSummary: evSec?.plainSummary ?? null,
+    plainSummary: readDisplayText(evSec?.plainSummary),
     importantCount: securityImportantCount,
     counts: {
       all: securityFindingsDoc ? securityAllFindings.length : Number(evidence.security?.totalFindings ?? 0),
