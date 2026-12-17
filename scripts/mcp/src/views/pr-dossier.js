@@ -91,7 +91,8 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       animatedHero: false,
       lastDataStamp: null,
       keyCleanup: null,
-      late: null,
+      identity: null,
+      late: new Map(),
     };
     dossierRootState.set(stateKey, uiState);
   }
@@ -106,9 +107,14 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   }
   uiState.lastDataStamp = dataStamp;
   const identity = dossierIdentity(data, pres);
-  const late = uiState.late?.identity === identity ? uiState.late : null;
-  uiState.late = null;
+  if (uiState.identity !== null && uiState.identity !== identity) {
+    uiState.working = false;
+    uiState.copiedKey = null;
+  }
+  uiState.identity = identity;
+  const late = uiState.late.get(identity);
   if (late) {
+    uiState.late.delete(identity);
     Object.assign(uiState, late.change);
     // A host may build its status line only after this render.
     if (late.status) queueMicrotask(() => currentView()?.setStatus(late.status));
@@ -148,7 +154,8 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   const settle = (change, status) => {
     const view = currentView();
     if (!view) {
-      uiState.late = { identity, change, status };
+      // Keyed by dossier, so showing another one in between does not lose this result.
+      uiState.late.set(identity, { change: { ...uiState.late.get(identity)?.change, ...change }, status });
       return;
     }
     Object.assign(uiState, change);
@@ -673,10 +680,11 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
         uiState.copiedKey === "ctx" ? "Summary attached" : "Attach summary to chat",
         async () => {
           try {
-            await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
+            const res = await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
+            if (res?.isError === true) throw new Error(res.errorMessage || "Host rejected context update");
             settle({ copiedKey: "ctx" }, "Attached dossier summary to your next message.");
           } catch (err) {
-            currentView()?.setStatus(`Could not attach context: ${err.message}`);
+            settle({ copiedKey: null }, `Could not attach context: ${err?.message || "host error"}`);
           }
         },
       );

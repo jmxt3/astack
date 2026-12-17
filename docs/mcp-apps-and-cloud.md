@@ -84,7 +84,7 @@ Run `node scripts/mcp/dev-host.mjs` and pick a **Scenario** to see each state.
 
 Both the PR Dossier CLI and the Architecture Audit CLI export standalone static artifacts that share the same payloads and view renderers as the MCP App views.
 
-- **Export a standalone PR Dossier HTML report.** This writes [`scripts/mcp/ui/static-pr-dossier.html`](../scripts/mcp/ui/static-pr-dossier.html) (`74.6 KB` template, `0` `node_modules` inputs) with a `<noscript>` Markdown fallback and zero external network URLs:
+- **Export a standalone PR Dossier HTML report.** This writes [`scripts/mcp/ui/static-pr-dossier.html`](../scripts/mcp/ui/static-pr-dossier.html) (`74.8 KB` template, `0` `node_modules` inputs) with a `<noscript>` Markdown fallback and zero external network URLs:
 
 ```bash
 node skills/pre-pr/scripts/pr-dossier.mjs --format html --out pr-dossier.html

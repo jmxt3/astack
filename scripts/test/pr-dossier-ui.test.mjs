@@ -1136,3 +1136,49 @@ test("a verifier result known only from saved evidence still reaches the fix pro
   assert.match(prompt, /review_md check \(recorded result: "[^"]*2[^"]*"\)/);
   assert.doesNotMatch(prompt, /Before you edit/, "There is no report file to compare");
 });
+
+test("a late result survives another dossier shown in between, and a failed attachment is reported on return", async () => {
+  const dom = installDom();
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  try {
+    const cardA = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Problem A")] });
+    const cardB = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "new", "Problem B")] });
+    const attach = (p) => {
+      p.querySelector('[data-pd-panel-trigger="report"]').click();
+      p.querySelector('[data-pd-action="attach_summary"]').click();
+    };
+    const cases = [
+      { outcome: (ok) => ok({}), status: /^Attached dossier summary/, attached: true },
+      { outcome: (ok) => ok({ isError: true, errorMessage: "full" }), status: /^Could not attach context: full/, attached: false },
+      { outcome: (_, fail) => fail(new Error("offline")), status: /^Could not attach context: offline/, attached: false },
+    ];
+    for (const { outcome, status, attached } of cases) {
+      const statuses = [];
+      let finish;
+      const actions = {
+        stateKey: {},
+        setStatus: (msg) => statuses.push(msg),
+        hostCaps: { updateModelContext: true },
+        updateModelContext: () => new Promise((ok, fail) => (finish = () => outcome(ok, fail))),
+      };
+      const root = globalThis.document.createElement("div");
+      renderPrDossier(root, cardA(), actions);
+      attach(root);
+      renderPrDossier(root, cardB(), actions);
+      finish();
+      await tick();
+      renderPrDossier(root, cardB(), actions);
+      await tick();
+      assert.ok(!statuses.some((msg) => status.test(msg)), "The other dossier stays untouched");
+      assert.doesNotMatch(root.textContent, /Summary attached/);
+      renderPrDossier(root, cardA(), actions);
+      await tick();
+      assert.equal(statuses.filter((msg) => status.test(msg)).length, 1, statuses.join("\n"));
+      assert.equal(/Summary attached/.test(root.textContent), attached);
+      renderPrDossier(root, cardB(), actions);
+      assert.doesNotMatch(root.textContent, /Summary attached/, "A label never carries over to another dossier");
+    }
+  } finally {
+    dom.cleanup();
+  }
+});
