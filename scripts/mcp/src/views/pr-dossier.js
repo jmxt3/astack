@@ -107,8 +107,12 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const rerender = () => render(targetRoot, data, actions, { snapshotBadge });
   uiState.shown = { targetRoot, data, actions };
-  /** False once the host drew another dossier here, so late async work must not bring this one back. */
+  /**
+   * False once the host drew another dossier here or removed this panel (a workbench tab change),
+   * so late async work must not touch what the person sees now.
+   */
   const isStillShown = () =>
+    targetRoot.isConnected !== false &&
     uiState.shown.targetRoot === targetRoot && uiState.shown.data === data && uiState.shown.actions === actions;
   const hostCaps = actions?.hostCaps || {};
 
@@ -141,10 +145,9 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
     const copied = await copy((msg) => {
       lastStatus = msg;
     });
-    if (isStillShown()) {
-      uiState.copiedKey = copied ? copyKey : null;
-      rerender();
-    }
+    if (!isStillShown()) return;
+    uiState.copiedKey = copied ? copyKey : null;
+    rerender();
     if (lastStatus) setStatus(lastStatus);
   };
 
@@ -168,7 +171,7 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
       actions,
       setStatus: (msg) => {
         lastStatus = msg;
-        setStatus(msg);
+        if (isStillShown()) setStatus(msg);
       },
       label,
       manualOnly: true,
@@ -642,13 +645,12 @@ export function render(root, data, actions = {}, { snapshotBadge = null } = {}) 
         async () => {
           try {
             await actions.updateModelContext(pres.footer.fullReport.attachSummaryText);
-            if (isStillShown()) {
-              uiState.copiedKey = "ctx";
-              rerender();
-            }
+            if (!isStillShown()) return;
+            uiState.copiedKey = "ctx";
+            rerender();
             setStatus("Attached dossier summary to your next message.");
           } catch (err) {
-            setStatus(`Could not attach context: ${err.message}`);
+            if (isStillShown()) setStatus(`Could not attach context: ${err.message}`);
           }
         },
       );

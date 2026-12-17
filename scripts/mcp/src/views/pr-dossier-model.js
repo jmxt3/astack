@@ -847,16 +847,37 @@ function buildHowLead(reviewers) {
 }
 
 /** Names each problem by its report entries, so the agents fix the same list that the card shows. */
-function buildFixPrompt(problems, { needsApproval, outOfTries, maxReviewRounds, shortHead }) {
-  const list = problems.map((p, idx) => `${idx + 1}) ${p.refs.join(" = ")}`).join("; ");
-  const reviewed = /^[0-9a-f]{7,40}$/i.test(shortHead) ? ` from the review of ${shortHead}` : "";
-  const recheck = " If a report no longer matches these entries, stop and tell me before you edit.";
-  const afterLimit = outOfTries ? ` after the ${maxReviewRounds}-round limit` : "";
-  const approval = needsApproval ? ` I approve one more fix round${afterLimit}.` : "";
-  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}${reviewed}, then re-verify on HEAD: ${list}.${recheck}${approval}`;
+/** Names each report the prompt relies on by the commit it reviewed and its file fingerprint. */
+function describeReports(problems, axes) {
+  const refs = problems.flatMap((p) => p.refs);
+  return Object.entries(REPORT_FILES)
+    .filter(([, file]) => refs.some((ref) => ref.startsWith(`${file} `)))
+    .map(([key, file]) => {
+      const commit = String(axes?.[key]?.verifiedHead ?? "");
+      const digest = String(axes?.[key]?.reportDigest ?? "");
+      const facts = [
+        /^[0-9a-f]{7,40}$/i.test(commit) ? `reviewed commit ${commit}` : "",
+        /^[0-9a-f]{64}$/i.test(digest) ? `sha256 ${digest.slice(0, 12)}` : "",
+      ].filter(Boolean);
+      return facts.length > 0 ? `${file} (${facts.join(", ")})` : file;
+    });
 }
 
-function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds, roundState, shortHead }) {
+function buildFixPrompt(problems, { needsApproval, reviewRound, axes }) {
+  const list = problems.map((p, idx) => `${idx + 1}) ${p.refs.join(" = ")}`).join("; ");
+  const reports = describeReports(problems, axes);
+  const recheck =
+    reports.length > 0
+      ? ` Before you edit, check that these are still the same reports: ${reports.join("; ")}. If one changed, stop and ask me again.`
+      : "";
+  const scope = reports.length > 0 ? ", for these reports only" : "";
+  const approval = needsApproval
+    ? ` I approve one more fix round${reviewRound > 0 ? ` after round ${reviewRound}` : ""}${scope}.`
+    : "";
+  return `/astack-mode Fix ${plural(problems.length, "blocking problem")}, then re-verify on HEAD: ${list}.${recheck}${approval}`;
+}
+
+function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRounds, roundState, axes }) {
   const count = blockingProblems.length;
   const outOfTries = reviewRound >= maxReviewRounds;
   const asker = reviewers.find((r) => r.answer === "ask");
@@ -882,7 +903,7 @@ function nextWhenBlocked({ reviewers, blockingProblems, reviewRound, maxReviewRo
     primary: {
       id: "fix_all",
       label: needsApproval ? approveLabel : fixLabel,
-      prompt: buildFixPrompt(blockingProblems, { needsApproval, outOfTries, maxReviewRounds, shortHead }),
+      prompt: buildFixPrompt(blockingProblems, { needsApproval, reviewRound, axes }),
     },
     secondary: {
       id: "toggle_problems",
@@ -1032,7 +1053,7 @@ export function buildDossierPresentation(data, { snapshotBadge = null } = {}) {
       reviewRound,
       maxReviewRounds,
       roundState,
-      shortHead: String(vm.header?.shortHead || ""),
+      axes: vm.reviewSummary?.axes,
     });
   } else if (state === "your_turn") {
     if (absent || reviewers.some((r) => r.answer === "ask" || r.answer === "concerns")) headline = "Your turn to decide";

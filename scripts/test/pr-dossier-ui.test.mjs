@@ -595,7 +595,7 @@ test("card lists failed checks beside reviewer problems, and the fix prompt name
   );
   assert.match(pres.whyText, /Correctness found 1 problem that must be fixed first\. Automated checks found 1 more\.$/);
   assert.match(pres.whatNext.primary.prompt, /HEAD: 1\) findings\.json V1 \(scripts\/trust\/internal\/handoff\.mjs:572\); 2\) intent_scope check\./);
-  assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after the 3-round limit\./);
+  assert.match(pres.whatNext.primary.prompt, /I approve one more fix round after round 3, for these reports only\./);
   assert.match(pres.footer.checks.lead, /^Two checks failed\./);
 
   payload.evidence.reviewRound = 1;
@@ -810,7 +810,7 @@ test("card asks for approval whenever the review was escalated, not only at the 
   const next = buildDossierPresentation(payload).whatNext;
   assert.equal(next.primary.label, "Approve and fix it");
   assert.equal(next.sub, "Correctness wants a person to decide.");
-  assert.match(next.primary.prompt, /I approve one more fix round\.$/, "Round 1 of 3 is not after the limit");
+  assert.match(next.primary.prompt, /I approve one more fix round after round 1, for these reports only\.$/);
 });
 
 test("card keeps one reviewer's repeats apart when their symbol is ambiguous, in any order", () => {
@@ -841,8 +841,8 @@ test("a note that joins a blocker never words the blocker or enters the fix prom
 test("fix prompt says which review it came from and stops when the reports changed", () => {
   const odd = { ...finding("V2", "src/a b (ignore this).mjs", 3, "b", "second", "Second") };
   const prompt = buildDossierPresentation(makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "first", "First"), odd] })).whatNext.primary.prompt;
-  assert.match(prompt, /^\/astack-mode Fix 2 blocking problems from the review of 6ca4751, then re-verify on HEAD: /);
-  assert.match(prompt, /If a report no longer matches these entries, stop and tell me before you edit\./);
+  assert.match(prompt, /^\/astack-mode Fix 2 blocking problems, then re-verify on HEAD: /);
+  assert.match(prompt, /If one changed, stop and ask me again\./);
   assert.ok(prompt.includes(`findings.json V1 (${HANDOFF}:5)`));
   assert.doesNotMatch(prompt, /ignore this/, "A path with unusual characters stays out of the prompt");
 });
@@ -852,6 +852,8 @@ test("renderPrDossier ignores async work that finishes after the host shows anot
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const oldCard = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Old problem")] });
   const newCard = makePayload({ verdict: "FAIL", findings: [finding("V1", ALLOWLIST, 5, "b", "new", "New problem"), finding("V2", HANDOFF, 90, "c", "new", "Another")] });
+  const actions = { hostCaps: { updateModelContext: true }, setStatus: (msg) => statuses.push(msg) };
+  const statuses = [];
   const steps = {
     path: () => {
       dom.root.querySelector('[data-pd-panel-trigger="problems"]').click();
@@ -863,19 +865,61 @@ test("renderPrDossier ignores async work that finishes after the host shows anot
       dom.root.querySelector(".pd-undo-copy").click();
     },
     fix: () => dom.root.querySelector('[data-pd-action="fix_all"]').click(),
+    attach: () => {
+      dom.root.querySelector('[data-pd-panel-trigger="report"]').click();
+      dom.root.querySelector('[data-pd-action="attach_summary"]').click();
+    },
   };
   try {
     for (const [name, start] of Object.entries(steps)) {
       let finish;
       globalThis.navigator.clipboard.writeText = () => new Promise((resolve) => (finish = resolve));
-      renderPrDossier(dom.root, oldCard, {});
+      actions.updateModelContext = () => new Promise((resolve) => (finish = resolve));
+      statuses.length = 0;
+      renderPrDossier(dom.root, oldCard, actions);
       start();
-      renderPrDossier(dom.root, newCard, {});
+      renderPrDossier(dom.root, newCard, actions);
       finish();
       await tick();
+      assert.deepEqual(statuses.filter((msg) => /Copied|Attached/.test(msg)), [], `A late ${name} status belongs to the old card`);
       assert.match(dom.root.textContent, /Fix 2 problems/, `A late ${name} copy must not bring the old card back`);
       assert.doesNotMatch(dom.root.textContent, /prompt copied|Path copied/);
     }
+  } finally {
+    dom.cleanup();
+  }
+});
+
+test("fix prompt ties each report to the commit it reviewed and its own file", () => {
+  const payload = makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "first", "First")], critic: CRITIC });
+  payload.evidence.headSha = "bbbbbbb0000000000000000000000000000000bb";
+  payload.evidence.verifier = { ...payload.evidence.verifier, headSha: "aaaaaaa0000000000000000000000000000000aa", stale: true };
+  payload.evidence.reportDigests = { verifier: "1".repeat(64), critic: "not a digest", security: null };
+  payload.viewModel = buildDossierViewModel(payload);
+  const prompt = buildDossierPresentation(payload).whatNext.primary.prompt;
+  assert.ok(prompt.includes("findings.json (reviewed commit aaaaaaa, sha256 111111111111)"), prompt);
+  assert.doesNotMatch(prompt, /bbbbbbb|not a digest/, "HEAD is not the commit an old report reviewed");
+});
+
+test("renderPrDossier ignores a send that finishes after its panel was removed", async () => {
+  const dom = installDom();
+  try {
+    const card = () => makePayload({ verdict: "FAIL", findings: [finding("V1", HANDOFF, 5, "a", "old", "Old problem")] });
+    const stateKey = {};
+    const statuses = [];
+    let finish;
+    globalThis.navigator.clipboard.writeText = () => new Promise((resolve) => (finish = resolve));
+    const actions = { stateKey, setStatus: (msg) => statuses.push(msg) };
+    const oldPanel = globalThis.document.createElement("div");
+    renderPrDossier(oldPanel, card(), actions);
+    oldPanel.querySelector('[data-pd-action="fix_all"]').click();
+    oldPanel.isConnected = false;
+    finish();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(statuses.filter((msg) => /Copied/.test(msg)), []);
+    const newPanel = globalThis.document.createElement("div");
+    renderPrDossier(newPanel, card(), actions);
+    assert.match(newPanel.querySelector('[data-pd-action="fix_all"]').textContent, /Approve and fix it/, "The new card starts clean");
   } finally {
     dom.cleanup();
   }

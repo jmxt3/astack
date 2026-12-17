@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -920,6 +921,14 @@ export function compilePrDossier({
   const { boundaries } = loadBoundaries(workspaceDir);
   const clusters = clusterChangedFiles(fileEntries);
 
+  // Fingerprints of the exact report files shown, so a fix prompt can tell when one was replaced.
+  const reportDigests = { verifier: null, critic: null, security: null };
+  const readReport = (axis, reportPath) => {
+    const bytes = fs.readFileSync(reportPath);
+    reportDigests[axis] = createHash("sha256").update(bytes).digest("hex");
+    return JSON.parse(bytes.toString("utf8"));
+  };
+
   let findingsDoc = null;
   let resolvedFindingsPath = findingsPath ? path.resolve(workspaceDir, findingsPath) : null;
   if (!resolvedFindingsPath && trustDir) {
@@ -931,7 +940,7 @@ export function compilePrDossier({
     if (fs.existsSync(candidate)) resolvedFindingsPath = candidate;
   }
   if (resolvedFindingsPath && fs.existsSync(resolvedFindingsPath)) {
-    const rawFindings = JSON.parse(fs.readFileSync(resolvedFindingsPath, "utf8"));
+    const rawFindings = readReport("verifier", resolvedFindingsPath);
     const errors = validateFindingsDocument(rawFindings);
     if (errors.length > 0) {
       throw new Error(`Invalid findings.json (${resolvedFindingsPath}): ${errors.join("; ")}`);
@@ -953,7 +962,7 @@ export function compilePrDossier({
     if (fs.existsSync(candidate)) resolvedCritiquePath = candidate;
   }
   if (resolvedCritiquePath && fs.existsSync(resolvedCritiquePath)) {
-    const rawCritique = JSON.parse(fs.readFileSync(resolvedCritiquePath, "utf8"));
+    const rawCritique = readReport("critic", resolvedCritiquePath);
     const critiqueErrors = validateCritiqueDocument(rawCritique);
     if (critiqueErrors.length > 0) {
       throw new Error(`Invalid critique.json (${resolvedCritiquePath}): ${critiqueErrors.join("; ")}`);
@@ -975,7 +984,7 @@ export function compilePrDossier({
     if (fs.existsSync(candidate)) resolvedSecurityPath = candidate;
   }
   if (resolvedSecurityPath && fs.existsSync(resolvedSecurityPath)) {
-    const rawSec = JSON.parse(fs.readFileSync(resolvedSecurityPath, "utf8"));
+    const rawSec = readReport("security", resolvedSecurityPath);
     const secErrors = validateFindingsDocument(rawSec);
     if (secErrors.length > 0) {
       throw new Error(`Invalid security-findings.json (${resolvedSecurityPath}): ${secErrors.join("; ")}`);
@@ -1391,6 +1400,7 @@ export function compilePrDossier({
     proveTest,
     critic,
     security,
+    reportDigests,
     backPressure,
     clusters,
     screenshots: screenshots.filter(Boolean),
@@ -1804,6 +1814,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: verifierObj.attached ? verifierObj.verdictTone : "neutral",
       stale: verifierObj.stale,
       verifiedHead: verifierObj.verifiedHead,
+      reportDigest: verifierObj.reportDigest,
       blockingCount: verifierObj.counts.important,
       totalCount: verifierObj.counts.all,
       summary:
@@ -1821,6 +1832,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: criticObj.attached ? criticObj.tone : "neutral",
       stale: criticObj.stale,
       verifiedHead: criticObj.headSha,
+      reportDigest: criticObj.reportDigest,
       blockingCount: criticObj.position === "oppose" ? Math.max(1, criticItems.length) : 0,
       totalCount: criticItems.length,
       summary:
@@ -1838,6 +1850,7 @@ function buildReviewSummary({ verifierObj, criticObj, securityObj }) {
       tone: securityObj.attached ? securityObj.tone : "neutral",
       stale: securityObj.stale,
       verifiedHead: securityObj.headSha,
+      reportDigest: securityObj.reportDigest,
       blockingCount: securityObj.importantCount,
       totalCount: securityObj.counts.all,
       summary:
@@ -2246,6 +2259,7 @@ export function buildDossierViewModel({
     verifiedHead: evidence.verifier?.headSha
       ? String(evidence.verifier.headSha).slice(0, 7)
       : null,
+    reportDigest: evidence.reportDigests?.verifier ?? null,
     reviewMdChecked: Boolean(findingsDoc?.reviewMdCompliance?.checked),
     reviewMdViolations: reviewViolations,
     counts: {
@@ -2263,6 +2277,7 @@ export function buildDossierViewModel({
     tone: criticTone,
     stale: criticStale,
     headSha: evCritic?.headSha ? String(evCritic.headSha).slice(0, 7) : null,
+    reportDigest: evidence.reportDigests?.critic ?? null,
     strongestObjection: evCritic?.strongestObjection ?? null,
     plainSummary: readDisplayText(evCritic?.plainSummary),
     assumptionsIntroduced: Array.isArray(evCritic?.assumptionsIntroduced)
@@ -2284,6 +2299,7 @@ export function buildDossierViewModel({
     tone: securityTone,
     stale: securityStale,
     headSha: evSec?.headSha ? String(evSec.headSha).slice(0, 7) : null,
+    reportDigest: evidence.reportDigests?.security ?? null,
     summary: evSec?.summary ?? null,
     plainSummary: readDisplayText(evSec?.plainSummary),
     importantCount: securityImportantCount,
