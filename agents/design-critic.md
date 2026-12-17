@@ -36,8 +36,18 @@ Emit valid JSON matching `skills/pre-pr/scripts/critique-schema.json`:
 - `headSha`, `baseSha`
 - `position`: `"no-objection" | "concerns" | "oppose"` (use `"oppose"` only for concrete structural, boundary, or silent-behavior defects that block safe landing)
 - `strongestObjection`: concise single strongest architectural objection (or `"None"` when `position === "no-objection"`)
+- `plainSummary`: what the change does, then what its design will cost the team (skip that part when you have no objection); 1 or 2 short sentences
 - `assumptionsIntroduced`: array of concrete cross-boundary assumptions introduced by the diff
 - `maintainabilityCost`: `"low" | "medium" | "high"`
 - `simplerAlternative`: concrete smaller design alternative (or `"None"` when current design is minimal)
 - `wouldStrangerUnderstand`: boolean (`true` if an unfamiliar engineer can safely modify this in 6 months without hidden tribal knowledge)
-- `smells`: array of `{ kind, file, line?, detail }` citing exact paths and symbols
+- `smells`: array of `{ kind, file, line?, detail, symbol?, plain: { problem, fix } }` citing exact paths and symbols in `detail`
+
+### Write for a reader who has not seen the code
+
+The PR dossier card shows `plainSummary` and `plain` first and keeps `detail` and file paths one click deeper. Write them last, from what you already proved:
+
+- **Say what happens to a person, not to the code.** Write "The list of dangerous commands will always miss one", not "partial verb denylist omits `bun` and `deno`".
+- **Leave out** file names, symbols, IDs, tier or level numbers, and Latin abbreviations. Use short, common words and active verbs, and make each sentence stand alone, because the card shows them in any order.
+- **Never soften.** Plain words change how you say a problem, never its `severity` or your `position`.
+- **Set `symbol`** to the one function, class, or constant that must change, spelled exactly as in the file. The card lists a problem once when different reviewers name the same `symbol` in the same file. Leave it out when no single symbol owns the problem.

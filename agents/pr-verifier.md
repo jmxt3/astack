@@ -30,6 +30,16 @@ Emit valid JSON matching `skills/pre-pr/scripts/findings-schema.json`:
 - `headSha`, `baseSha`, `round` (`1..3`)
 - `verdict`: `"PASS" | "PASS_WITH_NOTES" | "FAIL" | "ESCALATE_HUMAN"`
 - `summary`: concise 1-sentence verdict
-- `findings`: array of `{ id, severity ("important" | "nit" | "pre_existing"), category, file, line, claim, evidence, suggestedFix, ruleRef? }`
+- `plainSummary`: what the change does, then what goes wrong if it merges now (skip that part when nothing does); 1 or 2 short sentences
+- `findings`: array of `{ id, severity ("important" | "nit" | "pre_existing"), category, file, line, claim, evidence, suggestedFix, ruleRef?, symbol?, plain: { problem, fix } }`
 - `dropped`: array of `{ claim, reason }`
 - `reviewMdCompliance`: `{ checked: boolean, violations: string[] }`
+
+### Write for a reader who has not seen the code
+
+The PR dossier card shows `plainSummary` and `plain` first and keeps `claim`, `evidence`, and file paths one click deeper. Write them last, from what you already proved:
+
+- **Say what happens to a person, not to the code.** Write "Some commands are checked against the wrong folder", not "`extractInvokedPackageScript` misses `--prefix=value`".
+- **Leave out** file names, symbols, IDs, tier or level numbers, and Latin abbreviations. Use short, common words and active verbs, and make each sentence stand alone, because the card shows them in any order.
+- **Never soften.** Plain words change how you say a problem, never its `severity` or your `verdict`.
+- **Set `symbol`** to the one function, class, or constant that must change, spelled exactly as in the file. The card lists a problem once when different reviewers name the same `symbol` in the same file. Leave it out when no single symbol owns the problem.
