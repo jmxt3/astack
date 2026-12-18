@@ -558,3 +558,49 @@ test("listEnrolledRepos is pure read-only, tolerates corrupt meta/stray dirs/sym
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test("withTrustStoreLock retries transient EPERM/EBUSY/EACCES on Windows and fails immediately on POSIX", () => {
+  const dir = makeEnrolledRepo("astack-lock-retry-");
+  const scope = resolveWorkspaceScope(dir, { baseRef: "main" });
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "astack-lock-retry-pd-"));
+  const origOpenSync = fs.openSync;
+  const injectedCodes = ["EPERM", "EBUSY", "EACCES"];
+  let lockAttempts = 0;
+
+  fs.openSync = function patchedOpenSync(targetPath, flags, mode) {
+    if (String(targetPath).endsWith("settings.lock") && flags === "wx" && lockAttempts < injectedCodes.length) {
+      const err = new Error(`mock transient ${injectedCodes[lockAttempts]}`);
+      err.code = injectedCodes[lockAttempts];
+      lockAttempts += 1;
+      throw err;
+    }
+    return origOpenSync.call(fs, targetPath, flags, mode);
+  };
+
+  try {
+    if (process.platform === "win32") {
+      applyTrustSettingsAction({
+        repoId: scope.repoId,
+        action: { setCeiling: { category: "docs", ceiling: 3 } },
+        dataDir,
+      });
+      assert.equal(lockAttempts, injectedCodes.length);
+      assert.equal(readTrustSettings(scope.repoId, { dataDir }).settings.ceilings.docs, 3);
+    } else {
+      assert.throws(
+        () =>
+          applyTrustSettingsAction({
+            repoId: scope.repoId,
+            action: { setCeiling: { category: "docs", ceiling: 3 } },
+            dataDir,
+          }),
+        (err) => err?.code === "EPERM",
+      );
+      assert.equal(lockAttempts, 1);
+    }
+  } finally {
+    fs.openSync = origOpenSync;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
