@@ -216,12 +216,17 @@ export const CONTROL_TOWER_CSS = `
   .ct-gate-left strong { color: var(--fg); font-weight: 600; }
   .ct-gate-icon { color: var(--warn); flex: 0 0 auto; display: inline-flex; }
   .ct-help-box { padding: 12px 14px; border-radius: 10px; background: var(--ct-surface); border: 1px solid color-mix(in srgb, var(--warn) 35%, var(--border)); display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: var(--fg-muted); box-shadow: var(--ct-card-shadow); }
+  .ct-help-box.info { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
   .ct-help-box strong { color: var(--fg); }
   .ct-help-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+  .ct-help-code { font-family: var(--mono); font-size: 11.5px; background: var(--bg-3); color: var(--fg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .ct-help-note { font-size: 11.5px; color: var(--fg-faint); margin-top: 2px; }
   .ct-hero { display: flex; flex-direction: column; gap: 4px; padding-top: 6px; }
   .ct-hero-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.015em; color: var(--fg); }
   .ct-hero-sub { margin: 0; font-size: 13px; color: var(--fg-muted); }
   .ct-hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; font-size: 12px; color: var(--fg-faint); }
+  .ct-inline-link { appearance: none; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 12px; padding: 2px 5px; border-radius: 6px; cursor: pointer; }
+  .ct-inline-link:hover { background: var(--ct-nav-hover); text-decoration: underline; }
   .ct-inline-select { appearance: auto; background: transparent; color: var(--fg-muted); border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; font: inherit; font-size: 12px; cursor: pointer; }
   .ct-inline-select:hover:not(:disabled) { background: var(--ct-surface); border-color: var(--border); color: var(--fg); }
   .ct-inline-select:disabled { opacity: 0.7; cursor: default; }

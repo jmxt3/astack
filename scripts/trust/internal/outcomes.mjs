@@ -180,18 +180,28 @@ export function withTrustStoreLock(storeDir, lockName, fn, { timeoutMs = 4000, s
       fd = fs.openSync(lockPath, "wx");
       fs.writeSync(fd, `${process.pid}:${Date.now()}\n`);
     } catch (err) {
-      if (err?.code !== "EEXIST") throw err;
-      try {
-        const stat = fs.statSync(lockPath);
-        if (Date.now() - stat.mtimeMs > staleMs) {
-          fs.unlinkSync(lockPath);
+      const code = err?.code;
+      const isWinTransient =
+        process.platform === "win32" &&
+        (code === "EPERM" || code === "EBUSY" || code === "EACCES");
+      if (code !== "EEXIST" && !isWinTransient) throw err;
+      if (code === "EEXIST") {
+        try {
+          const stat = fs.statSync(lockPath);
+          if (Date.now() - stat.mtimeMs > staleMs) {
+            fs.unlinkSync(lockPath);
+            continue;
+          }
+        } catch {
+          if (Date.now() >= deadline) {
+            throw new Error(`Timed out acquiring trust store lock ${lockName}`);
+          }
+          sleepSyncMs(12 + Math.floor(Math.random() * 16));
           continue;
         }
-      } catch {
-        continue;
       }
       if (Date.now() >= deadline) {
-        throw new Error(`Timed out acquiring trust store lock ${lockName}`);
+        throw isWinTransient ? err : new Error(`Timed out acquiring trust store lock ${lockName}`);
       }
       sleepSyncMs(12 + Math.floor(Math.random() * 16));
     }

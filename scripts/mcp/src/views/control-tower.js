@@ -31,6 +31,7 @@ function getUiState(stateKey) {
       focusModalOnOpen: false,
       mutating: false,
       trustGateHelpOpen: false,
+      autoModeHelpOpen: false,
       verifyInfoOpen: false,
       expandedGrades: new Set(),
       escCleanup: null,
@@ -53,6 +54,11 @@ export function render(root, data = {}, actions = {}) {
   const setStatus = (msg) => (actions?.setStatus ? actions.setStatus(msg) : renderStatus(msg, targetRoot));
   const canMutate = typeof actions?.callTool === "function";
   const trustGateEnabled = data?.trustGateEnabled === true;
+  const hooksPath =
+    typeof data?.hooksPath === "string" && data.hooksPath.trim()
+      ? data.hooksPath.trim()
+      : "~/.gemini/config/plugins/astack/hooks.json";
+  const hooksUri = typeof data?.hooksUri === "string" && data.hooksUri.trim() ? data.hooksUri.trim() : null;
   const repos = Array.isArray(data?.repos) ? data.repos : [];
   const stateKey = actions?.stateKey || targetRoot;
   const ui = getUiState(stateKey);
@@ -312,6 +318,21 @@ export function render(root, data = {}, actions = {}) {
     return frag;
   };
 
+  const appendHookActionButtons = (container) => {
+    if (hooksUri && typeof actions?.openFile === "function") {
+      const openBtn = domEl("button", "btn btn-sm", "Open hooks.json");
+      openBtn.type = "button";
+      openBtn.id = "ct-open-hooks-btn";
+      openBtn.addEventListener("click", () => actions.openFile(hooksUri, "hooks.json"));
+      container.appendChild(openBtn);
+    }
+    const copyPathBtn = domEl("button", "btn btn-sm", "Copy hooks.json path");
+    copyPathBtn.type = "button";
+    copyPathBtn.id = "ct-copy-hooks-path-btn";
+    copyPathBtn.addEventListener("click", () => copyText(hooksPath, "hooks.json path", setStatus));
+    container.appendChild(copyPathBtn);
+  };
+
   const renderTrustGateBanner = () => {
     const wrap = document.createDocumentFragment();
     const banner = domEl("div", "ct-gate-banner");
@@ -331,6 +352,7 @@ export function render(root, data = {}, actions = {}) {
     turnOnBtn.setAttribute("aria-expanded", String(ui.trustGateHelpOpen));
     turnOnBtn.addEventListener("click", () => {
       ui.trustGateHelpOpen = !ui.trustGateHelpOpen;
+      if (ui.trustGateHelpOpen) ui.autoModeHelpOpen = false;
       draw();
     });
     banner.appendChild(turnOnBtn);
@@ -343,24 +365,65 @@ export function render(root, data = {}, actions = {}) {
         domEl(
           "div",
           "",
-          "Control Tower cannot rewrite hooks.json directly because lifecycle hooks are a protected governance surface.",
+          "Control Tower cannot rewrite hooks.json directly because lifecycle hooks are a protected governance surface. To enforce ceilings and activate Auto Mode:",
         ),
       );
       const list = domEl("ol", "ct-help-list");
+
       const li1 = document.createElement("li");
-      li1.appendChild(document.createTextNode("Open Antigravity "));
-      li1.appendChild(domEl("strong", "", "Customizations > Hooks"));
-      li1.appendChild(document.createTextNode(" (or edit "));
-      li1.appendChild(domEl("span", "mono", "hooks.json"));
-      li1.appendChild(document.createTextNode(" in the AStack plugin) and enable "));
-      li1.appendChild(domEl("span", "mono", "astack-trust-gate"));
-      li1.appendChild(document.createTextNode("."));
+      li1.append(
+        domEl("strong", "", "Enable astack-trust-gate in hooks.json: "),
+        document.createTextNode(
+          "In Antigravity App, the Plugins sidebar manages whole plugins rather than individual hooks. Open ",
+        ),
+        domEl("code", "ct-help-code", hooksPath),
+        document.createTextNode(" and set "),
+        domEl("code", "ct-help-code", '"astack-trust-gate"'),
+        document.createTextNode(" to "),
+        domEl("code", "ct-help-code", '"enabled": true'),
+        document.createTextNode(", then start a new chat or reload."),
+        domEl(
+          "div",
+          "ct-help-note",
+          "Antigravity IDE: open … > Customizations > Hooks in the agent side panel. Antigravity CLI: run /hooks to inspect active hooks.",
+        ),
+      );
+
       const li2 = document.createElement("li");
-      li2.textContent = "Enabling it enforces ceilings by pausing or blocking unverified or low-trust actions.";
-      list.append(li1, li2);
+      li2.append(
+        domEl("strong", "", "Turn Auto Mode on for a chat: "),
+        document.createTextNode(
+          "Auto Mode is per conversation (separate from repo-wide Manual / Automatic promotion below). Click ",
+        ),
+        domEl("strong", "", "Auto"),
+        document.createTextNode(" in the "),
+        domEl("strong", "", "AStack Timeline"),
+        document.createTextNode(" side panel header or run "),
+        domEl("code", "ct-help-code", "node scripts/trust/cli.mjs auto on --conversation <id>"),
+        document.createTextNode(", then invoke "),
+        domEl("code", "ct-help-code", "/auto-mode"),
+        document.createTextNode("."),
+      );
+
+      const li3 = document.createElement("li");
+      li3.append(
+        domEl("strong", "", "Build trust past Observe (L0): "),
+        document.createTextNode("Click "),
+        domEl("strong", "", "Grade a change"),
+        document.createTextNode(" after merges (3 clean grades unlock "),
+        domEl("strong", "", "Assist (L1)"),
+        document.createTextNode("). Keep "),
+        domEl("strong", "", "Manual promotion"),
+        document.createTextNode(" to approve each level-up yourself, or switch to "),
+        domEl("strong", "", "Automatic promotion"),
+        document.createTextNode(" to advance automatically up to your ceilings."),
+      );
+
+      list.append(li1, li2, li3);
       help.appendChild(list);
 
       const act = domEl("div", "actions");
+      appendHookActionButtons(act);
       const setupBtn = domEl("button", "btn btn-sm", "Copy /setup-astack");
       setupBtn.type = "button";
       setupBtn.addEventListener("click", () =>
@@ -382,6 +445,107 @@ export function render(root, data = {}, actions = {}) {
       wrap.appendChild(help);
     }
     return wrap;
+  };
+
+  const renderAutoModeHelp = (repo) => {
+    const help = domEl("div", "ct-help-box info");
+    help.id = "ct-auto-mode-help";
+    help.appendChild(
+      domEl(
+        "div",
+        "",
+        "Auto Mode combines repository trust levels (configured here) with a per-chat switch:",
+      ),
+    );
+    const list = domEl("ol", "ct-help-list");
+
+    const li1 = document.createElement("li");
+    li1.append(
+      domEl("strong", "", "Repository enrolled (done): "),
+      domEl("code", "ct-help-code", ".agents/risk-policy.json"),
+      document.createTextNode(" is committed on your base branch ("),
+      domEl("code", "ct-help-code", repo.baseRef || "main"),
+      document.createTextNode(")."),
+    );
+
+    const li2 = document.createElement("li");
+    if (trustGateEnabled) {
+      li2.append(
+        domEl("strong", "", "Trust gate hook (astack-trust-gate): "),
+        domEl("strong", "", "On"),
+        document.createTextNode(" — ceilings and verification gates are active."),
+      );
+    } else {
+      li2.append(
+        domEl("strong", "", "Trust gate hook (astack-trust-gate): "),
+        domEl("strong", "", "Off"),
+        document.createTextNode(" — edit "),
+        domEl("code", "ct-help-code", hooksPath),
+        document.createTextNode(" and set "),
+        domEl("code", "ct-help-code", '"astack-trust-gate"'),
+        document.createTextNode(" to "),
+        domEl("code", "ct-help-code", '"enabled": true'),
+        document.createTextNode(
+          " (Antigravity App's Plugins sidebar toggles whole plugins; IDE uses … > Customizations > Hooks; CLI uses /hooks).",
+        ),
+      );
+    }
+
+    const li3 = document.createElement("li");
+    li3.append(
+      domEl("strong", "", "Enable Auto Mode for a chat: "),
+      document.createTextNode("open the "),
+      domEl("strong", "", "AStack Timeline"),
+      document.createTextNode(" side panel and click "),
+      domEl("strong", "", "Auto"),
+      document.createTextNode(" in the header, or run "),
+      domEl("code", "ct-help-code", "node scripts/trust/cli.mjs auto on --conversation <id>"),
+      document.createTextNode(", then run "),
+      domEl("code", "ct-help-code", "/auto-mode"),
+      document.createTextNode("."),
+    );
+
+    const li4 = document.createElement("li");
+    li4.append(
+      domEl("strong", "", "Earn levels & set promotion mode: "),
+      document.createTextNode("grade completed changes with "),
+      domEl("strong", "", "Grade a change"),
+      document.createTextNode(" to move past "),
+      domEl("strong", "", "Observe (L0)"),
+      document.createTextNode(". "),
+      domEl("strong", "", "Manual promotion"),
+      document.createTextNode(" asks before leveling up; "),
+      domEl("strong", "", "Automatic promotion"),
+      document.createTextNode(" advances automatically up to each area's ceiling (governance stays capped at L2)."),
+    );
+
+    list.append(li1, li2, li3, li4);
+    help.appendChild(list);
+
+    const act = domEl("div", "actions");
+    if (!trustGateEnabled) {
+      appendHookActionButtons(act);
+    }
+    const autoCmdBtn = domEl("button", "btn btn-sm", "Copy /auto-mode");
+    autoCmdBtn.type = "button";
+    autoCmdBtn.id = "ct-copy-auto-mode-btn";
+    autoCmdBtn.addEventListener("click", () =>
+      dispatchSlashPrompt("/auto-mode", {
+        actions,
+        setStatus,
+        label: "/auto-mode",
+        manualOnly: true,
+      }),
+    );
+    const closeBtn = domEl("button", "btn btn-sm", "Dismiss");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", () => {
+      ui.autoModeHelpOpen = false;
+      draw();
+    });
+    act.append(autoCmdBtn, closeBtn);
+    help.appendChild(act);
+    return help;
   };
 
   const renderOverview = (repo, cats, maxBrier) => {
@@ -426,8 +590,26 @@ export function render(root, data = {}, actions = {}) {
     meta.appendChild(makePromotionSelect(repo));
     meta.appendChild(domEl("span", "", "·"));
     meta.appendChild(domEl("span", "num", `${repos.length} ${repos.length === 1 ? "repository" : "repositories"}`));
+    meta.appendChild(domEl("span", "", "·"));
+    const howBtn = domEl(
+      "button",
+      "ct-inline-link",
+      ui.autoModeHelpOpen ? "Hide Auto Mode steps" : "How Auto Mode works",
+    );
+    howBtn.type = "button";
+    howBtn.id = "ct-auto-mode-help-btn";
+    howBtn.setAttribute("aria-expanded", String(ui.autoModeHelpOpen));
+    howBtn.addEventListener("click", () => {
+      ui.autoModeHelpOpen = !ui.autoModeHelpOpen;
+      if (ui.autoModeHelpOpen) ui.trustGateHelpOpen = false;
+      draw();
+    });
+    meta.appendChild(howBtn);
     hero.appendChild(meta);
     frag.appendChild(hero);
+    if (ui.autoModeHelpOpen) {
+      frag.appendChild(renderAutoModeHelp(repo));
+    }
 
     const card = domEl("section", "ct-table-card");
     const head = domEl("div", "ct-matrix-head");

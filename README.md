@@ -92,7 +92,7 @@ Trivial fixes skip the plan gate. Use AStack for nontrivial features, root-cause
 
 ### Antigravity App
 
-Open **Customizations > Marketplace**, search for **AStack**, and click **Add**. Then open the plugin page to try a suggested prompt.
+Open **Plugins > Marketplace** (labeled **Customizations** in earlier Antigravity App versions), search for **AStack**, and click **Add**. Then open the plugin page to try a suggested prompt.
 
 ### Antigravity CLI
 
@@ -269,6 +269,12 @@ AStack never shadows Antigravity's built-in commands. It routes work to `/plan`,
 
 Workflow hooks stay silent outside git repositories and write nothing to disk there.
 
+**Enabling opt-in hooks by Antigravity surface:**
+
+- **Antigravity App:** The **Plugins** sidebar toggles whole plugins rather than individual hooks. Edit `~/.gemini/config/plugins/astack/hooks.json` (`%USERPROFILE%\.gemini\config\plugins\astack\hooks.json` on Windows), set `"enabled": true` on the hooks you want (such as `"astack-trust-gate"`), and start a new chat or reload.
+- **Antigravity IDE:** Open **… > Customizations > Hooks** in the agent side panel (or edit `hooks.json`).
+- **Antigravity CLI:** Edit `hooks.json` and run /hooks in the TUI to inspect loaded hooks.
+
 ### Earned trust levels
 
 | Level | Name | Meaning |
@@ -279,6 +285,13 @@ Workflow hooks stay silent outside git repositories and write nothing to disk th
 | `L3` | Auto-merge sampled | Low-risk changes can merge on their own, with sampled audits |
 
 Levels are computed by deterministic code from graded outcomes, never by the agent. You set the ceiling per category, and governance changes (hooks, policies, `REVIEW.md`) stay capped at `L2`.
+
+### Activating Auto Mode
+
+1. **Enroll the repository once:** Run `/setup-astack`, scaffold repository trust policies, and commit `.agents/risk-policy.json` onto your base branch (`main` / `origin/main`).
+2. **Enable `astack-trust-gate`:** Set `"astack-trust-gate"` to `"enabled": true` in your plugin `hooks.json` (plus any other opt-in blocking gates you want for unattended runs).
+3. **Turn Auto Mode on for a chat:** Auto Mode is per conversation. Open the **AStack Timeline** side panel (under **Extensions** in Antigravity App) and click **Auto** in the header, or run `node scripts/trust/cli.mjs auto on --conversation <id>`, then invoke [`/auto-mode`](./skills/auto-mode/SKILL.md).
+4. **Build trust past `L0` Observe:** Grade completed changes in **AStack Control Tower** (`open_astack_control_tower`). Keep **Manual promotion** to approve each level-up yourself, or switch to **Automatic promotion** to advance automatically up to your per-area ceilings.
 
 ---
 

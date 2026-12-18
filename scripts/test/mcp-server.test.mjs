@@ -1122,6 +1122,10 @@ test("app-only Control Tower mutation tools fail closed without activeRoot/polic
       });
       assert.equal(typeof state1.result.structuredContent.trustGateEnabled, "boolean");
       assert.equal(state1.result.structuredContent.trustGateEnabled, false);
+      assert.equal(typeof state1.result.structuredContent.hooksPath, "string");
+      assert.match(state1.result.structuredContent.hooksPath, /hooks\.json$/);
+      assert.equal(typeof state1.result.structuredContent.hooksUri, "string");
+      assert.match(state1.result.structuredContent.hooksUri, /^file:\/\//);
 
       // Warm caches
       await client.request("tools/call", { name: "get_control_tower_state", arguments: { repoId: scope.repoId } });
