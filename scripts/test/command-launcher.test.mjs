@@ -912,3 +912,78 @@ test("Control Tower handles sibling Promote buttons, policy-locked manual mode, 
     dom.cleanup();
   }
 });
+
+test("Control Tower Turn on and How Auto Mode works drawers expose hooks.json path, openFile, and copy_only /auto-mode", async () => {
+  const dom = installFakeDom();
+  try {
+    const fixture = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, "scripts", "test", "fixtures", "views", "control-tower.json"), "utf8"),
+    );
+    const toolCalls = [];
+    const openedFiles = [];
+    let sendCalls = 0;
+    const statuses = [];
+    const hooksPath = "/mock/plugins/astack/hooks.json";
+    const hooksUri = "file:///mock/plugins/astack/hooks.json";
+    const actions = {
+      hostCaps: { message: {} },
+      setStatus: (m) => statuses.push(m),
+      openFile: (uri, label) => openedFiles.push({ uri, label }),
+      sendMessage: async () => {
+        sendCalls += 1;
+        return { isError: false };
+      },
+      callTool: async (name, args) => {
+        toolCalls.push({ name, args });
+        return { structuredContent: { ok: true, controlTower: fixture } };
+      },
+    };
+
+    renderControlTower(dom.root, { ...fixture, trustGateEnabled: false, hooksPath, hooksUri }, actions);
+    dom.root.querySelector("#ct-trust-gate-help-btn").click();
+    const trustGateHelp = dom.root.querySelector("#ct-trust-gate-help");
+    assert.ok(trustGateHelp, "Expected inline trust-gate enablement instructions");
+    assert.match(trustGateHelp.textContent, new RegExp(hooksPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.match(trustGateHelp.textContent, /Plugins sidebar/);
+    assert.match(trustGateHelp.textContent, /… > Customizations > Hooks/);
+    assert.match(trustGateHelp.textContent, /\/hooks/);
+    assert.match(trustGateHelp.textContent, /AStack Timeline/);
+
+    const copyHooksPathBtn = dom.root.querySelector("#ct-copy-hooks-path-btn");
+    assert.ok(copyHooksPathBtn, "Expected Copy hooks.json path button");
+    copyHooksPathBtn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(dom.copied.at(-1), hooksPath);
+
+    const openHooksBtn = dom.root.querySelector("#ct-open-hooks-btn");
+    assert.ok(openHooksBtn, "Expected Open hooks.json button when hooksUri + openFile exist");
+    openHooksBtn.click();
+    assert.deepEqual(openedFiles.at(-1), { uri: hooksUri, label: "hooks.json" });
+
+    // Opening How Auto Mode works closes Turn on help and copies /auto-mode via copy_only
+    dom.root.querySelector("#ct-auto-mode-help-btn").click();
+    assert.equal(dom.root.querySelector("#ct-trust-gate-help"), null);
+    const autoHelp = dom.root.querySelector("#ct-auto-mode-help");
+    assert.ok(autoHelp, "Expected #ct-auto-mode-help drawer");
+    assert.match(autoHelp.textContent, /AStack Timeline/);
+    assert.match(autoHelp.textContent, /\/auto-mode/);
+    dom.root.querySelector("#ct-copy-auto-mode-btn").click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(dom.copied.at(-1), "/auto-mode");
+    assert.equal(sendCalls, 0, "Copy /auto-mode button must resolve copy_only with zero sendMessage calls");
+    assert.equal(toolCalls.length, 0, "Help drawers must not invoke write tools");
+
+    // Verify How Auto Mode works remains available when trustGateEnabled is true
+    const enabledRoot = document.createElement("div");
+    renderControlTower(enabledRoot, { ...fixture, trustGateEnabled: true, hooksPath, hooksUri }, actions);
+    assert.equal(enabledRoot.querySelector("#ct-trust-gate-help-btn"), null);
+    enabledRoot.querySelector("#ct-auto-mode-help-btn").click();
+    const enabledAutoHelp = enabledRoot.querySelector("#ct-auto-mode-help");
+    assert.ok(enabledAutoHelp, "Expected #ct-auto-mode-help drawer when trustGateEnabled is true");
+    assert.match(enabledAutoHelp.textContent, /Trust gate hook \(astack-trust-gate\): On/);
+    assert.equal(enabledRoot.querySelector("#ct-open-hooks-btn"), null);
+    assert.equal(enabledRoot.querySelector("#ct-copy-hooks-path-btn"), null);
+  } finally {
+    dom.cleanup();
+  }
+});

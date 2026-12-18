@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   OUTCOME_SCORES,
   TRUST_CATEGORIES,
@@ -41,6 +41,8 @@ import {
 export { getWorkbenchState };
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const PLUGIN_HOOKS_PATH = path.join(PLUGIN_ROOT, "hooks.json");
+const PLUGIN_HOOKS_URI = pathToFileURL(PLUGIN_HOOKS_PATH).href;
 const MAX_TEXT_CHARS = 120_000;
 
 function truncateText(text, limit = MAX_TEXT_CHARS) {
@@ -728,8 +730,7 @@ const controlTowerEvalCache = new Map();
 
 function readTrustGateEnabled() {
   try {
-    const hooksPath = path.join(PLUGIN_ROOT, "hooks.json");
-    const parsed = JSON.parse(fs.readFileSync(hooksPath, "utf8"));
+    const parsed = JSON.parse(fs.readFileSync(PLUGIN_HOOKS_PATH, "utf8"));
     return parsed?.["astack-trust-gate"]?.enabled === true;
   } catch {
     return false;
@@ -803,6 +804,8 @@ function handleGetControlTowerState(args = {}, context = {}) {
       latencyMs,
       cacheHit: allWarm,
       trustGateEnabled,
+      hooksPath: PLUGIN_HOOKS_PATH,
+      hooksUri: PLUGIN_HOOKS_URI,
       repos,
     },
   };

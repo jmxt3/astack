@@ -376,6 +376,9 @@ export function startDevHost({ port = 4173, host = "127.0.0.1" } = {}) {
       if (typeof mockControlTowerState.trustGateEnabled !== "boolean") {
         mockControlTowerState.trustGateEnabled = false;
       }
+      if (typeof mockControlTowerState.hooksPath !== "string") {
+        mockControlTowerState.hooksPath = "~/.gemini/config/plugins/astack/hooks.json";
+      }
       for (const repo of mockControlTowerState.repos || []) {
         const seeded = [];
         for (const catId of TRUST_CATEGORIES) {
